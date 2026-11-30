@@ -1,86 +1,47 @@
 const names=['Propuesta','Revisión','Autorizado','Avance de Obra','Verificación','Evidencia','Finalizado'];
 const KEY='dydem-actividades-v2', OLD='dydem-actividades-v1';
-const ORIGINAL_PROJECT_ID='00000000-0000-4000-8000-00000000d1de';
-let PROJECT_ID=ORIGINAL_PROJECT_ID;
-const PROJECT_SELECTION_KEY='dydem-selected-project-v1';
-let projectRecords=[{id:ORIGINAL_PROJECT_ID,name:'Obra DYDEM',description:''}];
+const WORKSPACE_ID='00000000-0000-4000-8000-00000000d1de';
+const CATEGORY_SELECTION_KEY='dydem-rubro-activo-v1';
+let activeCategory='',workCategories=[],categoryRecords=[],allActivityIndex=new Map(),loadSequence=0;
 let criticalMode=false,criticalActivities=[],criticalConfiguration=new Map(),criticalSelectedId=null;
-function currentProject(){return projectRecords.find(p=>p.id===PROJECT_ID)||{id:PROJECT_ID,name:'Sin proyectos',description:''}}
-function projectName(){return currentProject().name}
-function projectLabel(id){return projectRecords.find(p=>p.id===id)?.name||'Proyecto no disponible'}
-function renderProjectPicker(){
- const select=$('project-select');if(!select)return;
- const hasProjects=projectRecords.length>0,deleting=!!currentProject().deletion_started_at;
- select.innerHTML=hasProjects?projectRecords.map(p=>`<option value="${esc(p.id)}" ${p.id===PROJECT_ID?'selected':''}>${esc(p.name)}${p.deletion_started_at?' · Eliminación pendiente':''}</option>`).join(''):'<option value="">Sin proyectos</option>';
- select.disabled=!hasProjects;
- $('project-description').textContent=!hasProjects?(isAdmin()?'Crea un nuevo proyecto para añadir actividades.':'Tu cuenta no tiene proyectos asignados. Solicita acceso al Administrador.'):
-  deleting?'Este proyecto está en proceso de eliminación.'+(isAdmin()?' Pulsa «Reintentar eliminación» para terminar.':''):
-  currentProject().description||'Cada proyecto tiene su propio cronograma, actividades y documentos.';
- $('project-new').hidden=!isAdmin();$('critical-show').hidden=!isAdmin()||!hasProjects;
- $('project-members-manage').hidden=!isAdmin()||!hasProjects||deleting;
- $('project-delete').hidden=!isAdmin()||!hasProjects;
- $('project-delete').textContent=deleting?'Reintentar eliminación':'Eliminar proyecto';
- $('project-switcher').hidden=!isSignedIn();
- if(deleting||!hasProjects)$('project-users-panel').hidden=true;
- if(isSignedIn())$('project-workspace').hidden=criticalMode||!hasProjects||deleting;
+function categoryName(){return activeCategory||'Sin rubro asignado'}
+function renderCategoryPicker(){
+ const select=$('category-select');
+ select.innerHTML=workCategoryOptions(activeCategory);
+ $('category-description').textContent=categoryRecords.find(r=>r.name===activeCategory)?.description||'';
+ $('category-new').hidden=!isAdmin();
+ $('category-delete').hidden=!isAdmin()||!activeCategory;
+ $('critical-show').hidden=!isAdmin();
+ $('category-switcher').hidden=!isSignedIn();
+ $('category-workspace').hidden=criticalMode;
 }
-async function loadProjects(){
+async function loadCategories(restoreSelection=false){
+ const {data,error}=await cloud.from('work_categories').select('name,description,sort_order').order('sort_order');
+ if(error)throw error;
  if(!isSignedIn())return;
- const {data,error}=await cloud.from('projects').select('id,name,description,created_at,deletion_started_at').order('created_at',{ascending:true});
- if(error)throw Error('No fue posible cargar los proyectos: '+messageError(error));
- if(!data?.length){
-   projectRecords=[];tasks=[];commentsByActivity.clear();lastSynced.clear();revisions.clear();
-   PROJECT_ID=null;storeSet(PROJECT_SELECTION_KEY,'');criticalMode=false;$('critical-path-panel').hidden=true;
-   renderProjectPicker();render();
-   syncState(isAdmin()?'No hay proyectos. Puedes crear uno nuevo.':'Tu cuenta no tiene proyectos asignados. Solicita acceso al Administrador.',!isAdmin());
-   return;
- }
- $('project-workspace').hidden=criticalMode;
- projectRecords=data;
- const prior=storeGet(PROJECT_SELECTION_KEY);
- if(data.some(p=>p.id===prior))PROJECT_ID=prior;
- else if(!data.some(p=>p.id===PROJECT_ID))PROJECT_ID=data[0].id;
- storeSet(PROJECT_SELECTION_KEY,PROJECT_ID);
- renderProjectPicker();
+ const records=data||[];
+ if(!restoreSelection&&JSON.stringify(records)===JSON.stringify(categoryRecords))return;
+ categoryRecords=records;workCategories=records.map(r=>r.name);
+ const prior=restoreSelection?storeGet(CATEGORY_SELECTION_KEY):activeCategory;
+ activeCategory=prior===''||workCategories.includes(prior)?prior:(workCategories[0]||'');
+ storeSet(CATEGORY_SELECTION_KEY,activeCategory);
+ renderCategoryPicker();
 }
-async function selectProject(id,discardAlreadyConfirmed=false){
- if(!isSignedIn()||!projectRecords.some(p=>p.id===id))return;
- if(PROJECT_ID===id&&!criticalMode&&tasks.length)return;
- if(saveBusy){alert('Hay un guardado en proceso. Intenta cambiar de proyecto después.');renderProjectPicker();return}
- if(isDirty()&&!discardAlreadyConfirmed&&!confirm('Hay cambios sin guardar. ¿Cambiar de proyecto y descartarlos?')){renderProjectPicker();return}
- PROJECT_ID=id;storeSet(PROJECT_SELECTION_KEY,id);criticalMode=false;activityListFilter='all';$('search').value='';
- if($('project-users-panel'))$('project-users-panel').hidden=true;
- $('critical-path-panel').hidden=true;$('project-workspace').hidden=false;
- $('project-create-form').hidden=true;
+async function selectCategory(name,discardAlreadyConfirmed=false){
+ if(!isSignedIn()||(name&&!workCategories.includes(name)))return;
+ if(saveBusy||isDirty()&&!discardAlreadyConfirmed&&!confirm('¿Descartar los cambios pendientes y cambiar de rubro?')){renderCategoryPicker();return}
+ activeCategory=name;storeSet(CATEGORY_SELECTION_KEY,name);criticalMode=false;activityListFilter='all';$('search').value='';
+ $('critical-path-panel').hidden=true;$('category-create-form').hidden=true;
  closeAttachmentPreview();tasks=[];commentsByActivity.clear();commentDrafts.clear();commentFileRefsDrafts.clear();
  lastSynced.clear();revisions.clear();openStageByActivity.clear();
- selectedActivityId=null;renderProjectPicker();render();
- try{await reloadActivities(true);startRealtime();syncState('Proyecto: '+projectName())}
- catch(err){syncState('Error al cambiar de proyecto',true);alert(messageError(err))}
+ selectedActivityId=null;renderCategoryPicker();render();
+ await reloadActivities(true);
 }
-
 const fallbackStorage=new Map();
 function storeGet(key){try{return localStorage.getItem(key)}catch(e){return fallbackStorage.get(key)??null}}
 function storeSet(key,value){fallbackStorage.set(key,value);try{localStorage.setItem(key,value);return true}catch(e){return false}}
 function weekInfo(date=new Date()){const d=new Date(Date.UTC(date.getFullYear(),date.getMonth(),date.getDate()));d.setUTCDate(d.getUTCDate()-(d.getUTCDay()||7)+1);const start=new Date(d),end=new Date(d);end.setUTCDate(end.getUTCDate()+6);const th=new Date(d);th.setUTCDate(th.getUTCDate()+3);const year=th.getUTCFullYear(),jan4=new Date(Date.UTC(year,0,4));jan4.setUTCDate(jan4.getUTCDate()-(jan4.getUTCDay()||7)+1);const week=1+Math.round((d-jan4)/604800000),iso=x=>x.toISOString().slice(0,10);return {year,week,start:iso(start),end:iso(end),code:`${year}-S${String(week).padStart(2,'0')}`}}
 function assignAnnexes(){const counts={};tasks.forEach(t=>{if(!t.weekCode){t.weekCode='2026-S43';t.weekNumber=43;t.weekStart='2026-10-19';t.weekEnd='2026-10-25'}const wk=t.weekNumber||43;if(!t.annex){counts[t.weekCode]=(counts[t.weekCode]||0)+1;t.annex=`${wk}_${counts[t.weekCode]}`}else counts[t.weekCode]=Math.max(counts[t.weekCode]||0,Number(t.annex.split('_')[1])||0)})}
-const workCategories=[
- "Preliminares, desmontajes y demoliciones",
- "Albañilería y cortes en concreto",
- "Estructura metálica y herrería",
- "Estructura de poste metálico (−3)",
- "Instalación de tablaroca (−4)",
- "Encintado y acabado de juntas (−5)",
- "Ductería HVAC",
- "Instalación eléctrica de fuerza, contactos y alumbrado",
- "Bajo voltaje y comunicaciones",
- "Tubería de chiller y enfriamiento de proceso",
- "Aire comprimido",
- "Tótems, soportes y pasamuros",
- "Maquinaria y termorreguladores",
- "Acabado sanitario de muros y plafones",
- "Pisos y acabado epóxico sanitario"
-];
 function workCategoryOptions(selected=""){
  return '<option value="">Sin rubro asignado</option>'+workCategories.map(c=>`<option value="${esc(c)}" ${c===selected?'selected':''}>${esc(c)}</option>`).join('');
 }
@@ -300,13 +261,13 @@ async function edgeErrorMessage(err){
  return messageError(err);
 }
 function connectionConfig(){const cfg=window.DYDEM_CONFIG||{};if(!cfg.url||!/^https:\/\/[^/]+/.test(cfg.url)||!cfg.anonKey||cfg.anonKey.includes('REEMPLAZAR')||!window.supabase?.createClient)return null;return cfg}
-function showSetupError(){const el=$('access-error');$('access-help').textContent='La instalación todavía no está conectada a Supabase.';el.textContent='Configura site/config.js con la URL y la clave pública del proyecto. Después publica el sitio por HTTPS. Consulta INSTRUCCIONES.md.';$('access-submit').disabled=true}
+function showSetupError(){const el=$('access-error');$('access-help').textContent='La instalación todavía no está conectada a Supabase.';el.textContent='Configura site/config.js con la URL y la clave pública de DYDEM. Después publica el sitio por HTTPS. Consulta INSTRUCCIONES.md.';$('access-submit').disabled=true}
 function enterAccount(profile){
  const name=String(profile.display_name||profile.email||'Usuario').trim();
  currentAccount={...profile,name};
  const welcome=$('welcome-user');
  if(welcome){welcome.textContent='Sesión iniciada como: '+name;welcome.hidden=false}
- $('add').hidden=!canAddActivity();$('save').hidden=!canEditAnyStep();document.body.classList.add('signed-in');document.body.classList.toggle('viewer-mode',!isAdmin()&&!isCustom());document.body.classList.toggle('custom-mode',isCustom());if(recoverMode)showRecoveryForm();else {$('access-gate').hidden=true;$('reset-container').hidden=true;}$('session-label').textContent='Conectado: '+currentAccount.name+' · '+roleLabel(currentAccount.role);$('manage-users').hidden=!isAdmin();$('user-management').hidden=true;$('project-switcher').hidden=false;renderProjectPicker();render();}
+ $('add').hidden=!canAddActivity();$('save').hidden=!canEditAnyStep();document.body.classList.add('signed-in');document.body.classList.toggle('viewer-mode',!isAdmin()&&!isCustom());document.body.classList.toggle('custom-mode',isCustom());if(recoverMode)showRecoveryForm();else {$('access-gate').hidden=true;$('reset-container').hidden=true;}$('session-label').textContent='Conectado: '+currentAccount.name+' · '+roleLabel(currentAccount.role);$('manage-users').hidden=!isAdmin();$('user-management').hidden=true;$('category-switcher').hidden=false;renderCategoryPicker();render();}
 async function loadAccount(){const {data:sessionData,error:sessionError}=await cloud.auth.getSession();if(sessionError)throw sessionError;const user=sessionData.session?.user;if(!user){await leaveAccount(false);return}const {data:profile,error}=await cloud.from('profiles').select('id,email,display_name,role,permissions,active').eq('id',user.id).single();if(error||!profile||!profile.active){await cloud.auth.signOut();throw Error('Esta cuenta no tiene acceso activo a DYDEM. Consulta a un administrador.')}
  // Register last login and resolve a missing display_name from the account.
  // The registered profile name always takes precedence over editable metadata.
@@ -318,11 +279,11 @@ async function loadAccount(){const {data:sessionData,error:sessionError}=await c
  }catch(registrationError){
   console.warn('No se pudo registrar la fecha de acceso:',messageError(registrationError));
  }
- enterAccount({...profile,display_name:loginName||user.user_metadata?.display_name||profile.email});await loadProjects();
- if(projectRecords.length){await reloadActivities(true);startRealtime()}
+ enterAccount({...profile,display_name:loginName||user.user_metadata?.display_name||profile.email});await loadCategories(true);
+ {await reloadActivities(true);startRealtime()}
  if(isAdmin()&&!recoverMode)setTimeout(startup,150)}
-async function leaveAccount(signout=true){if(refreshTimer){clearInterval(refreshTimer);refreshTimer=null}if(subscription&&cloud){await cloud.removeChannel(subscription);subscription=null}if(signout&&cloud)await cloud.auth.signOut();currentAccount=null;activityListFilter='all';$('search').value='';PROJECT_ID=ORIGINAL_PROJECT_ID;projectRecords=[{id:ORIGINAL_PROJECT_ID,name:'Obra DYDEM',description:''}];criticalMode=false;criticalActivities=[];criticalConfiguration.clear();criticalSelectedId=null;
- $('project-switcher').hidden=true;$('project-create-form').hidden=true;$('project-workspace').hidden=false;$('critical-path-panel').hidden=true;
+async function leaveAccount(signout=true){if(refreshTimer){clearInterval(refreshTimer);refreshTimer=null}if(subscription&&cloud){await cloud.removeChannel(subscription);subscription=null}if(signout&&cloud)await cloud.auth.signOut();currentAccount=null;activityListFilter='all';$('search').value='';loadSequence++;activeCategory='';workCategories=[];categoryRecords=[];allActivityIndex.clear();criticalMode=false;criticalActivities=[];criticalConfiguration.clear();criticalSelectedId=null;
+ $('category-switcher').hidden=true;$('category-create-form').hidden=true;$('category-workspace').hidden=false;$('critical-path-panel').hidden=true;
  tasks=[];commentsByActivity.clear();pendingAttachmentIntents.clear();pendingFileRegistrations.clear();commentDrafts.clear();lastSynced.clear();revisions.clear();document.body.classList.remove('signed-in','viewer-mode','custom-mode');if($('welcome-user')){$('welcome-user').textContent='';$('welcome-user').hidden=true}$('access-gate').hidden=false;$('user-management').hidden=true;
  if($('generated-invitation')){
   $('generated-invitation').hidden=true;
@@ -330,13 +291,13 @@ async function leaveAccount(signout=true){if(refreshTimer){clearInterval(refresh
  }
  $('access-pass').value='';render();syncState('Sin sesión')}
 function isDirty(){return tasks.some(t=>JSON.stringify(t)!==lastSynced.get(Number(t.id)))}
-async function reloadComments(projectId=PROJECT_ID){
+async function reloadComments(projectId=WORKSPACE_ID){
  if(!isSignedIn())return;
  const {data,error}=await cloud.from('activity_comments')
   .select('id,activity_id,body,created_at,author_id,author_name,thread,attachment_refs')
   .eq('project_id',projectId).order('created_at',{ascending:true}).order('id',{ascending:true});
  if(error)throw error;
- if(projectId!==PROJECT_ID)return;
+ if(!isSignedIn())return;
  const next=new Map();
  for(const item of (data||[])){
   const key=(item.thread==='dudas'?'dudas':'notes')+':'+Number(item.activity_id);
@@ -345,40 +306,36 @@ async function reloadComments(projectId=PROJECT_ID){
  }
  commentsByActivity=next;
 }
-async function reloadActivities(force=false){if(!isSignedIn()||!projectRecords.length)return;const projectId=PROJECT_ID;
- const {data:stillAllowed,error:accessError}=await cloud.from('projects').select('id,deletion_started_at').eq('id',projectId).maybeSingle();
- if(accessError)throw accessError;
- if(projectId!==PROJECT_ID)return;
- if(!stillAllowed){
-  tasks=[];commentsByActivity.clear();lastSynced.clear();revisions.clear();
-  const {data:available,error:availableError}=await cloud.from('projects').select('id,name,description,created_at,deletion_started_at').order('created_at',{ascending:true});
-  if(availableError)throw availableError;
-  if(projectId!==PROJECT_ID)return;
-  projectRecords=available||[];
-  if(!projectRecords.length){
-   if(subscription){cloud.removeChannel(subscription);subscription=null}
-   if(refreshTimer){clearInterval(refreshTimer);refreshTimer=null}
-   await loadProjects();return;
-  }
-  PROJECT_ID=projectId;
-  await selectProject(projectRecords[0].id,true);
-  return;
- }
- const record=projectRecords.find(p=>p.id===projectId);
- if(record)record.deletion_started_at=stillAllowed.deletion_started_at;
- renderProjectPicker();
- if(stillAllowed.deletion_started_at){syncState('Eliminación del proyecto pendiente.',true);return}
+async function reloadActivities(force=false){
+ if(!isSignedIn())return;
  if((saveBusy||isDirty())&&!force){refreshQueued=true;return}
- syncState('Actualizando…',false,true);try{await reconcileAttachmentIntents()}catch(err){console.warn('Pendientes de Documentado:',messageError(err))}const {data,error}=await cloud.from('activities').select('id,data,revision').eq('project_id',projectId).is('deleted_at',null).order('id',{ascending:true});if(error){syncState('Error de conexión',true);throw error}if(projectId!==PROJECT_ID)return;await reloadComments(projectId);if(projectId!==PROJECT_ID)return;
- try{await loadResponsibleUsers()}catch(err){console.warn('Directorio de responsables no disponible:',messageError(err))}
- tasks=(data||[]).map(r=>migrate({...r.data,id:Number(r.id)}));if(!collapsePreferencesInitialized){const saved=storeGet(COLLAPSE_KEY);if(saved===null){tasks.forEach(t=>collapsedActivities.add(String(t.id)));persistCollapsed()}collapsePreferencesInitialized=true}lastSynced=new Map(tasks.map(t=>[Number(t.id),JSON.stringify(t)]));revisions=new Map(data.map(r=>[Number(r.id),r.revision]));render();syncState('Actualizado');refreshQueued=false}
+ const token=++loadSequence;
+ syncState('Actualizando…',false,true);
+ try{await reconcileAttachmentIntents()}catch(err){console.warn(messageError(err))}
+ await loadCategories();
+ if(token!==loadSequence)return;
+ const records=[];
+ for(let from=0;;from+=500){
+  const {data,error}=await cloud.from('activities').select('id,data,revision').is('deleted_at',null).order('id').range(from,from+499);
+  if(error)throw error;
+  if(token!==loadSequence)return;
+  records.push(...data);
+  if(data.length<500)break;
+ }
+ await reloadComments();
+ try{await loadResponsibleUsers()}catch(err){console.warn(messageError(err))}
+ if(token!==loadSequence||!isSignedIn())return;
+ if(saveBusy||(!force&&isDirty())){refreshQueued=true;return}
+ allActivityIndex=new Map(records.map(r=>[Number(r.id),migrate({...r.data,id:Number(r.id)})]));
+ const data=records.filter(r=>(r.data.workCategory||'')===activeCategory);
+ tasks=data.map(r=>allActivityIndex.get(Number(r.id)));if(!collapsePreferencesInitialized){const saved=storeGet(COLLAPSE_KEY);if(saved===null){tasks.forEach(t=>collapsedActivities.add(String(t.id)));persistCollapsed()}collapsePreferencesInitialized=true}lastSynced=new Map(tasks.map(t=>[Number(t.id),JSON.stringify(t)]));revisions=new Map(data.map(r=>[Number(r.id),r.revision]));render();syncState('Actualizado');refreshQueued=false}
 function scheduleCloudRefresh(){if(refreshDelay)clearTimeout(refreshDelay);refreshDelay=setTimeout(()=>{refreshDelay=null;reloadActivities().catch(e=>syncState('No se pudo sincronizar',true))},450)}
-function startRealtime(){if(subscription){cloud.removeChannel(subscription);subscription=null}subscription=cloud.channel('dydem-obra-'+PROJECT_ID).on('postgres_changes',{event:'*',schema:'public',table:'activities',filter:`project_id=eq.${PROJECT_ID}`},()=>scheduleCloudRefresh()).on('postgres_changes',{event:'INSERT',schema:'public',table:'activity_comments',filter:`project_id=eq.${PROJECT_ID}`},()=>scheduleCloudRefresh()).on('postgres_changes',{event:'DELETE',schema:'public',table:'activity_comments'},()=>scheduleCloudRefresh()).subscribe();if(refreshTimer)clearInterval(refreshTimer);refreshTimer=setInterval(()=>{if(isSignedIn())reloadActivities().catch(()=>syncState('Error de actualización',true))},15000)}
+function startRealtime(){if(subscription){cloud.removeChannel(subscription);subscription=null}subscription=cloud.channel('dydem-obra-'+WORKSPACE_ID).on('postgres_changes',{event:'*',schema:'public',table:'activities',filter:`project_id=eq.${WORKSPACE_ID}`},()=>scheduleCloudRefresh()).on('postgres_changes',{event:'INSERT',schema:'public',table:'activity_comments',filter:`project_id=eq.${WORKSPACE_ID}`},()=>scheduleCloudRefresh()).on('postgres_changes',{event:'DELETE',schema:'public',table:'activity_comments'},()=>scheduleCloudRefresh()).subscribe();if(refreshTimer)clearInterval(refreshTimer);refreshTimer=setInterval(()=>{if(isSignedIn())reloadActivities().catch(()=>syncState('Error de actualización',true))},15000)}
 async function save(){if(!canEditAnyStep())return;savePending=true;if(saveBusy)return;saveBusy=true;syncState('Guardando…',false,true);
  try{while(savePending){savePending=false;const changed=tasks.filter(t=>JSON.stringify(t)!==lastSynced.get(Number(t.id)));
   for(const t of changed){const id=Number(t.id),expected=revisions.get(id);if(expected===undefined)throw Error('Actividad sin versión de servidor: '+id);const sent=JSON.stringify(t);const {data,error}=await cloud.rpc(isAdmin()?'update_activity':'update_activity_custom',{p_id:id,p_expected_revision:expected,p_data:JSON.parse(sent)});if(error)throw error;const saved=migrate({...data.data,id});Object.assign(t,saved);revisions.set(id,data.revision);lastSynced.set(id,JSON.stringify(saved));}
  }}catch(e){savePending=false;const msg=messageError(e);syncState('Cambios pendientes: error',true);alert('No se pudo confirmar el guardado en el servidor. Los cambios siguen visibles en esta pestaña y puedes reintentar con «Guardar cambios». No cierres la página sin guardarlos. Detalle: '+msg);return}finally{saveBusy=false}
- syncState('Guardado');render();if(refreshQueued)reloadActivities().catch(()=>syncState('Sincronización pendiente',true));
+ tasks=tasks.filter(t=>(t.workCategory||'')===activeCategory);syncState('Guardado');render();if(refreshQueued)reloadActivities().catch(()=>syncState('Sincronización pendiente',true));
 }
 $('invite-activation').addEventListener('submit',async e=>{
  e.preventDefault();
@@ -810,7 +767,7 @@ async function initializeOnline(){
   syncState('Conectado');
  }catch(e){$('access-error').textContent=messageError(e);syncState('Error de acceso',true)}
 }
-const task=id=>tasks.find(t=>t.id===Number(id));
+const task=id=>tasks.find(t=>t.id===Number(id))||allActivityIndex.get(Number(id));
 
 // Nombres visibles y aprobaciones vinculadas a cuentas reales de DYDEM.
 const approvalStageKey=i=>({1:'review',2:'authorization',4:'verification'})[Number(i)]||null;
@@ -960,7 +917,7 @@ async function applyApprovalResponse(data){
 function evidencePct(t){return Math.max(0,Math.min(100,Number(t.evidenceProgress)||0))}
 function status(t){return t.steps[6]?'Terminado':Number(t.progress)>0?'En proceso':'Por empezar'}
 function isBuilt(t){return !t.steps[6]&&t.steps[3]===true}
-function selectOptions(self,selected){return '<option value="">Ninguna</option>'+tasks.filter(t=>t.id!==self).map(t=>`<option value="${t.id}" ${String(selected)===String(t.id)?'selected':''}>#${t.id} — ${esc(t.title.slice(0,65))}</option>`).join('')}
+function selectOptions(self,selected){return '<option value="">Ninguna</option>'+[...allActivityIndex.values()].filter(t=>t.id!==self).map(t=>`<option value="${t.id}" ${String(selected)===String(t.id)?'selected':''}>#${t.id} — ${esc(t.title.slice(0,65))}</option>`).join('')}
 
 function timelineData(){
  const valid=x=>/^\d{4}-\d{2}-\d{2}$/.test(x||'')&&!isNaN(Date.parse(x+'T00:00:00Z'));
@@ -1059,7 +1016,7 @@ function attachmentFileKind(meta){
 function ensureCloudFile(meta){
  if(!isSignedIn())throw Error('Inicia sesión para acceder a los archivos');
  if(!meta?.path)throw Error('Este anexo no está disponible en la nube. Solicita que se vuelva a cargar el original.');
- if(!meta.path.startsWith(PROJECT_ID+'/'))throw Error('La referencia del archivo no pertenece a esta obra');
+ if(!meta.path.startsWith(WORKSPACE_ID+'/'))throw Error('La referencia del archivo no pertenece a esta obra');
 }
 async function signedAttachmentUrl(meta){
  ensureCloudFile(meta);
@@ -1207,7 +1164,7 @@ function viewerCard(t){
  const progress=Math.max(0,Math.min(100,Number(t.progress)||0));
 
  const phase=`<details class="viewer-section viewer-stages" data-activity-section="${t.id}" data-section-kind="stages"${stageOpen}><summary>7 etapas · consulta</summary><div class="viewer-section-inner"><div class="viewer-step" data-focus-stage="0"><b>1. Propuesta:</b><span>${esc(t.start||'Sin fecha')} – ${esc(t.end||'Sin fecha')}<small>Después de: ${esc(viewerLinkedActivity(t.before))}</small></span></div><div class="viewer-step proposal-view"><b>Descripción (opcional):</b><span class="proposal-description-text">${esc(t.proposalDescription||'Sin descripción')}</span></div><div class="viewer-step review-with-dudas" data-focus-stage="1"><b>2. Revisión:</b><div class="viewer-approval-value">${approvalStageSummary(t,1)}</div><div class="review-dudas-wide">${reviewFilesSection(t)}${dudasSection(t)}</div></div><div class="viewer-step" data-focus-stage="2"><b>3. Autorizado:</b><div class="viewer-approval-value">${approvalStageSummary(t,2)}</div></div><div class="viewer-step" data-focus-stage="3"><b>4. Avance de Obra:</b><span>${progress}%<small>Fin real de obra: ${esc(t.workCompletedDate||'Sin fecha')}</small></span></div><div class="viewer-progress"><div style="width:${progress}%"></div></div><div class="viewer-step" data-focus-stage="4"><b>5. Verificación:</b><div class="viewer-approval-value">${approvalStageSummary(t,4)}</div></div><div class="viewer-step" data-focus-stage="5"><b>6. Evidencia (obligatoria):</b><span><strong>Progreso de Evidencia: ${evidencePct(t)}%</strong><small>${t.steps[5]?'Archivos requeridos: completos':'Archivos requeridos: pendientes'}</small>${viewerAttachmentLinks(t)}</span></div><div class="viewer-progress"><div style="width:${evidencePct(t)}%"></div></div><div class="viewer-step" data-focus-stage="6"><b>7. Finalizado:</b><span>${t.steps[6]?esc(t.completedDate||'Sí'):'Pendiente'}</span></div></div></details>`;
- return `<article class="task task-viewer ${stateClass} ${isBuilt(t)?'status-built':''} ${needsMyApproval(t)?'needs-my-approval':''} ${collapsed?'is-collapsed':''}" id="activity-${t.id}"><div class="head"><button type="button" class="number activity-number-jump" data-jump-timeline="${t.id}" title="Ubicar anexo ${esc(t.annex)} en el cronograma">${esc(t.annex)}</button><h3><button type="button" class="activity-name-jump" data-jump-timeline="${t.id}" title="Ubicar esta actividad en el cronograma">${statusDot(t)}<span class="activity-name-text">${esc(t.title)}</span></button></h3><button type="button" class="btn collapse-btn" data-collapse="${t.id}" aria-expanded="${!collapsed}" title="Minimizar o expandir actividad">${collapsed?'+':'−'}</button></div>${activityFocusHTML(t)}<div class="task-details"><div class="muted viewer-subheading">Rubro: ${esc(t.workCategory||"Sin rubro asignado")} · Anexo ${esc(t.annex)} · Semana de alta: ${esc(t.weekStart)} al ${esc(t.weekEnd)}</div>${phase}${commentsSection(t)}${returnToTimelineLink(t)}</div></article>`;
+ return `<article class="task task-viewer ${stateClass} ${isBuilt(t)?'status-built':''} ${needsMyApproval(t)?'needs-my-approval':''} ${collapsed?'is-collapsed':''}" id="activity-${t.id}"><div class="head"><button type="button" class="number activity-number-jump" data-jump-timeline="${t.id}" title="Ubicar anexo ${esc(t.annex)} en el cronograma">${esc(t.annex)}</button><h3><button type="button" class="activity-name-jump" data-jump-timeline="${t.id}" title="Ubicar esta actividad en el cronograma">${statusDot(t)}<span class="activity-name-text">${esc(t.title)}</span></button></h3><button type="button" class="btn collapse-btn" data-collapse="${t.id}" aria-expanded="${!collapsed}" title="Minimizar o expandir actividad">${collapsed?'+':'−'}</button></div>${activityFocusHTML(t)}<div class="task-details"><div class="muted viewer-subheading">Rubro: ${esc(t.workCategory||"Sin rubro asignado")} · Anexo ${esc(t.annex)} · ID ${t.id} · Semana de alta: ${esc(t.weekStart)} al ${esc(t.weekEnd)}</div>${phase}${commentsSection(t)}${returnToTimelineLink(t)}</div></article>`;
 }
 function isMobileTimeline(){return typeof window!=='undefined' && window.matchMedia('(max-width: 760px)').matches}
 function timelineHTML(print=false,compact=false,mobile=isMobileTimeline()&&!print){
@@ -1329,7 +1286,7 @@ window.addEventListener('resize',()=>{
 function render(){
  rememberOpenStages();
  const w=weekInfo();
- document.querySelector('header small').textContent=`CONTROL DE OBRA · ${projectName().toUpperCase()} · SEMANA ${w.week} / ${w.year}`;
+ document.querySelector('header small').textContent=`CONTROL DE OBRA · ${categoryName().toUpperCase()} · SEMANA ${w.week} / ${w.year}`;
  document.querySelector('header p').textContent=`Semana actual: ${w.start} al ${w.end} · Seguimiento por 7 etapas`;
  const counts={'Por empezar':0,'En proceso':0,'Terminado':0};
  tasks.forEach(t=>counts[status(t)]++);
@@ -1394,7 +1351,7 @@ if(i===5){
 if(i===3)detail+=`<div class="field" style="margin-top:9px"><label>Fecha en que terminó la obra</label><input type="date" data-id="${t.id}" data-field="workCompletedDate" ${canEdit?'':'disabled'} value="${esc(t.workCompletedDate||'')}"></div>`;
 if(approvalStageKey(i)!==null)detail=approvalStageSummary(t,i,true)+(i===1?reviewFilesSection(t)+dudasSection(t):'');
 if(i===6)detail=`<div class="row" style="margin-top:6px"><div class="field"><label>Fecha de compleción</label><input type="date" data-id="${t.id}" data-field="completedDate" ${canEdit?'':'disabled'} value="${esc(t.completedDate)}"></div></div>`;
-return `<div class="step" data-focus-stage="${i}"><label><input type="checkbox" data-step="${i}" data-id="${t.id}" ${[1,2,4,5].includes(i)||!canEdit?'disabled':''} ${t.steps[i]?'checked':''}>${i+1}. ${n}</label><details data-stage-activity="${t.id}" data-stage-index="${i}" ${openStageByActivity.get(String(t.id))===i?'open':''}><summary>Ver / editar datos</summary>${detail}${i===5&&canEdit?`<button class="btn secondary" style="margin:7px 0 0 24px" data-edit="${i}" data-id="${t.id}">Gestionar Archivos</button>`:''}</details></div>`}).join('');return `<article class="task ${isCustom()?'task-hybrid':''} ${status(t)==='Por empezar'?'status-pending':status(t)==='Terminado'?'status-finished':'status-active'} ${isBuilt(t)?'status-built':''} ${needsMyApproval(t)?'needs-my-approval':''} ${collapsedActivities.has(String(t.id))?'is-collapsed':''}" id="activity-${t.id}"><div class="head"><button type="button" class="number activity-number-jump" data-jump-timeline="${t.id}" title="Ubicar anexo ${esc(t.annex)} en el cronograma">${esc(t.annex)}</button><h3><button type="button" class="activity-name-jump" data-jump-timeline="${t.id}" title="Ubicar esta actividad en el cronograma">${statusDot(t)}<span class="activity-name-text">${esc(t.title)}</span></button></h3><button type="button" class="btn collapse-btn" data-collapse="${t.id}" aria-expanded="${!collapsedActivities.has(String(t.id))}" title="Minimizar o expandir actividad">${collapsedActivities.has(String(t.id))?'+':'−'}</button></div>${activityFocusHTML(t)}<div class="task-details"><div class="field"><label for="work-category-${t.id}">Rubro de obra</label>${canEditStep(0)?`<select id="work-category-${t.id}" data-id="${t.id}" data-field="workCategory">${workCategoryOptions(t.workCategory)}</select>`:esc(t.workCategory||"Sin rubro asignado")}</div><div class="muted" style="margin-top:7px">Anexo ${esc(t.annex)} · Semana de alta: ${esc(t.weekStart)} al ${esc(t.weekEnd)}</div>${isCustom()?`<details class="viewer-section viewer-stages hybrid-stages" data-activity-section="${t.id}" data-section-kind="stages" ${sectionIsOpen(t.id,'stages')?'open':''}><summary>7 etapas · ${t.steps.filter(Boolean).length}/7 completadas</summary><div class="viewer-section-inner hybrid-steps">${steps}</div></details>`:`<div class="section-title">7 ETAPAS · ${t.steps.filter(Boolean).length}/7 completadas</div><div class="steps">${steps}</div>`}${canEditStep(0)?`<button class="btn secondary" style="margin-top:10px" data-rename="${t.id}">Editar descripción</button>`:''} ${canDeleteActivity()?`<button type="button" class="btn secondary" style="margin-top:10px;border-color:#c93434;color:#a52121" data-delete="${t.id}">Eliminar actividad</button>`:''}${commentsSection(t)}${returnToTimelineLink(t)}</div></article>`}
+return `<div class="step" data-focus-stage="${i}"><label><input type="checkbox" data-step="${i}" data-id="${t.id}" ${[1,2,4,5].includes(i)||!canEdit?'disabled':''} ${t.steps[i]?'checked':''}>${i+1}. ${n}</label><details data-stage-activity="${t.id}" data-stage-index="${i}" ${openStageByActivity.get(String(t.id))===i?'open':''}><summary>Ver / editar datos</summary>${detail}${i===5&&canEdit?`<button class="btn secondary" style="margin:7px 0 0 24px" data-edit="${i}" data-id="${t.id}">Gestionar Archivos</button>`:''}</details></div>`}).join('');return `<article class="task ${isCustom()?'task-hybrid':''} ${status(t)==='Por empezar'?'status-pending':status(t)==='Terminado'?'status-finished':'status-active'} ${isBuilt(t)?'status-built':''} ${needsMyApproval(t)?'needs-my-approval':''} ${collapsedActivities.has(String(t.id))?'is-collapsed':''}" id="activity-${t.id}"><div class="head"><button type="button" class="number activity-number-jump" data-jump-timeline="${t.id}" title="Ubicar anexo ${esc(t.annex)} en el cronograma">${esc(t.annex)}</button><h3><button type="button" class="activity-name-jump" data-jump-timeline="${t.id}" title="Ubicar esta actividad en el cronograma">${statusDot(t)}<span class="activity-name-text">${esc(t.title)}</span></button></h3><button type="button" class="btn collapse-btn" data-collapse="${t.id}" aria-expanded="${!collapsedActivities.has(String(t.id))}" title="Minimizar o expandir actividad">${collapsedActivities.has(String(t.id))?'+':'−'}</button></div>${activityFocusHTML(t)}<div class="task-details"><div class="field"><label for="work-category-${t.id}">Rubro de obra</label>${canEditStep(0)?`<select id="work-category-${t.id}" data-id="${t.id}" data-field="workCategory">${workCategoryOptions(t.workCategory)}</select>`:esc(t.workCategory||"Sin rubro asignado")}</div><div class="muted" style="margin-top:7px">Anexo ${esc(t.annex)} · ID ${t.id} · Semana de alta: ${esc(t.weekStart)} al ${esc(t.weekEnd)}</div>${isCustom()?`<details class="viewer-section viewer-stages hybrid-stages" data-activity-section="${t.id}" data-section-kind="stages" ${sectionIsOpen(t.id,'stages')?'open':''}><summary>7 etapas · ${t.steps.filter(Boolean).length}/7 completadas</summary><div class="viewer-section-inner hybrid-steps">${steps}</div></details>`:`<div class="section-title">7 ETAPAS · ${t.steps.filter(Boolean).length}/7 completadas</div><div class="steps">${steps}</div>`}${canEditStep(0)?`<button class="btn secondary" style="margin-top:10px" data-rename="${t.id}">Editar descripción</button>`:''} ${canDeleteActivity()?`<button type="button" class="btn secondary" style="margin-top:10px;border-color:#c93434;color:#a52121" data-delete="${t.id}">Eliminar actividad</button>`:''}${commentsSection(t)}${returnToTimelineLink(t)}</div></article>`}
 let active=null;function modal(title,help,fields,action){if(!isAdmin()&&!(action?.type==='files'&&canEditStep(5))&&!(action?.type==='review-files'&&canManageReviewFiles(task(action.id))))return;active=action;$('modal-title').textContent=title;$('modal-help').textContent=help;$('modal-fields').innerHTML=fields;$('modal-error').textContent='';const submit=$('modal-form').querySelector('button[type="submit"]');if(submit)submit.style.display=(action?.type==='files'&&!canAddDocument()||action?.type==='review-files'&&!canAddReviewFile(task(action.id)))?'none':'';$('modal').hidden=false;}
 function close(){if(attachmentUploadBusy){alert('La carga de archivos sigue en curso. Espera a que termine.');return}active=null;$('modal').hidden=true;render()}
 $('modal-cancel').onclick=close;
@@ -1425,7 +1382,7 @@ async function editStep(t,i){
  if(approvalStageKey(i)!==null){
   let eligible=[];
   try{
-   const {data,error}=await cloud.rpc('dydem_list_project_stage_responsibles',{pid:PROJECT_ID,stage:Number(i)});
+   const {data,error}=await cloud.rpc('list_dydem_stage_responsibles',{p_stage:Number(i)});
    if(error)throw error;
    eligible=Array.isArray(data)?data:[];
   }catch(err){alert('No se pudo consultar los usuarios activos: '+messageError(err));return}
@@ -1434,7 +1391,7 @@ async function editStep(t,i){
   const fields=`<fieldset class="responsible-chooser"><legend>Usuarios Responsables</legend>
    ${options||'<p>No hay usuarios activos disponibles.</p>'}
    </fieldset><p class="muted">${i===2?'<strong>Obligatorio:</strong> en Autorizado debes asignar por lo menos un usuario responsable. No existe aprobación administrativa sin responsables. ':'La asignación de responsables es opcional en esta etapa. '}Cada responsable asignado deberá confirmar. Cambiar los responsables reiniciará las aprobaciones anteriores.</p>`;
-  modal(`${names[i]} · Actividad ${t.annex}`,'Solo puedes asignar usuarios que tengan acceso a este proyecto. Gestiona el acceso desde «Usuarios del proyecto». Solo los responsables asignados podrán aprobar usando su propia cuenta.',fields,{type:'assign',id:t.id,step:i});
+  modal(`${names[i]} · Actividad ${t.annex}`,'Selecciona usuarios activos de DYDEM. Solo los responsables asignados podrán aprobar usando su propia cuenta.',fields,{type:'assign',id:t.id,step:i});
   return;
  }
  if(i===5){
@@ -1466,7 +1423,7 @@ function linkError(t,field,value){if(!value)return '';if(String(value)===String(
 async function putFile(t,file,intent){
  if(intent?.section==='review'?!canAddReviewFile(t):!canAddDocument())throw Error('Sin permisos para adjuntar archivos');
  if(file.size>MAX_ATTACHMENT_BYTES)throw Error('No se permite subir archivos de más de 500 MB.');
- if(file.size>CURRENT_STORAGE_LIMIT_BYTES)throw Error('El archivo supera los 50 MB permitidos actualmente por el almacenamiento de Supabase. El máximo de la aplicación es 500 MB, pero el proyecto requiere ampliar su límite de Storage.');
+ if(file.size>CURRENT_STORAGE_LIMIT_BYTES)throw Error('El archivo supera los 50 MB permitidos actualmente por el almacenamiento de Supabase. El máximo de la aplicación es 500 MB, pero se requiere ampliar su límite de Storage.');
  if(!intent?.id||!intent?.path)throw Error('Falta el registro previo de la carga');
  const {id,path}=intent;
  const name=file.name;
@@ -1482,7 +1439,7 @@ async function putFile(t,file,intent){
   if(!session?.access_token)throw Error('La sesión expiró. Vuelve a iniciar sesión.');
   const host=new URL(connectionConfig().url).hostname;
   const ref=host.split('.')[0];
-  if(!/^[a-z0-9-]+$/.test(ref))throw Error('Proyecto de Storage no válido');
+  if(!/^[a-z0-9-]+$/.test(ref))throw Error('Configuración de almacenamiento no válida');
   await new Promise((resolve,reject)=>{
    const up=new tus.Upload(file,{
     endpoint:`https://${ref}.storage.supabase.co/storage/v1/upload/resumable`,
@@ -1607,7 +1564,7 @@ async function confirmUploadedAttachment(t,intent,section=intent?.section||'evid
  syncState('Archivo guardado y verificado');
  return next;
 }
-async function getFile(meta){if(!isSignedIn())throw Error('Acceso requerido');if(!meta?.path)throw Error('Este anexo procede de una versión local. Debes volver a cargar el archivo original en DYDEM en línea.');if(!meta.path.startsWith(PROJECT_ID+'/'))throw Error('Referencia de archivo inválida');const {data,error}=await cloud.storage.from('activity-attachments').download(meta.path);if(error)throw error;return data}
+async function getFile(meta){if(!isSignedIn())throw Error('Acceso requerido');if(!meta?.path)throw Error('Este anexo procede de una versión local. Debes volver a cargar el archivo original en DYDEM en línea.');if(!meta.path.startsWith(WORKSPACE_ID+'/'))throw Error('Referencia de archivo inválida');const {data,error}=await cloud.storage.from('activity-attachments').download(meta.path);if(error)throw error;return data}
 async function deleteFile(meta,section='evidence'){const activity=task(active?.id);if(section==='review'?!canRemoveReviewFile(activity):!canDeleteDocument())throw Error('Sin permisos');if(!meta?.path)return;const {error}=await cloud.storage.from('activity-attachments').remove([meta.path]);if(error)throw error}
 $('board').addEventListener('click',async e=>{
  const shortcut=e.target.closest('button[data-open-activity-stage]');
@@ -1678,7 +1635,7 @@ $('board').addEventListener('click',async event=>{
  if(feedback)feedback.textContent='Eliminando comentario…';
  try{
   const {data,error}=await cloud.from('activity_comments').delete()
-    .eq('id',commentId).eq('activity_id',activityId).eq('project_id',PROJECT_ID).eq('thread',thread)
+    .eq('id',commentId).eq('activity_id',activityId).eq('project_id',WORKSPACE_ID).eq('thread',thread)
     .select('id');
   if(error)throw error;
   if(!data||data.length!==1)throw Error('No se confirmó la eliminación. Comprueba tus permisos y actualiza la página.');
@@ -1712,7 +1669,7 @@ $('board').addEventListener('submit',async event=>{
  try{
   const select=form.querySelector('select[data-comment-refs]');
   const refs=thread==='dudas'&&select?[...select.selectedOptions].map(o=>o.value):[];
-  const {error}=await cloud.from('activity_comments').insert({project_id:PROJECT_ID,activity_id:activityId,body,thread,attachment_refs:refs});
+  const {error}=await cloud.from('activity_comments').insert({project_id:WORKSPACE_ID,activity_id:activityId,body,thread,attachment_refs:refs});
   if(error)throw error;
   input.value='';commentDrafts.delete(thread+':'+activityId);commentFileRefsDrafts.delete(thread+':'+activityId);if(select)[...select.options].forEach(o=>o.selected=false);
   await reloadComments();
@@ -1907,7 +1864,7 @@ const newActivityDialog=$('new-activity-dialog');
 $('add').onclick=()=>{
  if(!canAddActivity())return;
  $('new-activity-form').reset();
- $('new-activity-category').innerHTML=workCategoryOptions();
+ $('new-activity-category').innerHTML=workCategoryOptions(activeCategory);
  $('new-activity-error').textContent='';
  newActivityDialog.showModal();
 };
@@ -1920,11 +1877,11 @@ $('new-activity-form').onsubmit=async event=>{
  if(!title||!canAddActivity()||button.disabled)return;
  button.disabled=cancel.disabled=true;
  try{
-  const {data,error}=await cloud.rpc('create_activity',{p_title:title,p_project_id:PROJECT_ID,p_work_category:$('new-activity-category').value});
+  const {data,error}=await cloud.rpc('create_category_activity',{p_title:title,p_work_category:$('new-activity-category').value});
   if(error)throw error;
   newActivityDialog.close();
   collapsedActivities.add(String(data.id));persistCollapsed();
-  try{await reloadActivities(true);if(isAdmin())startup()}
+  try{await selectCategory($('new-activity-category').value,true);if(isAdmin())startup()}
   catch(error){syncState('Actividad creada. Actualiza la lista.',true)}
  }catch(error){$('new-activity-error').textContent=messageError(error)}
  finally{button.disabled=cancel.disabled=false}
@@ -1939,7 +1896,7 @@ $('activity-filters-clear').onclick=()=>{
  activityListFilter='all';$('search').value='';render();$('search').focus();
 };
 $('save').onclick=async()=>{if(!canEditAnyStep())return;await save();if(!isDirty())alert('Información guardada en DYDEM en línea.')};
-$('backup').onclick=()=>{if(!isAdmin())return;let blob=new Blob([JSON.stringify({project:'DYDEM',project_id:PROJECT_ID,project_name:projectName(),version:4,exportedAt:new Date().toISOString(),tasks},null,2)],{type:'application/json'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='respaldo_dydem_'+projectName().toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,30)+'_'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
+$('backup').onclick=()=>{if(!isAdmin())return;let blob=new Blob([JSON.stringify({obra:'DYDEM',rubro:categoryName(),version:5,exportedAt:new Date().toISOString(),tasks},null,2)],{type:'application/json'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='respaldo_dydem_'+categoryName().toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,30)+'_'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
 $('import').onclick=()=>{if(isAdmin())$('importfile').click()};
 $('importfile').onchange=async e=>{if(!isAdmin())return;try{let data=JSON.parse(await e.target.files[0].text());if(!Array.isArray(data.tasks))throw Error('Archivo inválido');if(!confirm('La importación inicial solo se permite cuando la base de datos está vacía. Los archivos adjuntos no se transfieren en el JSON y deberán subirse de nuevo. ¿Continuar?'))return;syncState('Importando…',false,true);const {data:response,error}=await cloud.rpc('import_initial_activities',{p_activities:data.tasks.map(migrate)});if(error)throw error;collapsedActivities.clear();await reloadActivities(true);tasks.forEach(t=>collapsedActivities.add(String(t.id)));persistCollapsed();render();alert('Importadas '+response+' actividades. Recuerda volver a subir los anexos originales.')}catch(err){syncState('Error de importación',true);alert('Error al importar: '+messageError(err))}e.target.value=''};
 function printWindow(title,content,css,landscape=false){
@@ -1976,7 +1933,7 @@ function pdf(){
  }).join('');
  const content=`<h1>Actividades Obra DYDEM</h1><p>Semana ${wi.week} · ${wi.start} al ${wi.end} · Reporte generado ${new Date().toLocaleDateString('es-MX')}</p><p>Total: ${tasks.length}</p>${body}`;
  const css=`h1{font-size:19px}h2{font-size:12px}.activity{border:1px solid #bdc8d8;border-radius:5px;padding:9px;margin:12px 0;break-inside:avoid}table{width:100%;border-collapse:collapse}td,th{border:1px solid #cfd8e4;padding:5px 7px;text-align:left;vertical-align:top}th{background:#edf1f7;width:35%}`;
- printWindow('DYDEM - '+projectName()+' - Reporte de actividades',content,css);
+ printWindow('DYDEM - '+categoryName()+' - Reporte de actividades',content,css);
 }
 function pdfTimeline(){
  const d=timelineData(),DAYS=28,WEEKS=4,MAX_ROWS=22,dayMS=86400000;
@@ -2041,7 +1998,7 @@ function pdfTimeline(){
    const footerCount=chosen.length?`Actividades ${part*MAX_ROWS+1}–${part*MAX_ROWS+chosen.length} de ${visible.length} en este periodo`:'Sin actividades programadas en este periodo';
    const more=parts>1?` · Grupo ${part+1} de ${parts}`:'';
    pages.push(`<section class="rp-sheet" style="--rp-row-height:${rowHeight}mm">
-    <header class="rp-heading"><div><h1>DYDEM · ${PROJECT_ID===ORIGINAL_PROJECT_ID?'Cronograma de obra':esc(projectName())}</h1><p>Periodo: ${fDate(from)} – ${fDate(to)} · 4 semanas por hoja</p></div>
+    <header class="rp-heading"><div><h1>DYDEM · ${esc(categoryName())}</h1><p>Periodo: ${fDate(from)} – ${fDate(to)} · 4 semanas por hoja</p></div>
     <div class="rp-info">Bloque semanal ${block+1} de ${weeksCount}${more}<br>Generado ${esc(generated)}</div></header>
     <div class="rp-board"><div class="rp-weeks">${weekHeader}</div><div class="rp-days">${days}</div>
       <div class="rp-rows">${rows||'<div class="rp-no-activities">No hay actividades programadas en estas cuatro semanas.</div>'}</div>
@@ -2120,7 +2077,7 @@ function pdfTimeline(){
  .rp-legend i.rp-delay-key{height:1.3mm;width:3.2mm;border:.4px solid #9f4150;background:#ed9faa;border-radius:0}
  @media screen{.rp-sheet{margin:0 auto 7mm;outline:1px solid #d5dce5;box-shadow:0 3px 12px #e0e6ed}}
  `;
- printWindow('DYDEM - '+projectName()+' · 4 semanas por hoja',pages.join('').replaceAll('__TOTAL__',String(pages.length)),css,true);
+ printWindow('DYDEM - '+categoryName()+' · 4 semanas por hoja',pages.join('').replaceAll('__TOTAL__',String(pages.length)),css,true);
 }
 $('pdf').onclick=pdf;$('pdf-timeline').onclick=pdfTimeline;
 // Arranque sin datos de ejemplo: la base de datos es la fuente única de verdad.
