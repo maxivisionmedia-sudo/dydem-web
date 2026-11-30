@@ -1,6 +1,6 @@
-/* DYDEM: proyectos separados y ruta crítica global.
+/* DYDEM: rubros separados y ruta crítica global.
  * Pantalla de administración. La autorización real la aplica Supabase:
- * dydem_create_project y dydem_set_critical_activity (RLS solo admin).
+ * El catálogo y la configuración de la ruta crítica requieren permisos de administrador.
  */
 const CG_DAY_MS=86400000;
 const cgDateDay=value=>{
@@ -19,7 +19,7 @@ function criticalLegendHTML(){
   <div><dt><i class="critical-key key-critical" aria-hidden="true"></i>Crítica · holgura 0</dt><dd>Un retraso desplaza el fin global, si las demás fechas y duraciones se mantienen. Puede haber varias rutas críticas. La importancia del trabajo y su porcentaje de avance no determinan esta etiqueta.</dd></div>
   <div><dt><i class="critical-key key-included" aria-hidden="true"></i>No crítica · holgura mayor que 0</dt><dd>Tiene margen en el cálculo actual. La barra azul indica inclusión; confirma su holgura y revisa si el resultado es provisional.</dd></div>
   <div><dt><i class="critical-key key-blocked" aria-hidden="true"></i>Bloqueada</dt><dd>Está excluida del cálculo CPM. No significa que la obra esté detenida. Una actividad sin fechas o sin cálculo tampoco se clasifica como no crítica.</dd></div>
-  <div><dt>Fin calculado · Fin CPM</dt><dd>Fecha más tardía de terminación calculada entre las actividades incluidas de todos los proyectos. La holgura se refiere a ese final común, no al plazo particular de cada proyecto.</dd></div>
+  <div><dt>Fin calculado · Fin CPM</dt><dd>Fecha más tardía de terminación calculada entre las actividades incluidas de todos los rubros. La holgura se refiere a ese final común, no al plazo particular de cada rubro.</dd></div>
   <div><dt>Predecesoras · Dep.</dt><dd>Trabajos que deben terminar antes de comenzar esta actividad. La relación actual es fin a inicio: la siguiente puede empezar al día siguiente, sin desfases adicionales.</dd></div>
   <div><dt>Cálculo provisional</dt><dd>No hay dependencias, faltan fechas, existen vínculos a actividades excluidas o sin fechas, o hay un ciclo. Los resultados dependen de las fechas y relaciones registradas.</dd></div>
  </dl>
@@ -39,7 +39,7 @@ function computeCriticalCPM(rows,configuration){
  const all=rows.map(r=>{
   const t=r.data||r,conf=configuration.get(Number(r.id))||{};
   const start=cgDateDay(t.start),end=cgDateDay(t.end),duration=start!==null&&end!==null&&end>=start?end-start+1:null;
-  return {id:Number(r.id),project_id:r.project_id,t,conf,included:conf.included!==false,
+  return {id:Number(r.id),t,conf,included:conf.included!==false,
    predecessors:Array.isArray(conf.predecessors)?conf.predecessors.map(Number):[],start,end,duration,
    earlyStart:null,earlyEnd:null,lateStart:null,lateEnd:null,slack:null,critical:false,successors:[],effectiveDependencies:[]};
  });
@@ -51,10 +51,10 @@ function computeCriticalCPM(rows,configuration){
   if(configuration.has(n.id))continue;
   const predecessor=Number(n.t.after);
   if(Number.isSafeInteger(predecessor)&&predecessor>0&&byId.has(predecessor)&&
-      byId.get(predecessor).project_id===n.project_id&&predecessor!==n.id)
+      predecessor!==n.id)
    n.predecessors.push(predecessor);
   for(const candidate of all){
-   if(candidate.id!==n.id&&candidate.project_id===n.project_id&&Number(candidate.t.before)===n.id)
+   if(candidate.id!==n.id&&Number(candidate.t.before)===n.id)
     n.predecessors.push(candidate.id);
   }
   n.predecessors=[...new Set(n.predecessors)];
@@ -110,7 +110,7 @@ function computeCriticalCPM(rows,configuration){
 function cgRenderSummary(result){
  const critical=result.criticalCount,days=result.finish!==null?cgDateText(result.finish):'Sin fechas';
  const stat=(number,label)=>`<div class="critical-stat"><strong>${esc(number)}</strong><small>${esc(label)}</small></div>`;
- $('critical-summary').innerHTML=stat(result.all.length,'Actividades de todos los proyectos')+
+ $('critical-summary').innerHTML=stat(result.all.length,'Actividades de todos los rubros')+
  stat(result.selected.length,'Incluidas en el Gantt')+
  stat(result.all.length-result.selected.length,'Bloqueadas')+
  stat(critical,'Actividades críticas')+
@@ -136,10 +136,8 @@ function drawCriticalLinks(chart,node){
  chart.querySelector('.critical-links').innerHTML=paths.join('');
 }
 let criticalLinkObserver;
-const cgByCategory=()=>$('critical-group')?.value==='category';
 const cgCategory=n=>workCategories.includes(n.t.workCategory)?n.t.workCategory:'Sin rubro asignado';
 function cgCompareGroups(a,b){
- if(!cgByCategory())return projectLabel(a.project_id).localeCompare(projectLabel(b.project_id),'es');
  const labels=[...workCategories,'Sin rubro asignado'];
  return labels.indexOf(cgCategory(a))-labels.indexOf(cgCategory(b));
 }
@@ -161,12 +159,11 @@ function renderCriticalGantt(){
  const container=$('critical-gantt'),oldLeft=container.scrollLeft,oldTop=container.scrollTop;
  const query=$('critical-search').value.trim().toLowerCase();
  const showIncluded=$('critical-only-included').checked,onlyCritical=$('critical-only-critical').checked;
- const byCategory=cgByCategory();
- const groups=new Map((byCategory?[...workCategories,'Sin rubro asignado']:projectRecords.map(p=>p.id)).map(key=>[key,[]]));
+  const groups=new Map([...workCategories,'Sin rubro asignado'].map(key=>[key,[]]));
  for(const n of result.all){
   if(showIncluded&&!n.included||onlyCritical&&!n.critical)continue;
-  if(query&&!(''+n.id+' '+n.t.annex+' '+n.t.title+' '+projectLabel(n.project_id)).toLowerCase().includes(query))continue;
-  const key=byCategory?cgCategory(n):n.project_id;
+  if(query&&!(''+n.id+' '+n.t.annex+' '+n.t.title+' '+cgCategory(n)).toLowerCase().includes(query))continue;
+  const key=cgCategory(n);
   if(!groups.has(key))groups.set(key,[]);
   groups.get(key).push(n);
  }
@@ -194,7 +191,7 @@ function renderCriticalGantt(){
  const rows=[];
  for(const [pid,items] of groups){
   if(!items.length)continue;
-  rows.push(`<div class="critical-project-row"><div class="critical-project-name">${esc(byCategory?pid:projectLabel(pid))} · ${items.length} actividad${items.length===1?'':'es'}</div><div class="critical-project-rail"></div></div>`);
+  rows.push(`<div class="critical-category-row"><div class="critical-category-name">${esc(pid)} · ${items.length} actividad${items.length===1?'':'es'}</div><div class="critical-category-rail"></div></div>`);
   items.sort((a,b)=>startOf(a)-startOf(b)||a.id-b.id);
   for(const n of items){
    const role=n===focus?'Seleccionada':previous.has(n.id)?'Predecesora':focus&&n.predecessors.includes(focus.id)?'Sucesora':'';
@@ -209,7 +206,7 @@ function renderCriticalGantt(){
    rows.push(`<div class="critical-activity-row ${!n.included?'is-blocked':''} ${selected}" data-critical-row="${n.id}">
     <div class="critical-row-info"><input type="checkbox" data-critical-include="${n.id}" aria-label="Incluir actividad ${esc(n.t.annex)}" ${n.included?'checked':''}>
       <button type="button" class="critical-row-label" data-critical-pick="${n.id}" title="${esc(n.t.title)}">
-       <b>${byCategory?esc(projectLabel(n.project_id))+' · ':''}${esc(n.t.annex)} · ${esc(n.t.title)}</b><small>${role?`<strong style="color:${accent}">${role}</strong> · `:""}<span>${esc(line)}</span>${n.duration!==null?'<span>Duración: '+cgDigits(n.duration)+'</span>':''}</small>
+       <b>ID ${n.id} · ${esc(n.t.annex)} · ${esc(n.t.title)}</b><small>${role?`<strong style="color:${accent}">${role}</strong> · `:""}<span>${esc(line)}</span>${n.duration!==null?'<span>Duración: '+cgDigits(n.duration)+'</span>':''}</small>
       </button>${n.critical?'<span class="critical-flag">CRÍTICA</span>':''}</div>
     <div class="critical-rail" data-critical-pick="${n.id}">${ghost}${bar}${markToday()}</div></div>`);
   }
@@ -231,28 +228,28 @@ function renderCriticalGantt(){
 function renderCriticalInspector(result=computeCriticalCPM(criticalActivities,criticalConfiguration)){
  const node=result.byId.get(Number(criticalSelectedId));
  const box=$('critical-config-panel');
- if(!node){box.innerHTML='<h3>Dependencias y selección</h3><p class="muted">Selecciona una actividad de cualquier proyecto en el Gantt. Podrás decidir si se incluye y cuáles son sus actividades predecesoras.</p>';return}
- const peers=result.all.filter(n=>n.id!==node.id).sort((a,b)=>projectLabel(a.project_id).localeCompare(projectLabel(b.project_id))||String(a.t.annex).localeCompare(String(b.t.annex)));
+ if(!node){box.innerHTML='<h3>Dependencias y selección</h3><p class="muted">Selecciona una actividad de cualquier rubro en el Gantt. Podrás decidir si se incluye y cuáles son sus actividades predecesoras.</p>';return}
+ const peers=result.all.filter(n=>n.id!==node.id).sort((a,b)=>cgCompareGroups(a,b)||String(a.t.annex).localeCompare(String(b.t.annex)));
  const chosen=new Set(node.predecessors);
- const options=peers.map(n=>`<option value="${n.id}" ${chosen.has(n.id)?'selected':''}>${esc(projectLabel(n.project_id))} · ${esc(n.t.annex)} · ${esc(String(n.t.title||'').slice(0,95))}${!n.included?' (bloqueada)':''}</option>`).join('');
+ const options=peers.map(n=>`<option value="${n.id}" ${chosen.has(n.id)?'selected':''}>${esc(cgCategory(n))} · ${esc(n.t.annex)} · ${esc(String(n.t.title||'').slice(0,95))}${!n.included?' (bloqueada)':''}</option>`).join('');
  box.innerHTML=`<h3>Configurar · ${esc(node.t.annex)} · ${esc(node.t.title)}</h3>
- <p class="muted">Proyecto: ${esc(projectLabel(node.project_id))} · Inicio previsto: ${esc(node.t.start||'Sin fecha')} · Final previsto: ${esc(node.t.end||'Sin fecha')}
+ <p class="muted">Rubro: ${esc(cgCategory(node))} · Inicio previsto: ${esc(node.t.start||'Sin fecha')} · Final previsto: ${esc(node.t.end||'Sin fecha')}
  · Duración: ${node.duration!==null?cgDigits(node.duration)+(node.duration===1?' natural':' naturales'):'no disponible'}</p>
-  ${[['Predecesoras',result.all.filter(n=>chosen.has(n.id))],['Sucesoras',result.all.filter(n=>n.predecessors.includes(node.id))]].map(([label,list])=>'<p><b>'+label+'</b> · '+(list.map(n=>esc(projectLabel(n.project_id)+' / '+n.t.annex+' · '+n.t.title)).join(' · ')||'Ninguna')+'</p>').join('')}
+  ${[['Predecesoras',result.all.filter(n=>chosen.has(n.id))],['Sucesoras',result.all.filter(n=>n.predecessors.includes(node.id))]].map(([label,list])=>'<p><b>'+label+'</b> · '+(list.map(n=>esc(cgCategory(n)+' / '+n.t.annex+' · '+n.t.title)).join(' · ')||'Ninguna')+'</p>').join('')}
  <form id="critical-edit-form">
  <label><input id="critical-edit-included" type="checkbox" ${node.included?'checked':''}> Incluir esta actividad en el Gantt global</label>
  <label for="critical-predecessors">Actividades predecesoras (deben terminar antes de empezar esta)</label>
  <select id="critical-predecessors" multiple size="${Math.min(9,Math.max(4,peers.length))}">${options}</select>
- <p class="muted">Mantén Ctrl (Windows) o Cmd (Mac) para seleccionar varias. Puedes vincular actividades de diferentes proyectos. Las relaciones ya capturadas en Propuesta se proponen automáticamente; puedes modificarlas aquí. Las bloqueadas se ignoran hasta volver a incluirlas.</p>
+ <p class="muted">Mantén Ctrl (Windows) o Cmd (Mac) para seleccionar varias. Puedes vincular actividades de diferentes rubros. Las relaciones ya capturadas en Propuesta se proponen automáticamente; puedes modificarlas aquí. Las bloqueadas se ignoran hasta volver a incluirlas.</p>
  <div class="critical-config-actions"><button class="btn" type="submit">Guardar inclusión y dependencias</button>
  <span id="critical-edit-status" role="status" class="muted">${node.critical?'En la ruta crítica calculada.':node.included?'Actividad incluida.':'Actividad bloqueada.'}</span></div>
  </form>`;
 }
 async function loadCriticalPath(){
  if(!isAdmin())return;
- $('critical-gantt').innerHTML='<p style="padding:18px">Consultando los proyectos y sus actividades…</p>';
+ $('critical-gantt').innerHTML='<p style="padding:18px">Consultando los rubros y sus actividades…</p>';
  const [data,config]=await Promise.all([
-  cloud.from('activities').select('id,project_id,data').is('deleted_at',null).order('id',{ascending:true}),
+  cloud.from('activities').select('id,data').is('deleted_at',null).order('id',{ascending:true}),
   cloud.from('dydem_critical_config').select('activity_id,included,predecessors')
  ]);
  if(data.error)throw data.error;
@@ -266,42 +263,47 @@ async function showCriticalPath(){
  if(!isAdmin())return;
  if(saveBusy){alert('Termina primero el guardado pendiente.');return}
  if(isDirty()&&!confirm('Hay cambios de actividades sin guardar. ¿Abrir el Gantt general sin guardarlos?'))return;
- criticalMode=true;$('project-workspace').hidden=true;$('critical-path-panel').hidden=false;
- $('project-create-form').hidden=true;$('critical-show').disabled=true;
- try{await loadProjects();await loadCriticalPath();syncState('Vista general de ruta crítica')}
+ criticalMode=true;$('category-workspace').hidden=true;$('critical-path-panel').hidden=false;
+ $('category-create-form').hidden=true;$('critical-show').disabled=true;
+ try{await loadCategories();await loadCriticalPath();syncState('Vista general de ruta crítica')}
  catch(e){$('critical-gantt').textContent='No se pudo cargar la ruta crítica: '+messageError(e);syncState('Error de ruta crítica',true)}
  finally{$('critical-show').disabled=false}
 }
 function closeCriticalPath(){
- criticalMode=false;$('critical-path-panel').hidden=true;$('project-workspace').hidden=false;
- renderProjectPicker();render();syncState('Proyecto: '+projectName());
+ criticalMode=false;$('critical-path-panel').hidden=true;$('category-workspace').hidden=false;
+ renderCategoryPicker();render();syncState('Rubro: '+categoryName());
 }
-$('project-select').onchange=event=>{selectProject(event.target.value).catch(err=>alert(messageError(err)))};
-$('project-new').onclick=()=>{
- if(!isAdmin())return;
- $('project-create-form').hidden=!$('project-create-form').hidden;
- if(!$('project-create-form').hidden)$('project-create-name').focus();
-};
-$('project-create-cancel').onclick=()=>{$('project-create-form').hidden=true;$('project-create-error').textContent=''};
-$('project-create-form').onsubmit=async e=>{
- e.preventDefault();if(!isAdmin())return;
- const btn=$('project-create-submit'),name=$('project-create-name').value.trim(),description=$('project-create-description').value.trim();
- if(isDirty()&&!confirm('Hay cambios locales pendientes. ¿Crear el proyecto y descartar esos cambios al abrirlo?'))return;
- btn.disabled=true;$('project-create-error').textContent='';
+$('category-select').onchange=e=>selectCategory(e.target.value).catch(err=>alert(messageError(err)));
+$('category-new').onclick=()=>{if(isAdmin()){$('category-create-form').hidden=false;$('category-create-name').focus()}};
+$('category-create-cancel').onclick=()=>{$('category-create-form').hidden=true};
+$('category-create-form').onsubmit=async event=>{
+ event.preventDefault();if(!isAdmin())return;
+ if(saveBusy||isDirty()){$('category-create-error').textContent='Guarda los cambios de la actividad antes de crear el rubro.';return}
+ const name=$('category-create-name').value.trim(),button=$('category-create-submit');
+ button.disabled=true;
  try{
-  const {data,error}=await cloud.rpc('dydem_create_project',{p_name:name,p_description:description});
+  const {error}=await cloud.from('work_categories').insert({name,description:$('category-create-description').value.trim()});
   if(error)throw error;
-  if(!data?.id)throw Error('El servidor no devolvió el proyecto creado.');
-  await loadProjects();
-  $('project-create-form').reset();$('project-create-form').hidden=true;
-  await selectProject(String(data.id),true);
- }catch(err){$('project-create-error').textContent='No se pudo crear el proyecto: '+messageError(err)}
- finally{btn.disabled=false}
+  await loadCategories();event.target.reset();$('category-create-error').textContent='';
+  await selectCategory(name,true);
+ }catch(error){$('category-create-error').textContent=messageError(error)}
+ finally{button.disabled=false}
+};
+$('category-delete').onclick=async()=>{
+ if(!isAdmin()||!activeCategory)return;
+ if(tasks.length){alert('Asigna las actividades a otro rubro antes de eliminar este rubro.');return}
+ const name=activeCategory;
+ if(!confirm('¿Eliminar el rubro vacío «'+name+'»?'))return;
+ try{
+  const {error}=await cloud.from('work_categories').delete().eq('name',name);
+  if(error)throw error;
+  await loadCategories();await selectCategory(activeCategory,true);
+ }catch(error){alert(messageError(error))}
 };
 $('critical-show').onclick=()=>showCriticalPath();
 $('critical-close').onclick=closeCriticalPath;
-$('critical-refresh').onclick=async()=>{if(!isAdmin())return;try{await loadProjects();await loadCriticalPath()}catch(e){alert('No se pudo actualizar: '+messageError(e))}};
-for(const name of ['critical-group','critical-search','critical-only-included','critical-only-critical']){
+$('critical-refresh').onclick=async()=>{if(!isAdmin())return;try{await loadCategories();await loadCriticalPath()}catch(e){alert('No se pudo actualizar: '+messageError(e))}};
+for(const name of ['critical-search','critical-only-included','critical-only-critical']){
  $(name)?.addEventListener(name==='critical-search'?'input':'change',()=>{if(criticalMode)renderCriticalGantt()});
 }
 $('critical-gantt').addEventListener('click',e=>{
@@ -350,7 +352,7 @@ function printCriticalGanttPdf(){
  const cpm=computeCriticalCPM(criticalActivities,criticalConfiguration),DAY=28,ROWS=16;
  const search=$('critical-search').value.trim().toLowerCase(),onlyIncluded=$('critical-only-included').checked,onlyCritical=$('critical-only-critical').checked;
  const visible=cpm.all.filter(n=>(!onlyIncluded||n.included)&&(!onlyCritical||n.critical)&&
- (!search||(`${n.id} ${n.t.annex||''} ${n.t.title||''} ${projectLabel(n.project_id)}`).toLowerCase().includes(search)));
+ (!search||(`${n.id} ${n.t.annex||''} ${n.t.title||''} ${cgCategory(n)}`).toLowerCase().includes(search)));
  const offset=(new Date(cpm.start*CG_DAY_MS).getUTCDay()+6)%7;
  const zero=cpm.start-offset,last=cpm.last+6-(new Date(cpm.last*CG_DAY_MS).getUTCDay()+6)%7;
  const totalWeeks=Math.max(1,Math.ceil((last-zero+1)/DAY)),pages=[];
@@ -365,7 +367,7 @@ function printCriticalGanttPdf(){
  const dateLabel=n=>cgDateText(n);
  const summarize=n=>{
   const label=n.critical?'CRÍTICA':!n.included?'Bloqueada':n.duration===null?'Sin fechas':n.slack===null?'Por calcular':'Holgura '+cgDigits(n.slack);
-  const refs=n.predecessors.map(id=>cpm.byId.get(id)?.t.annex||String(id));
+  const refs=n.predecessors.map(id=>"#"+id);
   return label+' · Avance '+Math.max(0,Math.min(100,Number(n.t.progress)||0))+'%'+(refs.length?' · Dep.: '+refs.join(', '):'');
  };
  const weekNumber=n=>{const dt=new Date(n*CG_DAY_MS);return weekInfo(new Date(dt.getUTCFullYear(),dt.getUTCMonth(),dt.getUTCDate())).week};
@@ -393,7 +395,7 @@ function printCriticalGanttPdf(){
     const rectHTML=rect?`<div class="cp-bar ${cls} ${rect.continuedLeft?'cp-carry-in':''} ${rect.continuedRight?'cp-carry-out':''}" style="left:${rect.left}%;width:${rect.width}%"><span class="cp-fill" style="width:${progress}%"></span></div>`:'';
     const note=!rect?'<span class="cp-nodate">Sin fechas válidas</span>':'';
     return `<div class="cp-row">
-     <div class="cp-label"><b>${cgByCategory()?esc(cgCategory(n))+' · ':''}${esc(projectLabel(n.project_id))} · ${esc(n.t.annex||n.id)}</b>
+     <div class="cp-label"><b>${esc(cgCategory(n))} · #${n.id} · ${esc(n.t.annex||n.id)}</b>
        <span class="cp-name">${esc(n.t.title||'Actividad')}</span><small>${esc(summarize(n))}</small></div>
      <div class="cp-track"><div class="cp-grid">${bg}</div>${rectHTML}${note}</div></div>`;
    }).join('')||'<div class="cp-empty">No hay actividades en este periodo con los filtros actuales.</div>';
@@ -401,10 +403,10 @@ function printCriticalGanttPdf(){
    const warning=cpm.cyclic?'Advertencia: hay dependencias circulares.':cpm.provisional?'Cálculo provisional: verifica fechas y dependencias.':'Ruta crítica calculada por CPM.';
    pages.push(`<section class="cp-sheet">
      <header class="cp-heading"><div><h1>DYDEM · Ruta crítica general</h1>
-       <p>Gantt de todos los proyectos · ${dateLabel(start)} al ${dateLabel(end)} · 4 semanas por hoja</p></div>
+       <p>Gantt de todos los rubros · ${dateLabel(start)} al ${dateLabel(end)} · 4 semanas por hoja</p></div>
        <aside>${esc(warning)}<br>Bloque ${w+1} de ${totalWeeks}${partial}</aside></header>
      <div class="cp-metrics">${cpm.selected.length} actividades incluidas · ${cpm.all.length-cpm.selected.length} bloqueadas · ${cpm.criticalCount} críticas · ${cpm.links} dependencias válidas · Fin CPM: ${cpm.finish===null?'Sin calcular':dateLabel(cpm.finish)}</div>
-     <div class="cp-chart"><div class="cp-header"><div class="cp-caption">${cgByCategory()?'RUBRO · ':''}PROYECTO · ANEXO · ACTIVIDAD · DEPENDENCIAS</div>
+     <div class="cp-chart"><div class="cp-header"><div class="cp-caption">RUBRO · ANEXO · ACTIVIDAD · DEPENDENCIAS</div>
        <div class="cp-calendar"><div class="cp-weeks">${weeks}</div><div class="cp-dates">${dates}</div></div></div>
        <div class="cp-rows">${rows}</div></div>
      <footer class="cp-footer"><div class="cp-footer-top"><div class="cp-legend"><span><i class="cp-key-crit"></i> Crítica (holgura 0)</span>
@@ -491,7 +493,7 @@ function printCriticalOverview(pageLimit){
  const stride=Math.max(7,Math.ceil(days/12/7)*7);
  const monday=first+(8-new Date(first*CG_DAY_MS).getUTCDay())%7;
  for(let day=monday;day<=last;day+=stride)ticks.push(day);
- const byCategory=cgByCategory(),titleX=byCategory?274:116;
+ const titleX=224;
  const rowsPerPage=Math.ceil(items.length/pages);
  const rowHeight=Math.min(29,810/rowsPerPage),font=Math.min(14,rowHeight*.72);
  const sheets=Array.from({length:pages},(_,i)=>{
@@ -511,15 +513,15 @@ function printCriticalOverview(pageLimit){
    const a=startOf(n),b=endOf(n),valid=a!==null&&b!==null&&b>=a;
    const color=!n.included?'#718096':n.critical?'#ab2639':'#357cb4';
    const bar=valid?`<rect x="${chartX(a)}" y="${y+rowHeight*.25}" width="${width*(b-a+1)/days}" height="${rowHeight*.50}" fill="${color}"/>`:label(left+5,baseline,'Sin fechas válidas',font,width);
-   const boundary=byCategory&&(j===0||cgCategory(rows[j-1])!==cgCategory(n));
+   const boundary=(j===0||cgCategory(rows[j-1])!==cgCategory(n));
    return `<g data-activity="${n.id}">${boundary?`<line x1="0" x2="1400" y1="${y}" y2="${y}" stroke="#587593" stroke-width="1.5"/>`:'' }<line x1="0" x2="1400" y1="${y+rowHeight}" y2="${y+rowHeight}" stroke="#dce3e9"/>`+
-    label(1,baseline,n.id,font,32)+label(36,baseline,projectLabel(n.project_id),font,76)+
-    (byCategory?label(116,baseline,cgCategory(n),font,153):'')+label(titleX,baseline,n.t.title||'Actividad',font,591-titleX)+label(598,baseline,n.predecessors.join(', ')||'—',font,144)+bar+'</g>';
+    label(1,baseline,n.id,font,32)+label(36,baseline,cgCategory(n),font,183)+
+    label(titleX,baseline,n.t.title||'Actividad',font,591-titleX)+label(598,baseline,n.predecessors.join(', ')||'—',font,144)+bar+'</g>';
   }).join('');
   return `<section><header><h1>DYDEM · Ruta crítica general</h1><b>Hoja ${i+1} de ${pages}</b></header>
    <p>${cgISO(first)} – ${cgISO(last)} · Actividades ${begin+1} a ${end} de ${items.length} · ${result.cyclic?'Dependencias circulares':result.provisional?'Cálculo provisional':'Fechas calculadas por CPM'}</p>
    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 855" preserveAspectRatio="xMinYMin meet">
-   ${label(1,17,'ID',13,32,true)}${label(36,17,'Proyecto',13,76,true)}${byCategory?label(116,17,'Rubro',13,153,true):''}${label(titleX,17,'Actividad',13,591-titleX,true)}${label(598,17,'Predecesoras (ID)',13,145,true)}${weekHeader}${grid}${body}</svg>
+   ${label(1,17,'ID',13,32,true)}${label(36,17,'Rubro',13,183,true)}${label(titleX,17,'Actividad',13,591-titleX,true)}${label(598,17,'Predecesoras (ID)',13,145,true)}${weekHeader}${grid}${body}</svg>
    <footer><b style="color:#ab2639">■ Crítica</b>　<b style="color:#357cb4">■ Incluida</b>　<b style="color:#718096">■ Bloqueada</b>　·　Las predecesoras se identifican por su ID en cualquier hoja.</footer></section>`;
  }).join('');
  printWindow('DYDEM · Gantt completo',sheets,`@page{size:A4 landscape;margin:7mm}
