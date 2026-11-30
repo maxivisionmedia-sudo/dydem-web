@@ -881,24 +881,24 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
  .comment-files-select,.comment-files-help,.comment-files-label{display:none!important}
 }
 
-/* DYDEM Multi-Proyecto: selección separada y Gantt crítico del Administrador. */
-#project-workspace[hidden],#critical-path-panel[hidden],#project-create-form[hidden],#project-switcher[hidden]{display:none!important}
-.project-switcher{display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:12px;
+/* DYDEM Multi-Rubro: selección separada y Gantt crítico del Administrador. */
+#category-workspace[hidden],#critical-path-panel[hidden],#category-create-form[hidden],#category-switcher[hidden]{display:none!important}
+.category-switcher{display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:12px;
  margin:14px 0 17px;padding:15px 18px;border:1px solid #c1d1e6;border-radius:13px;background:#edf4fd}
-.project-picker{display:flex;flex-direction:column;gap:5px;min-width:min(100%,280px);flex:1}
-.project-picker>label{font-weight:800;color:#233955;font-size:13px}
-#project-select{font-size:15px;font-weight:700;max-width:100%;width:100%;padding:9px 11px;border-radius:8px;
+.category-picker{display:flex;flex-direction:column;gap:5px;min-width:min(100%,280px);flex:1}
+.category-picker>label{font-weight:800;color:#233955;font-size:13px}
+#category-select{font-size:15px;font-weight:700;max-width:100%;width:100%;padding:9px 11px;border-radius:8px;
  border:1px solid #a8bed8;background:#fff;color:#1c3455}
-.project-switch-actions{display:flex;flex-wrap:wrap;gap:8px}
-.project-delete-dialog{max-width:540px;width:calc(100% - 40px);box-sizing:border-box;border:1px solid #e4b8b8;border-radius:14px;padding:24px;color:#26384f;background:#fff;box-shadow:0 18px 70px #0c203855}
-.project-delete-dialog::backdrop{background:#0e203b99}
-.project-delete-dialog h3{margin:0 0 14px;overflow-wrap:anywhere;font-size:20px}
-.project-delete-dialog p{line-height:1.5}.project-delete-dialog .modal-actions{display:flex;gap:10px;flex-wrap:wrap}
-.project-create-form{padding:16px;border:1px solid #b7c9e1;border-radius:11px;background:#f8fbff;margin-bottom:16px}
-.project-create-form h3{margin:0 0 12px}.project-create-fields{display:flex;flex-wrap:wrap;gap:12px}
-.project-create-fields label{display:flex;flex:1;min-width:210px;flex-direction:column;gap:5px;font-weight:700;font-size:13px}
-.project-create-fields input{padding:9px;border:1px solid #bacbe0;border-radius:8px;font:inherit;background:white;color:#23364b}
-.project-create-actions{display:flex;gap:9px;margin-top:13px}
+.category-switch-actions{display:flex;flex-wrap:wrap;gap:8px}
+.category-delete-dialog{max-width:540px;width:calc(100% - 40px);box-sizing:border-box;border:1px solid #e4b8b8;border-radius:14px;padding:24px;color:#26384f;background:#fff;box-shadow:0 18px 70px #0c203855}
+.category-delete-dialog::backdrop{background:#0e203b99}
+.category-delete-dialog h3{margin:0 0 14px;overflow-wrap:anywhere;font-size:20px}
+.category-delete-dialog p{line-height:1.5}.category-delete-dialog .modal-actions{display:flex;gap:10px;flex-wrap:wrap}
+.category-create-form{padding:16px;border:1px solid #b7c9e1;border-radius:11px;background:#f8fbff;margin-bottom:16px}
+.category-create-form h3{margin:0 0 12px}.category-create-fields{display:flex;flex-wrap:wrap;gap:12px}
+.category-create-fields label{display:flex;flex:1;min-width:210px;flex-direction:column;gap:5px;font-weight:700;font-size:13px}
+.category-create-fields input{padding:9px;border:1px solid #bacbe0;border-radius:8px;font:inherit;background:white;color:#23364b}
+.category-create-actions{display:flex;gap:9px;margin-top:13px}
 .critical-path-panel{border:1px solid #bfcee0;background:#fff;border-radius:13px;padding:15px;margin:15px 0 20px}
 .critical-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .critical-heading h2{font-size:21px;margin:0 0 6px;color:#203658}.critical-heading p{margin:0}
@@ -910,16 +910,16 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
 .critical-filterbar label{display:flex;gap:6px;align-items:center;font-size:12px;white-space:nowrap}
 .critical-gantt-scroll{overflow:auto;border:1px solid #bccbe0;border-radius:10px;background:white;max-height:65vh}
 .critical-chart{min-width:max-content;font-size:12px}
-.critical-header,.critical-activity-row,.critical-project-row{display:grid;grid-template-columns:340px var(--cg-total-width);min-width:max-content}
+.critical-header,.critical-activity-row,.critical-category-row{display:grid;grid-template-columns:340px var(--cg-total-width);min-width:max-content}
 .critical-header{position:sticky;top:0;z-index:6;background:white}
 .critical-header-caption{background:#edf4fd;font-weight:800;color:#243d60;padding:13px;border-right:1px solid #b5c6da;position:sticky;left:0;z-index:8}
 .critical-weeks{display:flex;background:#e6eff9;border-bottom:1px solid #afc2d6}.critical-week{flex:none;text-align:center;padding:3px 0;border-right:1px solid #afc2d6;font-weight:bold;color:#284867}.critical-week:nth-child(even){background:#f3f6fa}.critical-day-header{display:flex;height:55px;border-bottom:1px solid #a8bad0}
 .critical-day{flex:none;width:var(--cg-day-width);height:55px;display:flex;justify-content:center;flex-direction:column;
  align-items:center;border-right:1px solid #d8e0ec;font-size:10px;color:#49627e}
 .critical-day strong{font-size:12px}.critical-day.week-shade{background:#e7f3ff}
-.critical-project-row{background:#d8e6f8;font-weight:800;color:#243f60;min-height:31px}
-.critical-project-name{padding:7px 11px;position:sticky;left:0;z-index:3;background:#d8e6f8;border-right:1px solid #adbfda}
-.critical-project-rail{background:repeating-linear-gradient(90deg,#d8e6f8 0,#d8e6f8 calc(var(--cg-day-width)*7),#f1f6fd calc(var(--cg-day-width)*7),#f1f6fd calc(var(--cg-day-width)*14))}
+.critical-category-row{background:#d8e6f8;font-weight:800;color:#243f60;min-height:31px}
+.critical-category-name{padding:7px 11px;position:sticky;left:0;z-index:3;background:#d8e6f8;border-right:1px solid #adbfda}
+.critical-category-rail{background:repeating-linear-gradient(90deg,#d8e6f8 0,#d8e6f8 calc(var(--cg-day-width)*7),#f1f6fd calc(var(--cg-day-width)*7),#f1f6fd calc(var(--cg-day-width)*14))}
 .critical-activity-row{min-height:42px;border-bottom:1px solid #e0e6f0}
 .critical-activity-row.is-blocked{opacity:.57}
 .critical-activity-row.selected .critical-row-info{background:#fff3d8;box-shadow:inset 3px 0 #efae29}
@@ -949,25 +949,25 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
 .critical-config-panel .muted{font-size:12px}
 .critical-config-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0}
 .critical-note{font-size:12px;line-height:1.5;margin:12px 0 2px}
-@media(max-width:720px){.critical-header,.critical-activity-row,.critical-project-row{grid-template-columns:265px var(--cg-total-width)}
+@media(max-width:720px){.critical-header,.critical-activity-row,.critical-category-row{grid-template-columns:265px var(--cg-total-width)}
  .critical-stat{min-width:105px}.critical-heading h2{font-size:17px}}
 
-/* DYDEM: administrar membresías de proyectos sin tocar el rol global. */
-.project-users-panel{margin:-8px 0 18px;padding:16px 18px;border:1px solid #b7cbe0;border-radius:12px;background:#f6faff}
-.project-users-panel[hidden]{display:none!important}
-.project-users-header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
-.project-users-header h3{font-size:17px;margin:0 0 5px;color:#274466}
-.project-users-header p{font-size:12px;margin:0 0 8px}
-.project-users-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(225px,1fr));gap:8px;margin-top:10px}
-.project-users-entry{background:#fff;display:flex;align-items:center;gap:10px;border:1px solid #d4e0ed;border-radius:9px;padding:9px 12px;cursor:pointer}
-.project-users-entry input{width:18px;height:18px;flex:none;accent-color:#1e5bc6}
-.project-users-entry span{display:flex;flex-direction:column;min-width:0;gap:3px;overflow-wrap:anywhere}
-.project-users-entry b{font-size:13px;color:#273c58}
-.project-users-entry small{font-size:11px;color:#6b7c91}
-.project-users-footer{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-top:12px}
-#project-users-status{font-size:12px;color:#365777;white-space:normal}
+/* DYDEM: administrar membresías de rubros sin tocar el rol global. */
+.category-users-panel{margin:-8px 0 18px;padding:16px 18px;border:1px solid #b7cbe0;border-radius:12px;background:#f6faff}
+.category-users-panel[hidden]{display:none!important}
+.category-users-header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.category-users-header h3{font-size:17px;margin:0 0 5px;color:#274466}
+.category-users-header p{font-size:12px;margin:0 0 8px}
+.category-users-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(225px,1fr));gap:8px;margin-top:10px}
+.category-users-entry{background:#fff;display:flex;align-items:center;gap:10px;border:1px solid #d4e0ed;border-radius:9px;padding:9px 12px;cursor:pointer}
+.category-users-entry input{width:18px;height:18px;flex:none;accent-color:#1e5bc6}
+.category-users-entry span{display:flex;flex-direction:column;min-width:0;gap:3px;overflow-wrap:anywhere}
+.category-users-entry b{font-size:13px;color:#273c58}
+.category-users-entry small{font-size:11px;color:#6b7c91}
+.category-users-footer{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-top:12px}
+#category-users-status{font-size:12px;color:#365777;white-space:normal}
 #critical-print{white-space:nowrap}
-@media(max-width:650px){.project-users-header{flex-wrap:wrap}.project-users-list{grid-template-columns:1fr}}
+@media(max-width:650px){.category-users-header{flex-wrap:wrap}.category-users-list{grid-template-columns:1fr}}
 
 /* Actividades: filtros de la lista y siguiente acción, también al minimizar. */
 .activity-list-tools{margin:22px 0 12px;padding:16px;background:#fff;border:1px solid #dae1ec;border-radius:13px}
@@ -1055,47 +1055,29 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
  <p class="reminders-error" id="email-reminders-feedback" role="status"></p>
  <div class="reminders-users" id="email-reminders-users"><strong>Activar o desactivar correos por usuario</strong><div id="email-reminders-user-list"></div></div>
  </fieldset></section>
-<section class="project-switcher" id="project-switcher" hidden>
- <div class="project-picker"><label for="project-select">Proyecto activo</label>
-  <select id="project-select" aria-label="Seleccionar proyecto de DYDEM"></select>
-  <small id="project-description" class="muted"></small>
+<section class="category-switcher" id="category-switcher" hidden>
+ <div class="category-picker"><label for="category-select">Rubro activo</label>
+  <select id="category-select" aria-label="Seleccionar rubro de DYDEM"></select>
+  <small id="category-description" class="muted"></small>
  </div>
- <div class="project-switch-actions">
-  <button type="button" id="project-new" class="btn secondary admin-only" hidden>+ Nuevo proyecto</button>
-  <button type="button" id="project-members-manage" class="btn secondary admin-only" hidden><span aria-hidden="true">👥</span> Usuarios del proyecto</button>
+ <div class="category-switch-actions">
+  <button type="button" id="category-new" class="btn secondary admin-only" hidden>+ Nuevo rubro</button>
   <button type="button" id="critical-show" class="btn secondary admin-only" hidden>Ruta crítica · Gantt general</button>
-  <button type="button" id="project-delete" class="btn danger admin-only" hidden>Eliminar proyecto</button>
+  <button type="button" id="category-delete" class="btn danger admin-only" hidden>Eliminar rubro</button>
  </div>
 </section>
-<dialog id="new-activity-dialog" aria-labelledby="new-activity-heading" style="border:1px solid #c8d3de;border-radius:12px;width:min(460px,92vw)"><form id="new-activity-form"><h2 id="new-activity-heading">Agregar actividad</h2><div class="field"><label for="new-activity-title">Descripción de la actividad</label><input id="new-activity-title" required maxlength="1000" autofocus></div><div class="field"><label for="new-activity-category">Rubro de obra</label><select id="new-activity-category"></select></div><p role="alert" id="new-activity-error"></p><button type="submit" class="btn" id="new-activity-submit">Crear actividad</button> <button type="button" class="btn secondary" id="new-activity-cancel">Cancelar</button></form></dialog><dialog id="project-delete-dialog" class="project-delete-dialog" aria-labelledby="project-delete-title" aria-describedby="project-delete-warning project-delete-summary">
- <h3 id="project-delete-title">¿Eliminar proyecto?</h3>
- <p id="project-delete-warning">Se eliminarán permanentemente el proyecto, sus actividades, notas, dudas, historial y archivos adjuntos. Esta acción no se puede deshacer desde la aplicación.</p>
- <p id="project-delete-summary" role="status" aria-live="polite"></p>
- <p>Las cuentas de los usuarios y el contenido de otros proyectos se conservan.</p>
- <p id="project-delete-error" class="error" role="alert"></p>
- <div class="modal-actions"><button id="project-delete-cancel" type="button" class="btn secondary" autofocus>Cancelar</button><button id="project-delete-confirm" type="button" class="btn danger">Sí, eliminar todo</button></div>
-</dialog>
-<section id="project-users-panel" class="project-users-panel" hidden aria-label="Usuarios con acceso al proyecto">
- <form id="project-users-form">
-  <div class="project-users-header"><div><h3 id="project-users-title">Usuarios del proyecto</h3>
-    <p id="project-users-admins" class="muted"></p></div>
-    <button id="project-users-cancel" class="btn secondary" type="button">Cerrar</button></div>
-  <p id="project-users-description" class="muted">Selecciona usuarios autorizados a entrar en este proyecto.</p>
-  <div id="project-users-list" class="project-users-list"></div>
-  <div class="project-users-footer"><button class="btn" id="project-users-save" type="submit">Guardar acceso al proyecto</button>
-   <span id="project-users-status" role="status"></span></div>
- </form>
-</section>
-<form id="project-create-form" class="project-create-form" hidden>
- <h3>Crear proyecto independiente</h3>
- <div class="project-create-fields"><label>Nombre del proyecto<input id="project-create-name" maxlength="120" minlength="3" required placeholder="Ej. Instalaciones eléctricas"></label>
- <label>Descripción (opcional)<input id="project-create-description" maxlength="3000" placeholder="Alcance del proyecto"></label></div>
- <div class="project-create-actions"><button class="btn" type="submit" id="project-create-submit">Crear proyecto</button><button class="btn secondary" type="button" id="project-create-cancel">Cancelar</button></div>
- <p id="project-create-error" class="error" role="status"></p>
+<dialog id="new-activity-dialog" aria-labelledby="new-activity-heading" style="border:1px solid #c8d3de;border-radius:12px;width:min(460px,92vw)"><form id="new-activity-form"><h2 id="new-activity-heading">Agregar actividad</h2><div class="field"><label for="new-activity-title">Descripción de la actividad</label><input id="new-activity-title" required maxlength="1000" autofocus></div><div class="field"><label for="new-activity-category">Rubro de obra</label><select id="new-activity-category"></select></div><p role="alert" id="new-activity-error"></p><button type="submit" class="btn" id="new-activity-submit">Crear actividad</button> <button type="button" class="btn secondary" id="new-activity-cancel">Cancelar</button></form></dialog>
+
+<form id="category-create-form" class="category-create-form" hidden>
+ <h3>Crear rubro de obra</h3>
+ <div class="category-create-fields"><label>Nombre del rubro<input id="category-create-name" maxlength="120" minlength="3" required placeholder="Ej. Instalaciones eléctricas"></label>
+ <label>Descripción (opcional)<input id="category-create-description" maxlength="3000" placeholder="Alcance del rubro"></label></div>
+ <div class="category-create-actions"><button class="btn" type="submit" id="category-create-submit">Crear rubro</button><button class="btn secondary" type="button" id="category-create-cancel">Cancelar</button></div>
+ <p id="category-create-error" class="error" role="status"></p>
 </form>
-<div id="project-workspace">
+<div id="category-workspace">
 <section class="stats"><div class="stat"><small>Total</small><b id="total"></b></div><div class="stat"><small>Por empezar</small><b id="nstart"></b></div><div class="stat"><small>En proceso</small><b id="nprogress"></b></div><div class="stat"><small>Terminado</small><b id="ndone"></b></div></section><nav class="toolbar"><button class="btn admin-only" id="add">+ Agregar actividad</button><button class="btn secondary admin-only" id="save">Guardar cambios</button><button class="btn secondary admin-only" id="backup">Exportar respaldo JSON</button><button class="btn secondary admin-only" id="import">Importar respaldo</button><input type="file" id="importfile" accept="application/json,.json" hidden><button class="btn" id="pdf">Reporte de actividades (PDF)</button><button class="btn" id="pdf-timeline">Cronograma (PDF horizontal)</button></nav><section class="timeline-panel"><h2>Línea de tiempo · Cronograma semanal</h2><p class="muted">Tarjetas naranja/rojo: por empezar · Verde: terminado · Barra de avance · Extensión roja: días adicionales hasta la compleción real · Línea verde: hoy · ◆: fecha real de compleción. Pulsa una barra para ir a la actividad, o pulsa el nombre/anexo de una actividad de la lista para regresar al cronograma. Un halo temporal identifica la selección.</p><div style="display:flex;gap:8px;align-items:center;margin:8px 0"><button class="btn secondary" id="timeline-mode" type="button">Vista compacta</button><span class="muted">Completa: días amplios · Compacta: días estrechos</span></div><p class="mobile-scroll-hint">Desliza el cronograma a los lados para ver otros días. Toca una barra para abrir la actividad; toca su nombre o anexo en la lista para volver aquí.</p><div class="timeline-scroll" id="timeline"></div></section><section class="activity-list-tools" aria-labelledby="activity-list-heading">
- <div class="activity-list-heading"><h2 id="activity-list-heading">Actividades del proyecto</h2>
+ <div class="activity-list-heading"><h2 id="activity-list-heading">Actividades del rubro</h2>
   <label class="activity-search">Buscar actividad<input id="search" type="search" placeholder="Nombre, anexo o número" autocomplete="off"></label></div>
  <div id="activity-filters" class="activity-filters" role="group" aria-label="Filtrar la lista de actividades">
   <button type="button" id="activity-filter-all" class="activity-filter" data-activity-filter="all" aria-pressed="true">Todas <span data-filter-count>0</span></button>
@@ -1106,19 +1088,19 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
  <div class="activity-filter-feedback"><p id="activity-filter-summary" role="status" aria-live="polite"></p><button id="activity-filters-clear" class="btn secondary" type="button" hidden>Mostrar todas</button></div>
 </section><div class="columns" id="board"></div><p class="foot">Los cambios se guardan en la base de datos compartida. Los anexos se guardan en el almacenamiento privado en línea. Las notas se guardan por separado en Supabase. El respaldo JSON incluye solo referencias a archivos, no su contenido.</p>
 </div>
-<section id="critical-path-panel" class="critical-path-panel" hidden aria-label="Ruta crítica de todos los proyectos">
+<section id="critical-path-panel" class="critical-path-panel" hidden aria-label="Ruta crítica de todos los rubros">
  <div class="critical-heading"><div><h2>Ruta crítica · Gantt general de obra</h2>
-  <p class="muted">Vista exclusiva para el Administrador. Incluye o bloquea actividades de cualquier proyecto y define las dependencias que determinan la ruta crítica.</p></div>
-  <button class="btn secondary" type="button" id="critical-close">Volver al proyecto</button></div>
+  <p class="muted">Vista exclusiva para el Administrador. Incluye o bloquea actividades de cualquier rubro y define las dependencias que determinan la ruta crítica.</p></div>
+  <button class="btn secondary" type="button" id="critical-close">Volver al rubro</button></div>
  <div id="critical-summary" class="critical-summary"></div>
- <div class="critical-filterbar"><input id="critical-search" type="search" placeholder="Buscar proyecto, anexo o actividad" aria-label="Buscar actividades del Gantt">
+ <div class="critical-filterbar"><input id="critical-search" type="search" placeholder="Buscar rubro, anexo o actividad" aria-label="Buscar actividades del Gantt">
  <label><input id="critical-only-included" type="checkbox"> Solo incluidas</label>
  <label><input id="critical-only-critical" type="checkbox"> Solo críticas</label>
  <button type="button" class="btn secondary" id="critical-refresh">Actualizar Gantt</button>
- <label>Agrupar por <select id="critical-group"><option value="project">Proyecto</option><option value="category">Rubro de obra</option></select></label> <label>Formato de impresión <select id="critical-print-format"><option value="0">Detalle · 4 semanas por hoja</option><option value="2">Gantt completo · 2 hojas</option><option value="3">Gantt completo · 3 hojas</option><option value="4" selected>Gantt completo · 4 hojas</option></select></label> <button type="button" class="btn" id="critical-print"><span aria-hidden="true">🖨</span> Exportar Gantt a PDF</button></div>
- <div id="critical-gantt" class="critical-gantt-scroll"><p>Cargando actividades de todos los proyectos…</p></div>
+  <label>Formato de impresión <select id="critical-print-format"><option value="0">Detalle · 4 semanas por hoja</option><option value="2">Gantt completo · 2 hojas</option><option value="3">Gantt completo · 3 hojas</option><option value="4" selected>Gantt completo · 4 hojas</option></select></label> <button type="button" class="btn" id="critical-print"><span aria-hidden="true">🖨</span> Exportar Gantt a PDF</button></div>
+ <div id="critical-gantt" class="critical-gantt-scroll"><p>Cargando actividades de todos los rubros…</p></div>
  <div class="critical-config-panel" id="critical-config-panel"><h3>Dependencias y selección</h3>
-  <p class="muted">Selecciona una actividad del Gantt para configurar qué actividades deben terminar antes de que comience. Las dependencias pueden enlazar proyectos distintos.</p></div>
+  <p class="muted">Selecciona una actividad del Gantt para configurar qué actividades deben terminar antes de que comience. Las dependencias pueden enlazar rubros distintos.</p></div>
  <aside id="critical-legend" class="critical-legend-panel" aria-labelledby="critical-legend-title"></aside>
 </section></main><div class="modal" id="modal" hidden><div class="modal-box"><h2 id="modal-title"></h2><p id="modal-help"></p><form id="modal-form"><div id="modal-fields" class="stack"></div><p id="modal-error" class="error"></p><div class="modal-actions"><button type="button" class="btn secondary" id="modal-cancel">Cerrar</button><button type="submit" class="btn">Guardar</button></div></form></div></div>
 <div class="modal" id="attachment-preview" role="dialog" aria-modal="true" aria-label="Vista previa de archivo" hidden>
@@ -1129,4 +1111,4 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
   <div class="attachment-preview-actions"><button type="button" class="btn" id="attachment-preview-download" data-download="" data-id="">Descargar archivo</button><button type="button" class="btn secondary" id="attachment-preview-close-bottom">Cerrar</button></div>
  </div>
 </div>
-<script src="./config.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script><script src="./dydem-activity-focus.js?v=20261117-actividad-v1"></script><script src="./dydem.js?v=20261118-asignar-rubro"></script><script src="./dydem-critical.js?v=20261118-semanas"></script><script src="./dydem-project-users.js?v=20261117-membresias-v2"></script><script src="./dydem-project-delete.js?v=20261117-eliminar-v1"></script></body></html>
+<script src="./config.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script><script src="./dydem-activity-focus.js?v=20261117-actividad-v1"></script><script src="./dydem.js?v=20261130-rubros-activos"></script><script src="./dydem-critical.js?v=20261130-rubros-activos"></script></body></html>
