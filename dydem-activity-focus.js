@@ -1,7 +1,7 @@
 /* Presentation-only activity filters. No changes to stages, dates or permissions. */
 (function(root){
  'use strict';
- const filters=Object.freeze({all:'Todas',approval:'Requieren mi aprobación',overdue:'Obra atrasada',closure:'Cierre pendiente'});
+ const filters=Object.freeze({all:'Todas',approval:'Requieren mi aprobación',overdue:'Plazo vigente vencido',closure:'Cierre pendiente'});
  const progress=t=>Math.max(0,Math.min(100,Number(t.progress)||0));
  const finished=t=>t.steps?.[6]===true;
  const workDone=t=>t.steps?.[3]===true||progress(t)===100;
@@ -49,7 +49,7 @@
  const matchesSearch=(t,query)=>normalized(`${t.id} ${t.annex||''} ${t.title||''}`).includes(normalized(query).trim());
  function matchesFilter(t,filter,{today=todayISO(),pendingApproval=false}={}){
   if(filter==='approval')return !finished(t)&&pendingApproval;
-  if(filter==='overdue')return overdue(t,today);
+  if(filter==='overdue')return deadline(t,today).canAppend;
   if(filter==='closure')return closure(t);
   return true;
  }
