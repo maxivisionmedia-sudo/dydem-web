@@ -110,7 +110,7 @@ function finishDateResize(commit){
  if(commit&&d.target!==d.base&&d.range.isConnected){
   const date=resizeISO(d.target),fields=resizeFields(d.record.data,d.due,d.edge,date);
   const label=d.edge==='start'?'Inicio ajustado':d.due.canAppend?'Propuesta '+(d.due.proposals.length+2)+' registrada':'Fin ajustado';
-  void persistScheduleFields(d.record,fields,label+' · '+date);
+  void persistScheduleFields(d.record,fields,label+' · '+date,d.host.id);
  }else if(refreshQueued&&!saveBusy)void reloadActivities().catch(()=>syncState('Sincronización pendiente',true));
 }
 for(const host of [document.getElementById('timeline'),document.getElementById('critical-gantt')]){
