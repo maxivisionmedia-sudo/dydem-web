@@ -160,6 +160,7 @@ function cgWeekBands(first,last){
 let criticalDisplayDate='';
 function renderCriticalGantt(){
  if(!criticalMode||!isAdmin())return;
+ if(activeDateResize?.host.id==='critical-gantt')finishDateResize(false);
  criticalDisplayDate=activityFocus.todayISO();
  const result=computeCriticalCPM(criticalActivities,criticalConfiguration);
  cgRenderSummary(result);
@@ -209,11 +210,16 @@ function renderCriticalGantt(){
    const calculated=trackRect(n.earlyStart,n.earlyEnd);
    const effective=calculated??(!n.included||n.due.days?planned:null);
    const separate=cgSeparatePlan(n);
+   const editable=planned&&dateResizeAllowed(n.t,n.due);
+   const shifted=!effective||effective.left!==planned?.left||effective.width!==planned?.width;
+   const ownLane=editable&&shifted&&(!separate||n.revised!==null);
+   const lane=ownLane?'proposal-lane':separate&&!shifted?'forecast-grips':separate?'original-grips':'';
+   const editRange=editable?dateResizeRange(n.t,n.due,planned.left+'px',planned.width+'px',lane):'';
    const original=separate?trackRect(n.start,n.original):null;
    const baseline=original?`<span class="critical-original" style="left:${original.left}px;width:${original.width}px" title="Propuesta original · ${n.t.start} – ${n.due.original}">${esc(n.t.annex)}${original.width>110?' · '+esc(n.t.title):''}</span>`:'';
-   const scheduleLabel=separate?(n.earlyStart!==null?'CPM':'Prevista'):esc(n.t.annex);
+   const scheduleLabel=separate||ownLane?(n.earlyStart!==null?'CPM':'Prevista'):esc(n.t.annex);
    const bar=effective?`<button type="button" class="critical-bar ${color}" data-critical-pick="${n.id}" style="left:${effective.left}px;width:${effective.width}px" title="${esc(n.t.annex)}: ${esc(n.t.title)} · ${esc(n.earlyStart!==null?'CPM '+cgISO(n.earlyStart)+' – '+cgISO(n.earlyEnd):'Fechas previstas')}">${scheduleLabel}${effective.width>110?' · '+esc(n.t.title):''}</button>`:'';
-   const ghost=!separate&&planned&&n.included&&n.earlyStart!==null&&n.earlyStart!==n.start?`<span class="critical-planned" title="Fechas propuestas vigentes" style="left:${planned.left}px;width:${planned.width}px"></span>`:'';
+   const ghost=!ownLane&&!separate&&planned&&n.included&&n.earlyStart!==null&&n.earlyStart!==n.start?`<span class="critical-planned" title="Fechas propuestas vigentes" style="left:${planned.left}px;width:${planned.width}px"></span>`:'';
    const delayRect=trackRect(n.delayStart,n.delayEnd);
    const delayText=cgDigits(n.due.days)+' de retraso';
    const delay=delayRect?`<span class="critical-delay" style="left:${delayRect.left}px;width:${delayRect.width}px" title="${delayText} · ${n.due.original} a ${n.due.until}">${delayRect.width>=105?delayText:''}</span>`:'';
@@ -224,7 +230,7 @@ function renderCriticalGantt(){
       <button type="button" class="critical-row-label" data-critical-pick="${n.id}" title="${esc(n.t.title)}">
        <b>ID ${n.id} · ${esc(n.t.annex)} · ${esc(n.t.title)}</b><small>${role?`<strong style="color:${accent}">${role}</strong> · `:""}<span>${esc(line)}</span>${n.due.days?'<span class="deadline-note">'+n.due.days+' d de retraso</span>':''}${n.duration!==null?'<span>Duración: '+cgDigits(n.duration)+'</span>':''}</small>
       </button>${n.critical?'<span class="critical-flag">CRÍTICA</span>':''}</div>
-    <div class="critical-rail${separate?' has-forecast':delayRect?' ends-at-delay':''}" data-critical-pick="${n.id}">${ghost}${bar}${baseline}${delay}${revision}${markToday()}</div></div>`);
+    <div class="critical-rail${ownLane?' with-edit-lane':''}${separate?' has-forecast':delayRect?' ends-at-delay':''}" data-critical-pick="${n.id}">${ghost}${bar}${baseline}${delay}${revision}${markToday()}${editRange}</div></div>`);
   }
  }
  const content=rows.join('')||'<p style="padding:18px">No hay actividades que coincidan con los filtros.</p>';
@@ -265,7 +271,7 @@ async function loadCriticalPath(){
  if(!isAdmin())return;
  $('critical-gantt').innerHTML='<p style="padding:18px">Consultando los rubros y sus actividades…</p>';
  const [data,config]=await Promise.all([
-  cloud.from('activities').select('id,data').is('deleted_at',null).order('id',{ascending:true}),
+  cloud.from('activities').select('id,data,revision').is('deleted_at',null).order('id',{ascending:true}),
   cloud.from('dydem_critical_config').select('activity_id,included,predecessors')
  ]);
  if(data.error)throw data.error;
