@@ -12,13 +12,13 @@ const cgISO=day=>new Date(day*CG_DAY_MS).toISOString().slice(0,10);
 const cgDateText=day=>{const d=new Date(day*CG_DAY_MS);return String(d.getUTCDate()).padStart(2,'0')+'/'+String(d.getUTCMonth()+1).padStart(2,'0')};
 const cgDigits=days=>Math.round(days)+' día'+(Math.round(days)===1?'':'s');
 function criticalLegendHTML(){
- return `<h3 id="critical-legend-title">Cómo leer el Gantt</h3>
+ return `<details><summary id="critical-legend-title">Cómo leer y calcular la ruta crítica</summary>
  <dl class="critical-terms"><div><dt><i class="critical-key key-delay" aria-hidden="true"></i>Retraso y nuevas propuestas</dt><dd>El tramo rosa prolonga la barra original hasta hoy o hasta el fin real. Si las fechas calculadas cambian, el tramo superior muestra la programación vigente y conserva sus flechas. Los marcadores morados ②, ③ y siguientes señalan cada nueva fecha de terminación.</dd></div><div><dt>Flechas de dependencia</dt><dd>Selecciona una barra o su actividad. Las flechas azules llegan desde sus predecesoras y las moradas apuntan a sus sucesoras. Se dibujan entre barras visibles.</dd></div>
   <div><dt>Duración · días naturales</dt><dd>Días programados entre el inicio y el final previstos, contando ambos. Del 10 al 14 son 5 días; incluye sábados, domingos y festivos. No indica días restantes.</dd></div>
   <div><dt>Holgura total</dt><dd>Margen para desplazar una actividad sin retrasar el fin global calculado. Se obtiene restando el inicio temprano al inicio tardío. Puede desplazar actividades posteriores y se comparte con su cadena: no se suma entre actividades.</dd></div>
   <div><dt><i class="critical-key key-critical" aria-hidden="true"></i>Crítica · holgura 0</dt><dd>Un retraso desplaza el fin global, si las demás fechas y duraciones se mantienen. Puede haber varias rutas críticas. La importancia del trabajo y su porcentaje de avance no determinan esta etiqueta.</dd></div>
   <div><dt><i class="critical-key key-included" aria-hidden="true"></i>No crítica · holgura mayor que 0</dt><dd>Tiene margen en el cálculo actual. La barra azul indica inclusión; confirma su holgura y revisa si el resultado es provisional.</dd></div>
-  <div><dt><i class="critical-key key-blocked" aria-hidden="true"></i>Bloqueada</dt><dd>Está excluida del cálculo CPM. No significa que la obra esté detenida. Una actividad sin fechas o sin cálculo tampoco se clasifica como no crítica.</dd></div>
+  <div><dt><i class="critical-key key-blocked" aria-hidden="true"></i>Excluida del cálculo</dt><dd>Está excluida del cálculo CPM. No significa que la obra esté detenida. Una actividad sin fechas o sin cálculo tampoco se clasifica como no crítica.</dd></div>
   <div><dt>Fin calculado · Fin CPM</dt><dd>Fecha más tardía de terminación calculada entre las actividades incluidas de todos los rubros. La holgura se refiere a ese final común, no al plazo particular de cada rubro.</dd></div>
   <div><dt>Predecesoras · Dep.</dt><dd>Trabajos que deben terminar antes de comenzar esta actividad. La relación actual es fin a inicio: la siguiente puede empezar al día siguiente, sin desfases adicionales.</dd></div>
   <div><dt>Cálculo provisional</dt><dd>No hay dependencias, faltan fechas, existen vínculos a actividades excluidas o sin fechas, o hay un ciclo. Los resultados dependen de las fechas y relaciones registradas.</dd></div>
@@ -33,7 +33,7 @@ function criticalLegendHTML(){
   </ol>
   <p><b>Ejemplo:</b> dos trabajos paralelos duran 5 y 3 días. Una prueba de 2 días espera a ambos. El conjunto termina el día 7: el trabajo de 5 días y la prueba tienen holgura 0; el trabajo de 3 días tiene holgura de 2 días.</p>
   <p>Este cálculo usa días naturales, fechas previstas y dependencias. No descuenta trabajo ejecutado ni considera disponibilidad de cuadrillas, materiales o equipos. Tampoco calcula holgura negativa frente a una fecha límite contractual. Las fechas previstas de las actividades se conservan.</p>
- </details>`;
+ </details></details>`;
 }
 function computeCriticalCPM(rows,configuration){
  const todayISO=activityFocus.todayISO();
@@ -117,11 +117,11 @@ function cgRenderSummary(result){
  const stat=(number,label)=>`<div class="critical-stat"><strong>${esc(number)}</strong><small>${esc(label)}</small></div>`;
  $('critical-summary').innerHTML=stat(result.all.length,'Actividades de todos los rubros')+
  stat(result.selected.length,'Incluidas en el Gantt')+
- stat(result.all.length-result.selected.length,'Bloqueadas')+
+ stat(result.all.length-result.selected.length,'Excluidas del cálculo')+
  stat(critical,'Actividades críticas')+
  stat(days,'Fin calculado')+
  `<div class="critical-stat" style="flex-basis:100%"><strong style="font-size:14px">${result.cyclic?'Revisar dependencias circulares':result.provisional?'Cálculo provisional':'Ruta crítica calculada'}</strong>
- <small>${result.links} dependencias válidas · ${result.omittedDates} actividades incluidas sin fechas completas${result.missingLinks?' · '+result.missingLinks+' vínculos a actividades bloqueadas o sin fechas':''}.
+ <small>${result.links} ${result.links===1?'dependencia válida':'dependencias válidas'} · ${result.omittedDates} actividades incluidas sin fechas completas${result.missingLinks?' · '+result.missingLinks+' vínculos a actividades excluidas o sin fechas':''}.
  ${result.links===0?'Añade dependencias para identificar una ruta crítica real.':''}</small></div>`;
 }
 function drawCriticalLinks(chart,node){
@@ -158,6 +158,12 @@ function cgWeekBands(first,last){
  return bands;
 }
 let criticalDisplayDate='';
+function cgVisibleActivities(result){
+ const query=$('critical-search').value.trim().toLowerCase();
+ const included=$('critical-only-included').checked,critical=$('critical-only-critical').checked;
+ return result.all.filter(n=>(!included||n.included)&&(!critical||n.critical)&&
+  (!query||[n.id,n.t.annex,n.t.title,cgCategory(n)].join(' ').toLowerCase().includes(query)));
+}
 function renderCriticalGantt(){
  if(!criticalMode||!isAdmin())return;
  if(activeDateResize?.host.id==='critical-gantt')finishDateResize(false);
@@ -165,25 +171,25 @@ function renderCriticalGantt(){
  const result=computeCriticalCPM(criticalActivities,criticalConfiguration);
  cgRenderSummary(result);
  const container=$('critical-gantt'),oldLeft=container.scrollLeft,oldTop=container.scrollTop;
- const query=$('critical-search').value.trim().toLowerCase();
- const showIncluded=$('critical-only-included').checked,onlyCritical=$('critical-only-critical').checked;
-  const groups=new Map([...workCategories,'Sin rubro asignado'].map(key=>[key,[]]));
- for(const n of result.all){
-  if(showIncluded&&!n.included||onlyCritical&&!n.critical)continue;
-  if(query&&!(''+n.id+' '+n.t.annex+' '+n.t.title+' '+cgCategory(n)).toLowerCase().includes(query))continue;
+ const visible=cgVisibleActivities(result);
+ cgUpdatePrintSummary(cgPrintPlan(result,visible));
+ const groups=new Map([...workCategories,'Sin rubro asignado'].map(key=>[key,[]]));
+ for(const n of visible){
   const key=cgCategory(n);
   if(!groups.has(key))groups.set(key,[]);
   groups.get(key).push(n);
  }
- const left=result.start-(new Date(result.start*CG_DAY_MS).getUTCDay()+6)%7;
- const right=result.last+6-(new Date(result.last*CG_DAY_MS).getUTCDay()+6)%7;
+ const nowDay=cgDateDay(criticalDisplayDate);
+ const first=Math.min(result.start,nowDay),last=Math.max(result.last,nowDay);
+ const left=first-(new Date(first*CG_DAY_MS).getUTCDay()+6)%7;
+ const right=last+6-(new Date(last*CG_DAY_MS).getUTCDay()+6)%7;
  const span=Math.max(28,right-left+1),dayWidth=27;
  const weekdays=['Lu','Ma','Mi','Ju','Vi','Sa','Do'];
  const weekHeader=cgWeekBands(left,right).map(w=>
   `<div class="critical-week" style="width:${(w.end-w.start+1)*dayWidth}px">Semana ${w.week} · ${w.year}</div>`).join('');
  const header=Array.from({length:span},(_,i)=>{
   const date=new Date((left+i)*CG_DAY_MS),month=date.toLocaleString('es-MX',{month:'short',timeZone:'UTC'});
-  return `<div class="critical-day ${Math.floor(i/7)%2===0?'week-shade':''}" title="${cgISO(left+i)}"><span>${esc(weekdays[i%7])}</span><strong>${String(date.getUTCDate()).padStart(2,'0')}</strong>${i%7===0?`<span>${esc(month)}</span>`:''}</div>`;
+  return `<div class="critical-day ${left+i===nowDay?'cg-today':''} ${Math.floor(i/7)%2===0?'week-shade':''}" title="${cgISO(left+i)}"><span>${esc(weekdays[i%7])}</span><strong>${String(date.getUTCDate()).padStart(2,'0')}</strong>${i%7===0?`<span>${esc(month)}</span>`:''}</div>`;
  }).join('');
  const markToday=()=>{
   const now=cgDateDay(activityFocus.todayISO());
@@ -194,6 +200,7 @@ function renderCriticalGantt(){
   return {left:(start-left)*dayWidth,width:Math.max(dayWidth,(end-start+1)*dayWidth)};
  };
  const focus=result.byId.get(Number(criticalSelectedId));
+ $('critical-mobile-selection').textContent=focus?(focus.t.annex||'#'+focus.id)+' · '+focus.t.title:'Toca un anexo para ver el nombre de la actividad.';
  const previous=new Set(focus?.predecessors||[]);
  const startOf=n=>n.earlyStart??n.start??Infinity;
  const rows=[];
@@ -221,21 +228,21 @@ function renderCriticalGantt(){
    const bar=effective?`<button type="button" class="critical-bar ${color}" data-critical-pick="${n.id}" style="left:${effective.left}px;width:${effective.width}px" title="${esc(n.t.annex)}: ${esc(n.t.title)} · ${esc(n.earlyStart!==null?'CPM '+cgISO(n.earlyStart)+' – '+cgISO(n.earlyEnd):'Fechas previstas')}">${scheduleLabel}${effective.width>110?' · '+esc(n.t.title):''}</button>`:'';
    const ghost=!ownLane&&!separate&&planned&&n.included&&n.earlyStart!==null&&n.earlyStart!==n.start?`<span class="critical-planned" title="Fechas propuestas vigentes" style="left:${planned.left}px;width:${planned.width}px"></span>`:'';
    const delayRect=trackRect(n.delayStart,n.delayEnd);
-   const delayText=cgDigits(n.due.days)+' de retraso';
+   const delayText=cgDigits(n.due.days)+' desde el fin original';
    const delay=delayRect?`<span class="critical-delay" style="left:${delayRect.left}px;width:${delayRect.width}px" title="${delayText} · ${n.due.original} a ${n.due.until}">${delayRect.width>=105?delayText:''}</span>`:'';
    const revision=proposalMarkers(n.proposals,'critical-revised',p=>((p.day-left+.5)*dayWidth)+'px');
-   const line=n.critical?'Crítica · Holgura: 0 días':!n.included?'Bloqueada':n.duration===null?'Sin fechas':n.slack===null?'Sin calcular':'Holgura: '+cgDigits(n.slack);
+   const line=n.critical?'Crítica · Holgura: 0 días':!n.included?'Excluida':n.duration===null?'Sin fechas':n.slack===null?'Sin calcular':'Holgura: '+cgDigits(n.slack);
    rows.push(`<div class="critical-activity-row ${!n.included?'is-blocked':''} ${selected}" data-critical-row="${n.id}">
     <div class="critical-row-info"><input type="checkbox" data-critical-include="${n.id}" aria-label="Incluir actividad ${esc(n.t.annex)}" ${n.included?'checked':''}>
-      <button type="button" class="critical-row-label" data-critical-pick="${n.id}" title="${esc(n.t.title)}">
-       <b>ID ${n.id} · ${esc(n.t.annex)} · ${esc(n.t.title)}</b><small>${role?`<strong style="color:${accent}">${role}</strong> · `:""}<span>${esc(line)}</span>${n.due.days?'<span class="deadline-note">'+n.due.days+' d de retraso</span>':''}${n.duration!==null?'<span>Duración: '+cgDigits(n.duration)+'</span>':''}</small>
+      <button type="button" class="critical-row-label" data-critical-pick="${n.id}" aria-label="${esc(n.t.annex)} · ${esc(n.t.title)}" title="${esc(n.t.title)}">
+       <span class="cg-annex" aria-hidden="true">${esc(n.t.annex||n.id)}</span><b>ID ${n.id} · ${esc(n.t.annex)} · ${esc(n.t.title)}</b><small>${role?`<strong style="color:${accent}">${role}</strong> · `:""}<span>${esc(line)}</span>${n.due.days?'<span class="deadline-note">'+n.due.days+' d desde el fin original</span>':''}${n.duration!==null?'<span>Duración: '+cgDigits(n.duration)+'</span>':''}</small>
       </button>${n.critical?'<span class="critical-flag">CRÍTICA</span>':''}</div>
     <div class="critical-rail${ownLane?' with-edit-lane':''}${separate?' has-forecast':delayRect?' ends-at-delay':''}" data-critical-pick="${n.id}">${ghost}${bar}${baseline}${delay}${revision}${markToday()}${editRange}</div></div>`);
   }
  }
  const content=rows.join('')||'<p style="padding:18px">No hay actividades que coincidan con los filtros.</p>';
- container.innerHTML=`<div class="critical-chart" style="position:relative;--cg-day-width:${dayWidth}px;--cg-total-width:${span*dayWidth}px">
- <div class="critical-header"><div class="critical-header-caption">Orden por inicio · Selecciona una actividad para ver sus vínculos</div><div><div class="critical-weeks">${weekHeader}</div><div class="critical-day-header">${header}</div></div></div>
+ container.innerHTML=`<div class="critical-chart" data-today-offset="${(nowDay-left+.5)*dayWidth}" style="position:relative;--cg-day-width:${dayWidth}px;--cg-total-width:${span*dayWidth}px">
+ <div class="critical-header"><div class="critical-header-caption"><span class="cg-annex">Anexo</span><span class="cg-desktop">Orden por inicio · Actividad</span></div><div><div class="critical-weeks">${weekHeader}</div><div class="critical-day-header">${header}</div></div></div>
  ${content}<svg class="critical-links" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2"></svg></div>`;
  criticalLinkObserver?.disconnect();
  if(focus){
@@ -247,26 +254,66 @@ function renderCriticalGantt(){
  container.scrollLeft=oldLeft;container.scrollTop=oldTop;
  renderCriticalInspector(result);
 }
+$('critical-today').onclick=()=>{
+ const host=$('critical-gantt'),chart=host.querySelector('.critical-chart');
+ if(!chart)return;
+ const frozen=chart.querySelector('.critical-header-caption').offsetWidth;
+ host.scrollLeft=Number(chart.dataset.todayOffset)-(host.clientWidth-frozen)/2;
+};
+let dependencyDraft=null;
+function updatePredecessorChoices(){
+ const panel=$('critical-config-panel'),query=$('predecessor-search');
+ if(!dependencyDraft||!query)return;
+ const normalize=v=>v.toLocaleLowerCase('es').normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+ const needle=normalize(query.value.trim()),selected=[];
+ let visible=0;
+ for(const row of panel.querySelectorAll('[data-peer]')){
+  const input=row.querySelector('input'),id=Number(input.value);
+  input.checked=dependencyDraft.ids.has(id);
+  if(input.checked)selected.push('<button type="button" class="ux-chip" data-remove-peer="'+id+'" aria-label="Quitar '+esc(row.textContent.trim())+'">'+esc(row.dataset.annex||id)+' · '+esc(row.dataset.title)+' ×</button>');
+  row.hidden=!normalize(row.textContent).includes(needle);if(!row.hidden)visible++;
+ }
+ $('predecessor-chips').innerHTML=selected.join('')||'Ninguna seleccionada';
+ $('predecessor-empty').hidden=visible!==0;
+}
+$('critical-config-panel').addEventListener('input',e=>{
+ if(!dependencyDraft)return;
+ if(e.target.id==='predecessor-search'){dependencyDraft.query=e.target.value;updatePredecessorChoices()}
+ if(e.target.id==='critical-edit-included')dependencyDraft.included=e.target.checked;
+ if(e.target.matches('[data-peer] input')){
+  const id=Number(e.target.value);if(e.target.checked)dependencyDraft.ids.add(id);else dependencyDraft.ids.delete(id);
+  updatePredecessorChoices();
+ }
+});
+$('critical-config-panel').addEventListener('click',e=>{
+ const chip=e.target.closest('[data-remove-peer]');if(!chip||!dependencyDraft)return;
+ dependencyDraft.ids.delete(Number(chip.dataset.removePeer));updatePredecessorChoices();$('predecessor-search').focus();
+});
 function renderCriticalInspector(result=computeCriticalCPM(criticalActivities,criticalConfiguration)){
  const node=result.byId.get(Number(criticalSelectedId));
  const box=$('critical-config-panel');
- if(!node){box.innerHTML='<h3>Dependencias y selección</h3><p class="muted">Selecciona una actividad de cualquier rubro en el Gantt. Podrás decidir si se incluye y cuáles son sus actividades predecesoras.</p>';return}
+ if(!node){dependencyDraft=null;box.innerHTML='<h3>Dependencias y selección</h3><p class="muted">Selecciona una actividad de cualquier rubro en el Gantt. Podrás decidir si se incluye y cuáles son sus actividades predecesoras.</p>';return}
  const peers=result.all.filter(n=>n.id!==node.id).sort((a,b)=>cgCompareGroups(a,b)||String(a.t.annex).localeCompare(String(b.t.annex)));
  const chosen=new Set(node.predecessors);
- const options=peers.map(n=>`<option value="${n.id}" ${chosen.has(n.id)?'selected':''}>${esc(cgCategory(n))} · ${esc(n.t.annex)} · ${esc(String(n.t.title||'').slice(0,95))}${!n.included?' (bloqueada)':''}</option>`).join('');
+ const signature=JSON.stringify([currentAccount?.id,node.id,node.included,[...chosen].sort((a,b)=>a-b)]);
+ if(dependencyDraft?.signature!==signature)dependencyDraft={signature,ids:new Set(chosen),query:'',included:node.included};
+ const options=peers.map(n=>`<label data-peer data-annex="${esc(n.t.annex)}" data-title="${esc(n.t.title)}"><input type="checkbox" value="${n.id}"><span>${esc(cgCategory(n))} · ${esc(n.t.annex)} · ${esc(n.t.title)}${n.included?'':' (excluida del cálculo)'}</span></label>`).join('');
  box.innerHTML=`<h3>Configurar · ${esc(node.t.annex)} · ${esc(node.t.title)}</h3>
  <p class="muted">Rubro: ${esc(cgCategory(node))} · Inicio previsto: ${esc(node.t.start||'Sin fecha')} · Fin original: ${esc(node.t.end||'Sin fecha')}
  · Duración: ${node.duration!==null?cgDigits(node.duration)+(node.duration===1?' natural':' naturales'):'no disponible'}</p>
-  ${[['Predecesoras',result.all.filter(n=>chosen.has(n.id))],['Sucesoras',result.all.filter(n=>n.predecessors.includes(node.id))]].map(([label,list])=>'<p><b>'+label+'</b> · '+(list.map(n=>esc(cgCategory(n)+' / '+n.t.annex+' · '+n.t.title)).join(' · ')||'Ninguna')+'</p>').join('')}
- ${proposalHistory(node.t,node.due)}
+  ${[['Puede empezar cuando termine',result.all.filter(n=>chosen.has(n.id))],['Al terminar, permite iniciar',result.all.filter(n=>n.predecessors.includes(node.id))]].map(([label,list])=>'<p><b>'+label+'</b> · '+(list.map(n=>esc(cgCategory(n)+' / '+n.t.annex+' · '+n.t.title)).join(' · ')||'Ninguna')+'</p>').join('')}
+ ${deadlineNote(node.t,true)}${proposalHistory(node.t,node.due)}
  <form id="critical-edit-form">
- <label><input id="critical-edit-included" type="checkbox" ${node.included?'checked':''}> Incluir esta actividad en el Gantt global</label>
- <label for="critical-predecessors">Actividades predecesoras (deben terminar antes de empezar esta)</label>
- <select id="critical-predecessors" multiple size="${Math.min(9,Math.max(4,peers.length))}">${options}</select>
- <p class="muted">Mantén Ctrl (Windows) o Cmd (Mac) para seleccionar varias. Puedes vincular actividades de diferentes rubros. Las relaciones ya capturadas en Propuesta se proponen automáticamente; puedes modificarlas aquí. Las bloqueadas se ignoran hasta volver a incluirlas.</p>
+ <label><input id="critical-edit-included" type="checkbox" ${dependencyDraft.included?'checked':''}> Incluir esta actividad en el Gantt global</label>
+ <fieldset class="ux-peers"><legend>Predecesoras</legend>
+ <label for="predecessor-search">Buscar por rubro, anexo o actividad</label>
+ <input id="predecessor-search" type="search" value="${esc(dependencyDraft.query)}" autocomplete="off">
+ <div id="predecessor-chips" class="ux-chips" aria-label="Predecesoras seleccionadas"></div>
+ <div class="ux-peer-list">${options}<p id="predecessor-empty" class="muted" hidden>Sin coincidencias.</p></div></fieldset>
  <div class="critical-config-actions"><button class="btn" type="submit">Guardar inclusión y dependencias</button>
- <span id="critical-edit-status" role="status" class="muted">${node.critical?'En la ruta crítica calculada.':node.included?'Actividad incluida.':'Actividad bloqueada.'}</span></div>
+ <span id="critical-edit-status" role="status" class="muted">${node.critical?'En la ruta crítica calculada.':node.included?'Actividad incluida.':'Actividad excluida del cálculo.'}</span></div>
  </form>`;
+ updatePredecessorChoices();
 }
 async function loadCriticalPath(){
  if(!isAdmin())return;
@@ -286,14 +333,14 @@ async function showCriticalPath(){
  if(!isAdmin())return;
  if(saveBusy){alert('Termina primero el guardado pendiente.');return}
  if(isDirty()&&!confirm('Hay cambios de actividades sin guardar. ¿Abrir el Gantt general sin guardarlos?'))return;
- criticalMode=true;$('category-workspace').hidden=true;$('critical-path-panel').hidden=false;
+ criticalMode=true;$('category-admin-actions').hidden=true;$('category-workspace').hidden=true;$('critical-path-panel').hidden=false;
  $('category-create-form').hidden=true;$('critical-show').disabled=true;
  try{await loadCategories();await loadCriticalPath();syncState('Vista general de ruta crítica')}
  catch(e){$('critical-gantt').textContent='No se pudo cargar la ruta crítica: '+messageError(e);syncState('Error de ruta crítica',true)}
  finally{$('critical-show').disabled=false}
 }
 function closeCriticalPath(){
- criticalMode=false;$('critical-path-panel').hidden=true;$('category-workspace').hidden=false;
+ criticalMode=false;dependencyDraft=null;$('critical-path-panel').hidden=true;$('category-workspace').hidden=false;
  renderCategoryPicker();render();syncState('Rubro: '+categoryName());
 }
 $('category-select').onchange=e=>selectCategory(e.target.value).catch(err=>alert(messageError(err)));
@@ -352,7 +399,7 @@ $('critical-gantt').addEventListener('change',async e=>{
  const id=Number(element.dataset.criticalInclude),calculated=computeCriticalCPM(criticalActivities,criticalConfiguration);
  const old=criticalConfiguration.get(id)||{included:true,predecessors:calculated.byId.get(id)?.predecessors||[]};
  element.disabled=true;
- try{await cgSave(id,element.checked,old.predecessors,element.checked?'Actividad añadida al Gantt.':'Actividad bloqueada en el Gantt.')}
+ try{await cgSave(id,element.checked,old.predecessors,element.checked?'Actividad añadida al Gantt.':'Actividad excluida del cálculo.')}
  catch(err){element.checked=!element.checked;element.disabled=false;alert('No se pudo modificar la inclusión: '+messageError(err))}
 });
 $('critical-config-panel').addEventListener('click',proposalHistoryClick);
@@ -360,7 +407,7 @@ $('critical-config-panel').addEventListener('submit',async e=>{
  if(e.target.id!=='critical-edit-form'||!isAdmin())return;
  e.preventDefault();
  const id=Number(criticalSelectedId),included=$('critical-edit-included').checked;
- const select=$('critical-predecessors'),predecessors=[...select.selectedOptions].map(o=>Number(o.value));
+ const predecessors=[...dependencyDraft.ids];
  const btn=e.target.querySelector('button[type=submit]'),message=$('critical-edit-status');
  btn.disabled=true;message.textContent='Guardando dependencias…';
  try{await cgSave(id,included,predecessors,'Configuración guardada. Ruta crítica recalculada.')}
@@ -478,7 +525,7 @@ function cgDeadlineSVG(n,first,last,x,tracks){
   const a=Math.max(first,start),b=Math.min(last,end);
   if(a>b)return '';
   const left=x(a),right=x(b+1),top=y-h/2,bottom=y+h/2;
-  const label=kind==='delay'?cgDigits(n.due.days)+' de retraso':'Propuesta original';
+  const label=kind==='delay'?cgDigits(n.due.days)+' desde el fin original':'Propuesta original';
   // Keep the fills edge-to-edge, including on single-day and clipped segments.
   const border=Math.min(.9,h*.14),inset=border/2;
   const outline=`M ${left} ${top+inset} H ${right} M ${left} ${bottom-inset} H ${right}`+
@@ -594,7 +641,7 @@ function cgLinkedChart(page,plan,h,detail){
   if(detail){
    markup+=label(5,y-h*.20,'#'+n.id+' · '+cgCategory(n)+' · '+(n.t.annex||'Sin anexo'),12,L.labelsEnd-12,title)+
     label(5,y+h*.13,n.t.title||'Actividad',14,L.labelsEnd-12)+
-    label(5,y+h*.43,(n.critical?'Crítica':!n.included?'Bloqueada':n.slack===null?'Sin cálculo':'Holgura '+cgDigits(n.slack))+' · Avance '+(Number(n.t.progress)||0)+'%',11,L.labelsEnd-12);
+    label(5,y+h*.43,(n.critical?'Crítica':!n.included?'Excluida':n.slack===null?'Sin cálculo':'Holgura '+cgDigits(n.slack))+' · Avance '+(Number(n.t.progress)||0)+'%',11,L.labelsEnd-12);
   }else{
    if(groupStarts[i]){
     const gy=y-h/2-headingHeight,groupFont=Math.min(13,headingHeight*.76);
@@ -643,17 +690,64 @@ function cgLinkedChart(page,plan,h,detail){
 
 const cgPrintArrowKey='<b style="color:#124c79">Predecesoras</b> — la línea azul continua entra al inicio.　<b style="color:#944000">Sucesoras</b> — la línea naranja discontinua sale del círculo de fin. Sigue el ID en la otra fila. H indica la hoja y † marca vínculos fuera del cálculo CPM.';
 
-function printCriticalGanttPdf(showLinks=false){
- if(!isAdmin())return;
- if(!criticalMode){alert('Abre la Ruta crítica general antes de exportarla.');return}
- // Reserve room for the explanatory footer without shrinking activity text.
- const cpm=computeCriticalCPM(criticalActivities,criticalConfiguration),DAY=28,ROWS=16;
- const search=$('critical-search').value.trim().toLowerCase(),onlyIncluded=$('critical-only-included').checked,onlyCritical=$('critical-only-critical').checked;
- const visible=cpm.all.filter(n=>(!onlyIncluded||n.included)&&(!onlyCritical||n.critical)&&
- (!search||(`${n.id} ${n.t.annex||''} ${n.t.title||''} ${cgCategory(n)}`).toLowerCase().includes(search)));
- const offset=(new Date(cpm.start*CG_DAY_MS).getUTCDay()+6)%7;
- const zero=cpm.start-offset,last=cpm.last+6-(new Date(cpm.last*CG_DAY_MS).getUTCDay()+6)%7;
- const totalWeeks=Math.max(1,Math.ceil((last-zero+1)/DAY)),sheets=[];
+const cgPrintDays=28,cgPrintRows=16;
+function cgPrintPlan(result,visible=cgVisibleActivities(result)){
+ const full=$('critical-print-scope').value==='all';
+ const scopeLabel=full?'Todas las actividades':'Actividades visibles';
+ const selected=Number($('critical-print-format').value);
+ const format=[2,3,4].includes(selected)?selected:0;
+ const showLinks=$('critical-print-links').checked;
+ const items=(full?result.all:visible).slice().sort((a,b)=>cgCompareGroups(a,b)||
+  (a.earlyStart??a.start??Infinity)-(b.earlyStart??b.start??Infinity)||a.id-b.id);
+ const sheets=[];
+ let first=Infinity,last=-Infinity;
+ const intervals=items.map(n=>{
+  const start=n.earlyStart??n.start,end=n.earlyEnd??n.end;
+  const undated=start===null||end===null||end<start;
+  const spans=undated?[]:[[start,end]];
+  if(cgSeparatePlan(n))spans.push([n.start,n.original]);
+  if(n.delayStart!==null&&n.delayEnd!==null)spans.push([n.delayStart,n.delayEnd]);
+  for(const p of n.proposals)if(p.day!==null)spans.push([p.day,p.day]);
+  for(const [a,b] of spans){first=Math.min(first,a);last=Math.max(last,b)}
+  return {n,spans,undated};
+ });
+ if(!Number.isFinite(first)){first=cgDateDay(activityFocus.todayISO());last=first}
+ if(format){
+  last=Math.max(last,first+cgPrintDays-1);
+  const pages=Math.min(format,items.length);
+  for(let page=0;page<pages;page++){
+   const begin=Math.floor(page*items.length/pages),end=Math.floor((page+1)*items.length/pages);
+   sheets.push({begin,end,first,last,nodes:items.slice(begin,end)});
+  }
+ }else if(items.length){
+  const offset=(new Date(first*CG_DAY_MS).getUTCDay()+6)%7;
+  const zero=first-offset;
+  const periods=Math.ceil((last-zero+1)/cgPrintDays);
+  for(let w=0;w<periods;w++){
+   const start=zero+w*cgPrintDays,end=start+cgPrintDays-1;
+   const rows=intervals.filter(({undated,spans})=>(undated&&w===0)||
+    spans.some(([a,b])=>a<=end&&b>=start)).map(entry=>entry.n);
+   const groups=Math.max(1,Math.ceil(rows.length/cgPrintRows));
+   for(let group=0;group<groups;group++){
+    sheets.push({first:start,last:end,nodes:rows.slice(group*cgPrintRows,(group+1)*cgPrintRows),
+     w,periods,group,groups,periodCount:rows.length});
+   }
+  }
+ }
+ return {result,items,scopeLabel,format,showLinks,first,last,sheets};
+}
+function cgPrintCount(count,singular,plural){return count+' '+(count===1?singular:plural)}
+function cgUpdatePrintSummary(plan){
+ const {items,scopeLabel,showLinks,sheets}=plan;
+ const count=cgPrintCount(items.length,'actividad','actividades');
+ const categories=cgPrintCount(new Set(items.map(cgCategory)).size,'rubro','rubros');
+ const pages=cgPrintCount(sheets.length,'hoja','hojas');
+ const help=!sheets.length&&plan.result.all.length?' · Cambia los filtros o elige todas las actividades.':'';
+ $('critical-print').disabled=!sheets.length;
+ $('critical-print-summary').textContent=[scopeLabel,count,categories,pages,showLinks?'Con flechas':'Sin flechas'].join(' · ')+help;
+}
+function printCriticalGanttPdf({result:cpm,items,scopeLabel,showLinks,sheets}){
+ const DAY=cgPrintDays;
  const today=cgDateDay(activityFocus.todayISO());
  const percent=x=>(x*100/DAY).toFixed(5);
  const range=(a,b,first)=>{
@@ -663,24 +757,11 @@ function printCriticalGanttPdf(showLinks=false){
  };
  const dateLabel=n=>cgDateText(n);
  const summarize=n=>{
-  const label=n.critical?'CRÍTICA':!n.included?'Bloqueada':n.duration===null?'Sin fechas':n.slack===null?'Por calcular':'Holgura '+cgDigits(n.slack);
+  const label=n.critical?'CRÍTICA':!n.included?'Excluida':n.duration===null?'Sin fechas':n.slack===null?'Por calcular':'Holgura '+cgDigits(n.slack);
   const refs=showLinks?[]:n.predecessors.map(id=>"#"+id);
   return label+' · Avance '+Math.max(0,Math.min(100,Number(n.t.progress)||0))+'%'+(refs.length?' · Dep.: '+refs.join(', '):'');
  };
  const weekNumber=n=>{const dt=new Date(n*CG_DAY_MS);return weekInfo(new Date(dt.getUTCFullYear(),dt.getUTCMonth(),dt.getUTCDate())).week};
- for(let w=0;w<totalWeeks;w++){
-  const start=zero+w*DAY,end=start+DAY-1;
-  const inPeriod=visible.filter(n=>{
-   const a=n.included&&n.earlyStart!==null?n.earlyStart:n.start;
-   const b=n.included&&n.earlyEnd!==null?n.earlyEnd:n.end;
-   return ((a===null||b===null||a>b)?w===0:!!range(a,b,start))||(cgSeparatePlan(n)&&!!range(n.start,n.original,start))||!!range(n.delayStart,n.delayEnd,start)||n.proposals.some(p=>p.day>=start&&p.day<=end);
-  }).sort((a,b)=>cgCompareGroups(a,b)
-   ||(a.earlyStart??a.start??Infinity)-(b.earlyStart??b.start??Infinity)||a.id-b.id);
-  const groups=Math.max(1,Math.ceil(inPeriod.length/ROWS));
-  for(let group=0;group<groups;group++){
-   sheets.push({first:start,last:end,nodes:inPeriod.slice(group*ROWS,(group+1)*ROWS),w,group,groups,periodCount:inPeriod.length});
-  }
- }
  const plans=showLinks?cgPrintRelations(sheets,cpm.all):null;
  const pages=sheets.map((sheet,pageIndex)=>{
    const {first:start,last:end,nodes,w,group,groups,periodCount}=sheet;
@@ -715,17 +796,17 @@ function printCriticalGanttPdf(showLinks=false){
    const warning=cpm.cyclic?'Advertencia: hay dependencias circulares.':cpm.provisional?'Cálculo provisional: verifica fechas y dependencias.':'Ruta crítica calculada por CPM.';
    return `<section class="cp-sheet${plan?' cp-with-links':''}">
      <header class="cp-heading"><div><h1>DYDEM · Ruta crítica general</h1>
-       <p>Gantt de todos los rubros · ${dateLabel(start)} al ${dateLabel(end)} · 4 semanas por hoja</p></div>
-       <aside>${esc(warning)}<br>Bloque ${w+1} de ${totalWeeks}${partial}</aside></header>
-     <div class="cp-metrics">${cpm.selected.length} actividades incluidas · ${cpm.all.length-cpm.selected.length} bloqueadas · ${cpm.criticalCount} críticas · ${cpm.links} dependencias válidas · Fin CPM: ${cpm.finish===null?'Sin calcular':dateLabel(cpm.finish)}</div>
+       <p>${scopeLabel} · ${cgPrintCount(items.length,'actividad','actividades')} · ${dateLabel(start)} al ${dateLabel(end)}</p></div>
+       <aside>${esc(warning)}<br>Bloque ${w+1} de ${sheet.periods}${partial}</aside></header>
+     <div class="cp-metrics">Cálculo global · ${cpm.selected.length} actividades incluidas · ${cpm.all.length-cpm.selected.length} excluidas · ${cpm.criticalCount} críticas · ${cpm.links} dependencias válidas · Fin CPM: ${cpm.finish===null?'Sin calcular':dateLabel(cpm.finish)}</div>
      ${chart}
      <footer class="cp-footer"><div class="cp-footer-top"><div class="cp-legend"><span><i class="cp-key-crit"></i> Crítica (holgura 0)</span>
        <span><i class="cp-key-normal"></i> Incluida</span>
-       <span><i class="cp-key-block"></i> Bloqueada</span>
+       <span><i class="cp-key-block"></i> Excluida</span>
        <span><i class="cp-key-unknown"></i> Sin fechas</span><span>${cgDeadlineLegend}</span></div>
        <span>${nodes.length} actividades de ${periodCount} en este periodo · Página __PAGE__ de __TOTAL__</span></div>
        <p class="cp-reading-key"><b>Duración:</b> final previsto − inicio previsto + 1. <b>Holgura:</b> margen sin retrasar el fin global calculado. <b>Crítica:</b> holgura 0; <b>no crítica:</b> holgura mayor que 0.</p>
-       <p class="cp-reading-key">Días naturales, incluidos fines de semana. CPM usa fechas y dependencias, no avance real ni recursos. ${plan?cgPrintArrowKey:'Bloqueada = excluida del cálculo. Dep. = predecesoras. Avance = porcentaje de obra.'}</p></footer>
+       <p class="cp-reading-key">Días naturales, incluidos fines de semana. CPM usa fechas y dependencias, no avance real ni recursos. ${plan?cgPrintArrowKey:'Excluida = fuera del cálculo CPM. Dep. = predecesoras. Avance = porcentaje de obra.'}</p></footer>
     </section>`;
  });
  const html=pages.map((html,i)=>html.replace('__PAGE__',String(i+1)).replace('__TOTAL__',String(pages.length))).join('');
@@ -782,16 +863,10 @@ function printCriticalGanttPdf(showLinks=false){
  printWindow('DYDEM · Ruta crítica general · Gantt',html,css,true);
 }
 
-function printCriticalOverview(pageLimit,showLinks=false){
- if(!isAdmin()||!criticalMode)return;
- const result=computeCriticalCPM(criticalActivities,criticalConfiguration);
+function printCriticalOverview({result,items,scopeLabel,showLinks,first,last,sheets:pageRows}){
  const startOf=n=>n.earlyStart??n.start;
  const endOf=n=>n.earlyEnd??n.end;
- const items=result.all.slice().sort((a,b)=>cgCompareGroups(a,b)||
-  (startOf(a)??Infinity)-(startOf(b)??Infinity)||a.id-b.id);
- if(!items.length){alert('No hay actividades para exportar.');return}
- const pages=Math.min(pageLimit,items.length);
- const first=result.start,last=result.last,days=last-first+1;
+ const pages=pageRows.length,days=last-first+1;
  const left=748,width=652,chartX=day=>left+(day-first)*width/days;
  const measure=document.createElement('canvas').getContext('2d');
  function label(x,y,value,size,space,bold=false){
@@ -808,10 +883,6 @@ function printCriticalOverview(pageLimit,showLinks=false){
  const titleX=224;
  const rowsPerPage=Math.ceil(items.length/pages);
  const rowHeight=Math.min(29,810/rowsPerPage),font=Math.min(14,rowHeight*.72);
- const pageRows=Array.from({length:pages},(_,i)=>{
-  const begin=Math.floor(i*items.length/pages),end=Math.floor((i+1)*items.length/pages);
-  return {begin,end,first,last,nodes:items.slice(begin,end)};
- });
  const plans=showLinks?cgPrintRelations(pageRows,result.all):null;
  const sheets=pageRows.map((page,i)=>{
   const {begin,end,nodes:rows}=page,plan=plans?.[i];
@@ -841,20 +912,29 @@ function printCriticalOverview(pageLimit,showLinks=false){
   };
   const chart=plan?cgLinkedChart(page,plan,Math.min(36,848/rowsPerPage),false):plainChart();
   return `<section><header><h1>DYDEM · Ruta crítica general</h1><b>Hoja ${i+1} de ${pages}</b></header>
-   <p>${cgISO(first)} – ${cgISO(last)} · Actividades ${begin+1} a ${end} de ${items.length} · ${result.cyclic?'Dependencias circulares':result.provisional?'Cálculo provisional':'Fechas calculadas por CPM'}</p>
+   <p>${scopeLabel} · ${cgISO(first)} – ${cgISO(last)} · Actividades ${begin+1} a ${end} de ${items.length} · ${result.cyclic?'Dependencias circulares':result.provisional?'Cálculo provisional':'Fechas calculadas por CPM'}</p>
    ${chart}
-   <footer><b style="color:#ab2639">■ Crítica</b>　<b style="color:#357cb4">■ Incluida</b>　<b style="color:#718096">■ Bloqueada</b> · ${cgDeadlineLegend} · ${plan?cgPrintArrowKey:'Las predecesoras se identifican por su ID en cualquier hoja.'}</footer></section>`;
+   <footer><b style="color:#ab2639">■ Crítica</b>　<b style="color:#357cb4">■ Incluida</b>　<b style="color:#718096">■ Excluida</b> · ${cgDeadlineLegend} · ${plan?cgPrintArrowKey:'Las predecesoras se identifican por su ID en cualquier hoja.'}</footer></section>`;
  }).join('');
- printWindow('DYDEM · Gantt completo',sheets,`@page{size:A4 landscape;margin:7mm}
+ printWindow('DYDEM · Gantt panorámico',sheets,`@page{size:A4 landscape;margin:7mm}
  *{box-sizing:border-box;print-color-adjust:exact;-webkit-print-color-adjust:exact}
  body{margin:0;font-family:Arial,sans-serif;background:white}section{height:195mm;display:flex;flex-direction:column;break-inside:avoid}
  section+section{break-before:page;page-break-before:always}header{display:flex;justify-content:space-between;align-items:center}
  h1{font-size:14pt;margin:0}p,footer{font-size:8pt;margin:1.5mm 0}svg{width:100%;height:173mm;display:block}footer{margin-top:auto}`,true);
 }
+function cgRefreshPrintPlan(){
+ const plan=cgPrintPlan(computeCriticalCPM(criticalActivities,criticalConfiguration));
+ cgUpdatePrintSummary(plan);
+ return plan;
+}
+for(const control of ['critical-print-format','critical-print-scope','critical-print-links']){
+ $(control).addEventListener('change',cgRefreshPrintPlan);
+}
 $('critical-print').onclick=()=>{
- const pages=Number($('critical-print-format')?.value);
- const showLinks=$('critical-print-links').checked;
- if([2,3,4].includes(pages))printCriticalOverview(pages,showLinks);
- else printCriticalGanttPdf(showLinks);
+ if(!isAdmin()||!criticalMode)return;
+ const plan=cgRefreshPrintPlan();
+ if(!plan.sheets.length)return;
+ if(plan.format)printCriticalOverview(plan);
+ else printCriticalGanttPdf(plan);
 };
 $('critical-legend').innerHTML=criticalLegendHTML();
