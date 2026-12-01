@@ -1,0 +1,197 @@
+// Views of the selected rubro. Dates are civil days in Mexico City.
+let compactActivityList=false,compactOrder='end',compactDescending=false;
+let timelineFiltered=false,agendaWeekOffset=0,configuredLinks=null,dependencyIndex=new Map();
+function scheduleIssue(t){
+ const start=activityFocus.validDate(t.start),end=activityFocus.validDate(t.end);
+ if(!start&&!end)return 'Faltan inicio y fin';
+ if(!start)return 'Falta inicio';
+ if(!end)return 'Falta fin';
+ return t.end<t.start?'Revisar fechas':'';
+}
+function shortDate(iso){return activityFocus.validDate(iso)?iso.split('-').reverse().join('/'):'Sin fecha'}
+function activityRef(t){return (t.annex||'#'+t.id)+' · '+t.title}
+function buildDependencyIndex(){
+ const result=new Map();
+ function add(id,predecessor){
+  if(!predecessor)return;
+  const key=Number(id);
+  if(!result.has(key))result.set(key,new Set());
+  result.get(key).add(Number(predecessor));
+ }
+ for(const t of allActivityIndex.values()){add(t.id,t.after);if(t.before)add(t.before,t.id)}
+ for(const [id,config] of Object.entries(configuredLinks||{}))result.set(Number(id),new Set(config.ids.map(Number)));
+ dependencyIndex=result;
+}
+function readinessText(t){
+ if(activityFocus.progress(t)>0||activityFocus.workDone(t)||activityFocus.finished(t)||activityFocus.deadline(t).actual)return '';
+ if(configuredLinks===null)return 'Dependencias pendientes de verificar';
+ const ids=dependencyIndex.get(Number(t.id))||new Set();
+ const waiting=[];let missing=configuredLinks[t.id]?.unavailable||false;
+ for(const id of ids){
+  const predecessor=task(id);
+  if(!predecessor)missing=true;
+  else if(!activityFocus.finished(predecessor))waiting.push(activityRef(predecessor));
+ }
+ if(waiting.length)return 'Espera a '+waiting.join(' / ')+(missing?' · Hay otro vínculo por verificar':'');
+ if(missing)return 'Hay una predecesora por verificar';
+ return ids.size?'Predecesoras terminadas':'Sin dependencias registradas';
+}
+function calendarItems(){
+ if(!timelineFiltered)return tasks;
+ const today=activityFocus.todayISO();
+ return tasks.filter(t=>activityFocus.matchesSearch(t,$('search').value)&&activityMatchesFilter(t,today));
+}
+function unscheduledList(items){
+ if(!items.length)return '';
+ return '<section class="planning-backlog" aria-label="Por programar"><h3>Por programar <small>('+items.length+')</small></h3><ul>'+items.map(t=>
+  '<li data-unscheduled="'+t.id+'"><div><b>'+esc(activityRef(t))+'</b><small>'+esc(scheduleIssue(t))+(activityFocus.validDate(t.workCompletedDate)?' · Fin real '+shortDate(t.workCompletedDate):'')+'</small></div>'+
+  (isAdmin()?'<button type="button" class="btn secondary" data-plan-dates="'+t.id+'">Completar fechas</button>':'<button type="button" class="btn secondary" data-jump="'+t.id+'">Ver actividad</button>')+'</li>').join('')+'</ul></section>';
+}
+function renderCalendarScope(){
+ const items=calendarItems();
+ $('calendar-scope').textContent=(timelineFiltered?'Resultados de la lista · '+activityFocus.filters[activityListFilter]+($('search').value.trim()?' · «'+$('search').value.trim()+'»':''):'Todo el rubro')+' · '+items.length+' de '+tasks.length+' actividades';
+ $('calendar-reset').hidden=!timelineFiltered;
+ $('calendar-backlog').innerHTML=unscheduledList(items.filter(scheduleIssue));
+}
+function sortedCompactItems(items){
+ const next=t=>activityNextAction(t).text;
+ const key=t=>compactOrder==='start'?(activityFocus.validDate(t.start)?t.start:''):compactOrder==='end'?activityFocus.deadline(t).current:compactOrder==='progress'?activityFocus.progress(t):compactOrder==='next'?next(t):compactOrder==='annex'?t.annex:t.title;
+ const collator=new Intl.Collator('es',{numeric:true,sensitivity:'base'});
+ return items.map(t=>({t,value:key(t)})).sort((a,b)=>{
+  if(a.value===''&&b.value!=='')return 1;
+  if(b.value===''&&a.value!=='')return -1;
+  const compare=typeof a.value==='number'?a.value-b.value:collator.compare(a.value||'',b.value||'');
+  return (compactDescending?-compare:compare)||a.t.id-b.t.id;
+ }).map(entry=>entry.t);
+}
+function compactListHTML(items){
+ if(!items.length)return '<p class="empty">Sin actividades con estos filtros.</p>';
+ return '<div class="planning-table-scroll"><table class="planning-table"><caption class="visually-hidden">Actividades del rubro</caption><thead><tr><th>Anexo</th><th>Actividad</th><th>Avance</th><th>Próxima acción</th><th>Fin vigente</th></tr></thead><tbody>'+sortedCompactItems(items).map(t=>{
+  const readiness=readinessText(t);
+  return '<tr><td>'+esc(t.annex||'#'+t.id)+'</td><td><button class="planning-link" data-jump="'+t.id+'">'+esc(t.title)+'</button></td><td>'+activityFocus.progress(t)+'%</td><td>'+esc(activityNextAction(t).text)+(readiness?'<small>'+esc(readiness)+'</small>':'')+'</td><td>'+esc(shortDate(activityFocus.deadline(t).current))+'</td></tr>';
+ }).join('')+'</tbody></table></div>';
+}
+const scheduleMonth=new Intl.DateTimeFormat('es-MX',{month:'short',timeZone:'UTC'});
+function weekMonthLabel(day){
+ const first=new Date(day*86400000),last=new Date((day+6)*86400000);
+ const a=scheduleMonth.format(first),b=scheduleMonth.format(last);
+ if(first.getUTCFullYear()!==last.getUTCFullYear())return a+' '+first.getUTCFullYear()+' – '+b+' '+last.getUTCFullYear();
+ return (a===b?a:a+'–'+b)+' '+last.getUTCFullYear();
+}
+function weekStartDay(today,offset){
+ const day=resizeDay(today);
+ return day-(new Date(day*86400000).getUTCDay()+6)%7+offset*7;
+}
+function weeklyItems(t,first,last,today){
+ const due=activityFocus.deadline(t,today),start=activityFocus.validDate(t.start)?t.start:'',end=due.current;
+ const inWeek=date=>!!date&&first<=date&&date<=last;
+ const finished=activityFocus.workDone(t)||activityFocus.finished(t)||!!due.actual;
+ const currentWeek=first<=today&&today<=last;
+ const workEnd=due.actual||(finished?'':end);
+ // An open activity with recorded progress continues through today, even if its commitment expired.
+ const ongoing=start&&start<first&&((workEnd&&workEnd>=first)||(!finished&&activityFocus.progress(t)>0&&currentWeek));
+ const alreadyClosed=due.actual?due.actual<first:finished&&first>=today;
+ return {start:inWeek(start)&&!alreadyClosed,ongoing:!!ongoing&&!alreadyClosed,end:inWeek(end)&&!alreadyClosed};
+}
+function renderWeeklyAgenda(){
+ const today=activityFocus.todayISO(),monday=weekStartDay(today,agendaWeekOffset);
+ const start=resizeISO(monday),end=resizeISO(monday+6),wk=weekInfo(new Date(start+'T12:00:00'));
+ $('agenda-range').textContent='Semana '+wk.week+' · '+shortDate(start)+' – '+shortDate(end);
+ const sections=[['start','Empiezan'],['ongoing','Siguen en ejecución'],['end','Vencen']];
+ const entries=tasks.filter(t=>!scheduleIssue(t)).map(t=>({t,flags:weeklyItems(t,start,end,today),due:activityFocus.deadline(t,today)}));
+ $('agenda-content').innerHTML=sections.map(([key,label])=>{
+  const rows=entries.filter(e=>e.flags[key]).sort((a,b)=>String(key==='end'?a.due.current:a.t.start).localeCompare(String(key==='end'?b.due.current:b.t.start))||a.t.id-b.t.id);
+  return '<section><h3>'+label+' <small>('+rows.length+')</small></h3>'+(rows.length?'<ul>'+rows.map(({t,due})=>{
+   const progress=activityFocus.progress(t),active=progress>0&&!activityFocus.workDone(t);
+   const note=key==='start'?'Inicio previsto '+shortDate(t.start):key==='end'?'Fin vigente '+shortDate(due.current)+(due.revised?' · Propuesta '+(due.proposals.length+1):''):activityFocus.finished(t)||activityFocus.workDone(t)?'Obra terminada':active?'Avance registrado '+progress+'%':'Continuidad prevista · Sin avance registrado';
+   return '<li><button class="planning-link" data-jump="'+t.id+'">'+esc(activityRef(t))+'</button><small>'+esc(note)+'</small></li>';
+  }).join('')+'</ul>':'<p class="muted">Sin actividades en esta semana.</p>')+'</section>';
+ }).join('');
+}
+let pendingScheduleEdit=null;
+function openMissingDates(id){
+ const record=resizeRecord(Number(id),false);
+ if(!isAdmin()||!record||!scheduleIssue(record.data))return;
+ const t=record.data,due=activityFocus.deadline(t);
+ pendingScheduleEdit=record;
+ $('plan-name').textContent=activityRef(t);$('plan-start').value=t.start||'';$('plan-end').value=t.end||'';
+ $('plan-end').disabled=!!(due.original&&(due.overdue||due.revised));
+ $('plan-error').textContent=$('plan-end').disabled?'Se conserva el fin original. Ajusta la fecha de inicio.':'';
+ $('plan-dialog').showModal();
+}
+function initPlanningUI(){
+ $('calendar-filter').onclick=()=>{timelineFiltered=true;switchRubroView('timeline',false);render();$('tab-timeline').focus();};
+ $('calendar-reset').onclick=()=>{timelineFiltered=false;render()};
+ $('list-mode').onclick=()=>{compactActivityList=!compactActivityList;pinnedActivityId=null;storeSet('dydem-lista:'+currentAccount.id,compactActivityList?'compact':'cards');render()};
+ $('list-sort').onchange=e=>{compactOrder=e.target.value;render()};
+ $('list-direction').onclick=()=>{compactDescending=!compactDescending;render()};
+ $('agenda-prev').onclick=()=>{agendaWeekOffset--;renderWeeklyAgenda()};
+ $('agenda-next').onclick=()=>{agendaWeekOffset++;renderWeeklyAgenda()};
+ $('agenda-now').onclick=()=>{agendaWeekOffset=0;renderWeeklyAgenda()};
+ $('calendar-backlog').addEventListener('click',e=>{const b=e.target.closest('[data-plan-dates]');if(b)openMissingDates(b.dataset.planDates)});
+ $('plan-cancel').onclick=()=>$('plan-dialog').close();
+ $('plan-dialog').addEventListener('close',()=>{pendingScheduleEdit=null});
+ $('plan-form').onsubmit=async e=>{
+  e.preventDefault();const record=pendingScheduleEdit;
+  if(!record||!isAdmin()||saveBusy)return;
+  const start=$('plan-start').value,end=$('plan-end').value;
+  if(scheduleIssue({start,end})){$('plan-error').textContent='El fin debe ser igual o posterior al inicio.';return}
+  if(revisions.get(record.id)!==record.revision){$('plan-error').textContent='La actividad cambió. Cierra y vuelve a abrir sus fechas.';return}
+  $('plan-submit').disabled=true;
+  try{
+   if(await persistScheduleFields(record,{start,end},'Fechas de programación guardadas','proposal'))$('plan-dialog').close();
+   else $('plan-error').textContent='No se confirmaron las fechas. Revisa la actividad antes de reintentar.';
+  }finally{$('plan-submit').disabled=false}
+ };
+}
+
+function scheduleImpact(rows,configuration,id,fields,baseline=computeCriticalCPM(rows,configuration)){
+ const next=computeCriticalCPM(rows.map(r=>r.id===id?{...r,data:{...r.data,...fields}}:r),configuration);
+ const source=baseline.byId.get(id),updated=next.byId.get(id);
+ if(!source?.included||!updated?.included)return {description:'Actividad excluida del cálculo. El cambio solo ajusta sus fechas propuestas.',names:[]};
+ if(baseline.cyclic||next.cyclic||source.earlyStart===null||updated.earlyStart===null||baseline.finish===null||next.finish===null)
+  return {description:'Impacto indeterminado. Revisa fechas o dependencias circulares.',names:[]};
+ const moved=next.ordered.filter(n=>{
+  const old=baseline.byId.get(n.id);
+  return n.id!==id&&old&&(old.earlyStart!==n.earlyStart||old.earlyEnd!==n.earlyEnd);
+ });
+ const delta=next.finish-baseline.finish;
+ const effect=delta===0?'El fin calculado de la ruta se mantiene':delta>0?'El fin calculado de la ruta se retrasa '+cgDigits(delta):'El fin calculado de la ruta se adelanta '+cgDigits(-delta);
+ return {description:(moved.length===1?'1 sucesora cambia de fecha':moved.length+' sucesoras cambian de fecha')+'. '+effect+' ('+shortDate(cgISO(next.finish))+').'+(next.provisional?' Cálculo provisional.':''),names:moved.map(n=>activityRef(n.t))};
+}
+let pendingImpact=null;
+function refreshImpactDialog(p){
+ $('impact-name').textContent=activityRef(p.record.data);
+ $('impact-dates').textContent=p.label+' · '+shortDate(p.before)+' → '+shortDate(p.after);
+ $('impact-effect').textContent=p.impact.description;
+ $('impact-list').innerHTML=p.impact.names.map(name=>'<li>'+esc(name)+'</li>').join('');
+ $('impact-affected').hidden=p.impact.names.length===0;
+}
+function showImpactDialog(d,fields,label){
+ const impact=scheduleImpact(criticalActivities,criticalConfiguration,d.record.id,fields);
+ pendingImpact={record:d.record,fields,label,before:resizeISO(d.base),after:resizeISO(d.target),impact,account:currentAccount};
+ refreshImpactDialog(pendingImpact);$('impact-note').textContent='';$('impact-accept').disabled=false;$('impact-dialog').showModal();
+}
+function initImpactUI(){
+ const dialog=$('impact-dialog'),accept=$('impact-accept');
+ $('impact-cancel').onclick=()=>dialog.close();
+ dialog.addEventListener('close',()=>{pendingImpact=null});
+ accept.onclick=async()=>{
+  const p=pendingImpact;if(!p||saveBusy||!isAdmin()||!criticalMode)return;
+  accept.disabled=true;$('impact-note').textContent='Verificando programación…';
+  try{
+   await loadCriticalPath();
+   if(pendingImpact!==p||p.account!==currentAccount||!isAdmin()||!criticalMode||!dialog.open)return;
+   const record=resizeRecord(p.record.id,true);
+   if(!record||record.revision!==p.record.revision||!dateResizeAllowed(record.data,activityFocus.deadline(record.data))){
+    $('impact-note').textContent='La actividad cambió. Cancela y vuelve a ajustar la barra.';return;
+   }
+   const fresh=scheduleImpact(criticalActivities,criticalConfiguration,record.id,p.fields);
+   if(JSON.stringify(fresh)!==JSON.stringify(p.impact)){
+    p.impact=fresh;refreshImpactDialog(p);$('impact-note').textContent='El cronograma cambió. Revisa el nuevo cálculo y confirma.';accept.disabled=false;return;
+   }
+   dialog.close();
+   await persistScheduleFields(record,p.fields,p.label+' · '+p.after,'critical-gantt');
+  }catch(err){if(pendingImpact===p){$('impact-note').textContent='No se pudo verificar el cronograma. '+messageError(err);accept.disabled=false}}
+ };
+}
