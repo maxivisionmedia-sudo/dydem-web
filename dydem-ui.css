@@ -40,3 +40,42 @@
 @media print{.ux-tabs,.ux-menu,.ux-diagram-tools,#ux-return{display:none!important}}
 .critical-day.cg-today{background:#e2f2ea;box-shadow:inset 0 -3px #16805d;color:#17563e}
 @media(max-width:560px){.ux-menu[open]{flex-basis:100%}.ux-menu[open]>div{position:static;width:100%;max-width:none;margin-top:4px}}
+
+/* Rubro planning views */
+.planning-controls{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap;margin:12px 0}
+.planning-controls h2{flex:1 1 16rem;margin:0;font-size:1.15rem;color:#203c55}
+.planning-controls [hidden],#compact-tools[hidden],#impact-affected[hidden]{display:none!important}
+#compact-tools{display:flex;gap:.55rem;align-items:center;flex-wrap:wrap}
+#list-mode[aria-pressed=true]{border-color:#3b7090;background:#e7f1f7;color:#234b66}
+#calendar-scope,.planning-ready{font-size:.85rem;color:#435c70}.planning-ready{padding:4px 0}
+#timeline{max-height:min(68vh,700px);overflow:auto;position:relative;isolation:isolate;scroll-padding-block-start:105px}
+#timeline .tl-reference-grid{--tl-pin:104px;--tl-unit:100px;width:calc(var(--tl-pin) + var(--day-count)*var(--tl-unit));min-width:100%}
+#timeline .tl-reference-grid.tl-compact{--tl-unit:48px}
+#timeline .tl-reference-grid.tl-mobile-view{--tl-pin:68px;--tl-unit:32px}
+#timeline .tl-reference-grid.tl-mobile-view.tl-compact{--tl-unit:24px}
+.planning-line{display:grid;grid-template-columns:var(--tl-pin) minmax(0,1fr)}
+.planning-header{position:sticky;top:0;z-index:10;background:#edf4fa}
+.planning-annex{position:sticky;left:0;z-index:7;display:flex;align-items:center;justify-content:center;padding:4px;background:#f4f8fb;border:0;border-right:1px solid #b7c8d7;border-bottom:1px solid #d5e1e9;font:inherit;font-size:.78rem;font-weight:700;color:#274861;overflow-wrap:anywhere}
+button.planning-annex{cursor:pointer}
+.planning-today{position:absolute;top:0;bottom:0;width:2px;background:#16a16b;z-index:2;pointer-events:none}
+.planning-agenda,.planning-backlog,.planning-dialog{background:#fff;border:1px solid #cfdce6;border-radius:12px;padding:16px}
+.planning-backlog{margin-top:15px}.planning-backlog h3,.planning-agenda h3{margin:0;color:#284861;font-size:.98rem}
+.planning-backlog ul,#agenda-content ul{list-style:none;padding:0;margin:8px 0 0}
+.planning-backlog li,#agenda-content li{padding:9px 0;border-top:1px solid #dde6ed}
+.planning-backlog li{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.planning-backlog li small,.planning-table small,#agenda-content li small{display:block;color:#51697c;margin-top:3px}
+#agenda-content{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:16px}
+#agenda-content section{min-width:0;border-top:3px solid #98bace;background:#f7fafc;padding:12px;border-radius:5px}
+#agenda-content small{font-size:.8rem}.planning-link{font:inherit;background:none;border:0;text-align:left;color:#175777;font-weight:650;cursor:pointer;padding:2px 0}.planning-link:hover{text-decoration:underline}
+#board.is-compact-list{display:block}.is-compact-list>.ux-pinned{margin-bottom:12px}
+.planning-table-scroll{overflow:auto;max-width:100%;background:white;border:1px solid #d3dfe9;border-radius:10px}
+.planning-table{width:100%;border-collapse:collapse;font-size:.88rem}.planning-table th,.planning-table td{padding:9px 10px;text-align:left;border-bottom:1px solid #e1e9ef;vertical-align:top}
+.planning-table thead{background:#edf4f9;color:#344e63}.planning-table td:last-child{white-space:nowrap}
+.planning-dialog{width:min(480px,94vw);max-height:85vh;color:#263d52;box-shadow:0 12px 55px #0a24304a}
+.planning-dialog::backdrop{background:#182b4288}.planning-dialog h2{margin:0 0 12px;font-size:1.2rem}
+.planning-dialog label{display:grid;gap:4px;margin:10px 0;font-weight:600}.planning-dialog input{padding:.55rem;border:1px solid #b7c9d8;border-radius:6px}
+.planning-dialog details ul{max-height:21vh;overflow:auto}.planning-dialog summary{cursor:pointer}
+.date-resize-tip{max-width:min(440px,92vw);white-space:normal;text-align:left}
+.planning-table caption.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(max-width:600px){.ux-tabs button{padding:10px 8px;font-size:.9rem}.planning-table-scroll{margin:0}.planning-table td,.planning-table th{padding:8px 6px}.planning-table{min-width:520px}.planning-backlog li{align-items:flex-start}.planning-agenda,.planning-backlog{padding:11px}}
+#timeline .tl-reference-grid{overflow:visible}
