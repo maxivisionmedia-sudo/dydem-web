@@ -13,7 +13,7 @@ const cgDateText=day=>{const d=new Date(day*CG_DAY_MS);return String(d.getUTCDat
 const cgDigits=days=>Math.round(days)+' día'+(Math.round(days)===1?'':'s');
 function criticalLegendHTML(){
  return `<h3 id="critical-legend-title">Cómo leer el Gantt</h3>
- <dl class="critical-terms"><div><dt><i class="critical-key key-delay" aria-hidden="true"></i>Retraso y segunda propuesta</dt><dd>El tramo rosa prolonga la barra original hasta hoy o hasta el fin real. Si las fechas calculadas cambian, el tramo superior muestra la programación vigente y conserva sus flechas. El marcador morado ② señala la segunda fecha propuesta.</dd></div><div><dt>Flechas de dependencia</dt><dd>Selecciona una barra o su actividad. Las flechas azules llegan desde sus predecesoras y las moradas apuntan a sus sucesoras. Se dibujan entre barras visibles.</dd></div>
+ <dl class="critical-terms"><div><dt><i class="critical-key key-delay" aria-hidden="true"></i>Retraso y nuevas propuestas</dt><dd>El tramo rosa prolonga la barra original hasta hoy o hasta el fin real. Si las fechas calculadas cambian, el tramo superior muestra la programación vigente y conserva sus flechas. Los marcadores morados ②, ③ y siguientes señalan cada nueva fecha de terminación.</dd></div><div><dt>Flechas de dependencia</dt><dd>Selecciona una barra o su actividad. Las flechas azules llegan desde sus predecesoras y las moradas apuntan a sus sucesoras. Se dibujan entre barras visibles.</dd></div>
   <div><dt>Duración · días naturales</dt><dd>Días programados entre el inicio y el final previstos, contando ambos. Del 10 al 14 son 5 días; incluye sábados, domingos y festivos. No indica días restantes.</dd></div>
   <div><dt>Holgura total</dt><dd>Margen para desplazar una actividad sin retrasar el fin global calculado. Se obtiene restando el inicio temprano al inicio tardío. Puede desplazar actividades posteriores y se comparte con su cadena: no se suma entre actividades.</dd></div>
   <div><dt><i class="critical-key key-critical" aria-hidden="true"></i>Crítica · holgura 0</dt><dd>Un retraso desplaza el fin global, si las demás fechas y duraciones se mantienen. Puede haber varias rutas críticas. La importancia del trabajo y su porcentaje de avance no determinan esta etiqueta.</dd></div>
@@ -42,7 +42,8 @@ function computeCriticalCPM(rows,configuration){
   const due=activityFocus.deadline(t,todayISO),original=cgDateDay(due.original),revised=cgDateDay(due.revised);
   const delayStart=due.days?original+1:null,delayEnd=cgDateDay(due.until);
   const start=cgDateDay(t.start),end=revised??original,duration=start!==null&&end!==null&&end>=start?end-start+1:null;
-  return {id:Number(r.id),t,conf,due,original,revised,delayStart,delayEnd,included:conf.included!==false,
+  const proposals=due.proposals.map(p=>({...p,day:cgDateDay(p.date)}));
+  return {id:Number(r.id),t,conf,due,original,revised,proposals,delayStart,delayEnd,included:conf.included!==false,
    predecessors:Array.isArray(conf.predecessors)?conf.predecessors.map(Number):[],start,end,duration,
    earlyStart:null,earlyEnd:null,lateStart:null,lateEnd:null,slack:null,critical:false,successors:[],effectiveDependencies:[]};
  });
@@ -216,7 +217,7 @@ function renderCriticalGantt(){
    const delayRect=trackRect(n.delayStart,n.delayEnd);
    const delayText=cgDigits(n.due.days)+' de retraso';
    const delay=delayRect?`<span class="critical-delay" style="left:${delayRect.left}px;width:${delayRect.width}px" title="${delayText} · ${n.due.original} a ${n.due.until}">${delayRect.width>=105?delayText:''}</span>`:'';
-   const revision=n.revised!==null?`<span class="critical-revised" style="left:${(n.revised-left+.5)*dayWidth}px" title="Segunda propuesta · ${n.due.revised}">②</span>`:'';
+   const revision=n.proposals.map(p=>proposalMarker(p,'critical-revised',((p.day-left+.5)*dayWidth)+'px')).join('');
    const line=n.critical?'Crítica · Holgura: 0 días':!n.included?'Bloqueada':n.duration===null?'Sin fechas':n.slack===null?'Sin calcular':'Holgura: '+cgDigits(n.slack);
    rows.push(`<div class="critical-activity-row ${!n.included?'is-blocked':''} ${selected}" data-critical-row="${n.id}">
     <div class="critical-row-info"><input type="checkbox" data-critical-include="${n.id}" aria-label="Incluir actividad ${esc(n.t.annex)}" ${n.included?'checked':''}>
@@ -248,7 +249,7 @@ function renderCriticalInspector(result=computeCriticalCPM(criticalActivities,cr
  const chosen=new Set(node.predecessors);
  const options=peers.map(n=>`<option value="${n.id}" ${chosen.has(n.id)?'selected':''}>${esc(cgCategory(n))} · ${esc(n.t.annex)} · ${esc(String(n.t.title||'').slice(0,95))}${!n.included?' (bloqueada)':''}</option>`).join('');
  box.innerHTML=`<h3>Configurar · ${esc(node.t.annex)} · ${esc(node.t.title)}</h3>
- <p class="muted">Rubro: ${esc(cgCategory(node))} · Inicio previsto: ${esc(node.t.start||'Sin fecha')} · Fin original: ${esc(node.t.end||'Sin fecha')}${node.due.revised?' · Segunda propuesta: '+esc(node.due.revised):''}
+ <p class="muted">Rubro: ${esc(cgCategory(node))} · Inicio previsto: ${esc(node.t.start||'Sin fecha')} · Fin original: ${esc(node.t.end||'Sin fecha')}${node.proposals.map(p=>' · Propuesta '+p.number+': '+esc(p.date)).join('')}
  · Duración: ${node.duration!==null?cgDigits(node.duration)+(node.duration===1?' natural':' naturales'):'no disponible'}</p>
   ${[['Predecesoras',result.all.filter(n=>chosen.has(n.id))],['Sucesoras',result.all.filter(n=>n.predecessors.includes(node.id))]].map(([label,list])=>'<p><b>'+label+'</b> · '+(list.map(n=>esc(cgCategory(n)+' / '+n.t.annex+' · '+n.t.title)).join(' · ')||'Ninguna')+'</p>').join('')}
  <form id="critical-edit-form">
@@ -479,11 +480,37 @@ function cgDeadlineSVG(n,first,last,x,tracks){
  }
  const original=cgSeparatePlan(n)?segment(n.start,n.original,'original','#d8e3ef','#8da1b7'):'';
  const delay=segment(n.delayStart,n.delayEnd,'delay','#ecd6d2','#af807a');
- if(n.revised===null||n.revised<first||n.revised>last)return original+delay;
- const cx=x(n.revised+.5),size=Math.min(4.5,Math.max(2,h*.42),cx-x(first),x(last+1)-cx);
- return original+delay+`<path data-revised="${n.id}" d="M ${cx} ${y-size} l ${size} ${size} l -${size} ${size} l -${size} -${size} Z" fill="#663ba0"><title>Segunda propuesta · ${n.due.revised}</title></path>`;
+ return original+delay+cgProposalMarkers(n,first,last,x,y,h);
 }
-const cgDeadlineLegend='<b style="color:#714e4c"><span style="display:inline-block;width:2.7mm;height:1.6mm;background:#ecd6d2;border:.5pt solid #af807a"></span> Retraso desde el fin original</b> · <b style="color:#663ba0">◆ Segunda propuesta</b> · En filas dobles, la programación vigente figura arriba';
+function cgProposalMarkers(n,first,last,x,y,h){
+ const visible=n.proposals.filter(p=>p.day>=first&&p.day<=last);
+ if(!visible.length)return '';
+ const left=x(first),right=x(last+1);
+ const radius=Math.min(7,Math.max(3.5,h*.59),(right-left)/(2*visible.length));
+ const spacing=Math.min(2*radius+1,(right-left)/visible.length);
+ // Within a crowded run, center the badges around their dates as a group.
+ // Subtracting the minimum spacing turns overlaps into out-of-order positions.
+ const groups=[];
+ for(const [i,p] of visible.entries()){
+  let sum=x(p.day+.5)-i*spacing,count=1;
+  while(groups.length&&groups[groups.length-1].mean>sum/count){
+   const prev=groups.pop();
+   sum+=prev.sum;count+=prev.count;
+  }
+  groups.push({sum,count,mean:sum/count});
+ }
+ const bases=groups.flatMap(g=>Array(g.count).fill(Math.max(left+radius,Math.min(g.mean,right-radius-(visible.length-1)*spacing))));
+ const leaders=[],badges=[];
+ for(const [i,p] of visible.entries()){
+  const cx=bases[i]+i*spacing,anchor=x(p.day+.5),font=Math.min(radius*1.55,radius*2.8/String(p.number).length);
+  if(Math.abs(cx-anchor)>.5){
+   leaders.push(`<path d="M ${anchor} ${y+radius+1.3} L ${cx} ${y+radius*.65}" fill="none" stroke="#987cb3" stroke-width=".8"/>`);
+  }
+  badges.push(`<g data-revised="${n.id}" data-proposal="${p.number}"><title>Propuesta ${p.number} · ${p.date}</title><circle cx="${cx}" cy="${y}" r="${radius}" fill="#faf6ff" stroke="#764a9e" stroke-width=".9"/><text x="${cx}" y="${y+font*.33}" text-anchor="middle" font-family="Arial,sans-serif" font-weight="bold" font-size="${font}" fill="#542e81">${p.number}</text></g>`);
+ }
+ return leaders.join('')+badges.join('');
+}
+const cgDeadlineLegend='<b style="color:#714e4c"><span style="display:inline-block;width:2.7mm;height:1.6mm;background:#ecd6d2;border:.5pt solid #af807a"></span> Retraso desde el fin original</b> · <b style="color:#663ba0">② ③ … Fechas propuestas</b> · En filas dobles, la programación vigente figura arriba';
 function cgLinkedChart(page,plan,h,detail){
  const L=cgLinkedLayout,rows=page.nodes,days=page.last-page.first+1;
  const measure=document.createElement('canvas').getContext('2d');
@@ -638,7 +665,7 @@ function printCriticalGanttPdf(showLinks=false){
   const inPeriod=visible.filter(n=>{
    const a=n.included&&n.earlyStart!==null?n.earlyStart:n.start;
    const b=n.included&&n.earlyEnd!==null?n.earlyEnd:n.end;
-   return ((a===null||b===null||a>b)?w===0:!!range(a,b,start))||(cgSeparatePlan(n)&&!!range(n.start,n.original,start))||!!range(n.delayStart,n.delayEnd,start)||!!range(n.revised,n.revised,start);
+   return ((a===null||b===null||a>b)?w===0:!!range(a,b,start))||(cgSeparatePlan(n)&&!!range(n.start,n.original,start))||!!range(n.delayStart,n.delayEnd,start)||n.proposals.some(p=>p.day>=start&&p.day<=end);
   }).sort((a,b)=>cgCompareGroups(a,b)
    ||(a.earlyStart??a.start??Infinity)-(b.earlyStart??b.start??Infinity)||a.id-b.id);
   const groups=Math.max(1,Math.ceil(inPeriod.length/ROWS));
