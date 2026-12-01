@@ -71,7 +71,15 @@ function showResize(d,delta){
  let label=start?'Inicio':'Fin';
  if(!start&&d.due.canAppend)label=d.target===d.base?'Fin vencido':'Nueva propuesta '+(d.due.proposals.length+2);
  else if(!start&&d.due.revised)label='Fin · propuesta '+(d.due.proposals.length+1);
- const text=label+' · '+date;
+ let text=label+' · '+date;
+ if(d.host.id==='critical-gantt'&&d.target!==d.base){
+  if(!d.baseline)d.baseline=computeCriticalCPM(criticalActivities,criticalConfiguration);
+  if(d.lastImpactTarget!==d.target){
+   d.lastImpactTarget=d.target;
+   d.impact=scheduleImpact(criticalActivities,criticalConfiguration,d.record.id,resizeFields(d.record.data,d.due,d.edge,resizeISO(d.target)),d.baseline);
+  }
+  text=label+' · '+shortDate(resizeISO(d.base))+' → '+date+' · '+d.impact.description;
+ }
  if(d.tip.textContent!==text)d.tip.textContent=text;
  const box=d.button.getBoundingClientRect(),x=d.pointer==null?box.left:d.x;
  d.tip.style.left=Math.max(4,Math.min(innerWidth-d.tip.offsetWidth-4,x-d.tip.offsetWidth/2))+'px';
@@ -86,7 +94,7 @@ function resizeScrollFrame(now){
  if(!d||d.pointer==null||!d.moved)return;
  if(!d.range.isConnected){finishDateResize(false);return}
  const box=d.host.getBoundingClientRect();
- const pinned=d.host.id==='critical-gantt'?d.range.parentElement.previousElementSibling.offsetWidth:0;
+ const pinned=d.range.parentElement.previousElementSibling?.offsetWidth||0;
  const left=Math.max(0,box.left+pinned),right=Math.min(innerWidth,box.right);
  const speed=d.x<left+22?-Math.min(1,(left+22-d.x)/22):d.x>right-22?Math.min(1,(d.x-right+22)/22):0;
  const step=speed*Math.min(40,now-(d.lastFrame||now))*d.unit/135;
@@ -110,7 +118,8 @@ function finishDateResize(commit){
  if(commit&&d.target!==d.base&&d.range.isConnected){
   const date=resizeISO(d.target),fields=resizeFields(d.record.data,d.due,d.edge,date);
   const label=d.edge==='start'?'Inicio ajustado':d.due.canAppend?'Propuesta '+(d.due.proposals.length+2)+' registrada':'Fin ajustado';
-  void persistScheduleFields(d.record,fields,label+' · '+date,d.host.id);
+  if(d.host.id==='critical-gantt')showImpactDialog(d,fields,label);
+  else void persistScheduleFields(d.record,fields,label+' · '+date,d.host.id);
  }else if(refreshQueued&&!saveBusy)void reloadActivities().catch(()=>syncState('Sincronización pendiente',true));
 }
 for(const host of [document.getElementById('timeline'),document.getElementById('critical-gantt')]){
