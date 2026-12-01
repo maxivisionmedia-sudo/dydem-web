@@ -24,8 +24,9 @@ function resizeRecord(id,gantt){
 function resizeTarget(t,due,edge,delta){
  const start=resizeDay(t.start),end=resizeDay(due.current);
  if(edge==='start')return Math.min(start+delta,resizeDay(due.original));
- const prior=due.proposals.length>1?due.proposals[due.proposals.length-2].date:due.original;
- const minimum=due.canAppend?end:due.revised?resizeDay(prior)+1:start;
+ if(!delta)return end;
+ const minimum=due.canAppend||due.revised?resizeDay(activityFocus.firstProposalDate()):start;
+ if(delta<0&&end<minimum)return end;
  return Math.max(end+delta,minimum);
 }
 function resizeFields(t,due,edge,date){
