@@ -7,9 +7,9 @@ let criticalMode=false,criticalActivities=[],criticalConfiguration=new Map(),cri
 function categoryName(){return activeCategory||'Sin rubro asignado'}
 function rubroViewKey(){return 'dydem-vista-rubro:'+currentAccount?.id}
 let rubroView='activities',pinnedActivityId=null;
-let viewScroll={activities:null,timeline:null};
+let viewScroll={activities:null,timeline:null,agenda:null};
 function displayRubroView(){
- for(const view of ['activities','timeline']){
+ for(const view of ['activities','timeline','agenda']){
   const active=rubroView===view,tab=$('tab-'+view);
   tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;
   $('panel-'+view).hidden=!active;
@@ -18,7 +18,7 @@ function displayRubroView(){
 function switchRubroView(view,restore=true){
  if(view===rubroView)return;
  if(rubroView!=='activities'||pinnedActivityId===null)viewScroll[rubroView]=window.scrollY;
- if(view==='timeline')pinnedActivityId=null;
+ if(view!=='activities')pinnedActivityId=null;
  rubroView=view;storeSet(rubroViewKey(),view);displayRubroView();
  if(restore&&viewScroll[view]!==null)window.scrollTo({top:viewScroll[view],behavior:'instant'});
 }
@@ -52,7 +52,7 @@ async function loadCategories(restoreSelection=false){
 async function selectCategory(name,discardAlreadyConfirmed=false){
  if(!isSignedIn()||(name&&!workCategories.includes(name)))return;
  if(saveBusy||isDirty()&&!discardAlreadyConfirmed&&!confirm('¿Descartar los cambios pendientes y cambiar de rubro?')){renderCategoryPicker();return}
- pinnedActivityId=null;viewScroll={activities:null,timeline:null};
+ timelineFiltered=false;agendaWeekOffset=0;pinnedActivityId=null;viewScroll={activities:null,timeline:null,agenda:null};
  activeCategory=name;storeSet(CATEGORY_SELECTION_KEY,name);criticalMode=false;activityListFilter='all';$('search').value='';
  $('critical-path-panel').hidden=true;$('category-create-form').hidden=true;
  closeAttachmentPreview();tasks=[];commentsByActivity.clear();commentDrafts.clear();deadlineDrafts.clear();commentFileRefsDrafts.clear();
@@ -289,7 +289,7 @@ function enterAccount(profile){
  const name=String(profile.display_name||profile.email||'Usuario').trim();
  const switched=currentAccount?.id!==profile.id;
  currentAccount={...profile,name};
- if(switched){pinnedActivityId=null;viewScroll={activities:null,timeline:null};rubroView=storeGet(rubroViewKey())==='timeline'?'timeline':'activities'}
+ if(switched){compactActivityList=storeGet('dydem-lista:'+profile.id)==='compact';compactOrder='end';compactDescending=false;timelineFiltered=false;agendaWeekOffset=0;configuredLinks=null;pinnedActivityId=null;viewScroll={activities:null,timeline:null,agenda:null};const savedView=storeGet(rubroViewKey());rubroView=['timeline','agenda'].includes(savedView)?savedView:'activities'}
  displayRubroView();
  const welcome=$('welcome-user');
  if(welcome){welcome.textContent='Sesión iniciada como: '+name;welcome.hidden=false}
@@ -308,7 +308,7 @@ async function loadAccount(){const {data:sessionData,error:sessionError}=await c
  enterAccount({...profile,display_name:loginName||user.user_metadata?.display_name||profile.email});await loadCategories(true);
  {await reloadActivities(true);startRealtime()}
  if(isAdmin()&&!recoverMode)setTimeout(startup,150)}
-async function leaveAccount(signout=true){if(refreshTimer){clearInterval(refreshTimer);refreshTimer=null}if(subscription&&cloud){await cloud.removeChannel(subscription);subscription=null}if(signout&&cloud)await cloud.auth.signOut();currentAccount=null;activityListFilter='all';$('search').value='';loadSequence++;activeCategory='';workCategories=[];categoryRecords=[];allActivityIndex.clear();criticalMode=false;criticalActivities=[];criticalConfiguration.clear();criticalSelectedId=null;
+async function leaveAccount(signout=true){if(refreshTimer){clearInterval(refreshTimer);refreshTimer=null}if(subscription&&cloud){await cloud.removeChannel(subscription);subscription=null}if(signout&&cloud)await cloud.auth.signOut();currentAccount=null;configuredLinks=null;dependencyIndex.clear();for(const id of ['plan-dialog','impact-dialog'])if($(id).open)$(id).close();activityListFilter='all';$('search').value='';loadSequence++;activeCategory='';workCategories=[];categoryRecords=[];allActivityIndex.clear();criticalMode=false;criticalActivities=[];criticalConfiguration.clear();criticalSelectedId=null;
  $('category-switcher').hidden=true;$('category-create-form').hidden=true;$('category-workspace').hidden=false;$('critical-path-panel').hidden=true;
  for(const entry of editFeedback.values())$('edit-note-'+entry.key)?.remove();
  editFeedback.clear();unconfirmedActivityWrites.clear();
@@ -350,6 +350,7 @@ async function reloadActivities(force=false){
   records.push(...data);
   if(data.length<500)break;
  }
+ const linkResult=await cloud.rpc('dydem_activity_predecessor_links');
  await reloadComments();
  try{await loadResponsibleUsers()}catch(err){console.warn(messageError(err))}
  if(token!==loadSequence||!isSignedIn())return;
@@ -363,6 +364,7 @@ async function reloadActivities(force=false){
   unconfirmedActivityWrites.clear();
   for(const [key,entry] of editFeedback)if(key.startsWith('field-')&&entry.state!=='saved')editFeedback.delete(key);
  }
+ configuredLinks=linkResult.error?null:linkResult.data;
  allActivityIndex=new Map(records.map(r=>[Number(r.id),migrate({...r.data,id:Number(r.id)})]));
  const data=records.filter(r=>(r.data.workCategory||'')===activeCategory);
  tasks=data.map(r=>allActivityIndex.get(Number(r.id)));if(!collapsePreferencesInitialized){const saved=storeGet(COLLAPSE_KEY);if(saved===null){tasks.forEach(t=>collapsedActivities.add(String(t.id)));persistCollapsed()}collapsePreferencesInitialized=true}lastSynced=new Map(tasks.map(t=>[Number(t.id),JSON.stringify(t)]));revisions=new Map(data.map(r=>[Number(r.id),r.revision]));render();syncState('Actualizado');refreshQueued=false}
@@ -1016,10 +1018,11 @@ function activityNextAction(t){
 function activityFocusHTML(t){
  const next=activityNextAction(t),finished=activityFocus.finished(t),closure=activityFocus.closure(t),late=activityFocus.deadline(t).canAppend;
  const end=activityFocus.validDate(t.end)?t.end.split('-').reverse().join('/'):'Sin fecha';
+ const ready=readinessText(t);
  const badge=finished?'Finalizada':closure?'Cierre pendiente':late?'Plazo vigente vencido':'';
  return `<div class="activity-focus ${next.mine?'activity-focus-mine':''}">
   <div class="activity-focus-meta"><span>Obra: <b>${activityFocus.progress(t)}%</b></span><span>${finished?'Estado':'Etapa'}: <b>${esc(finished?'Finalizada':activityStageLabel(activityFocus.stage(t)))}</b></span></div>
-  <div class="activity-focus-dates"><span>Fin original: ${esc(end)}</span>${deadlineNote(t,true)}${badge?`<span class="activity-focus-badge ${late?'is-overdue':closure?'is-closure':'is-finished'}">${esc(badge)}</span>`:''}</div>
+  ${ready?'<div class="planning-ready">'+esc(ready)+'</div>':''}<div class="activity-focus-dates"><span>Fin original: ${esc(end)}</span>${deadlineNote(t,true)}${badge?`<span class="activity-focus-badge ${late?'is-overdue':closure?'is-closure':'is-finished'}">${esc(badge)}</span>`:''}</div>
   ${!finished?`<div class="activity-next-action"><p>${esc(next.text)}</p><button type="button" class="btn secondary activity-open-stage" data-open-activity-stage="${next.stage}" data-id="${t.id}" aria-label="Abrir ${esc(activityStageLabel(next.stage))} de ${esc(t.annex||t.title)}">Abrir ${esc(activityStageLabel(next.stage))}</button></div>`:''}
  </div>`;
 }
@@ -1264,10 +1267,10 @@ async function persistScheduleFields(record,fields,success,place='proposal'){
   }
  }
 }
-function timelineData(){
+function timelineData(items=tasks){
  const valid=x=>/^\d{4}-\d{2}-\d{2}$/.test(x||'')&&!isNaN(Date.parse(x+'T00:00:00Z'));
  const day=x=>Math.round(Date.parse(x+'T00:00:00Z')/86400000);
- const wi=weekInfo(),today=activityFocus.todayISO(),values=tasks.flatMap(t=>{
+ const wi=weekInfo(),today=activityFocus.todayISO(),values=items.flatMap(t=>{
   const due=activityFocus.deadline(t,today);
   return [t.start,t.end,...due.proposals.map(p=>p.date),t.workCompletedDate,due.until];
  }).filter(valid).concat([wi.start,wi.end,today]).map(day);
@@ -1515,24 +1518,25 @@ function viewerCard(t){
 }
 function isMobileTimeline(){return typeof window!=='undefined' && window.matchMedia('(max-width: 760px)').matches}
 function timelineHTML(print=false,compact=false,mobile=isMobileTimeline()&&!print){
- const d=timelineData(),todayISO=activityFocus.todayISO(),todayDay=d.day(todayISO);
+ const source=(print?tasks:calendarItems()).filter(t=>!scheduleIssue(t));
+ if(!source.length)return '<p class="empty">Sin actividades programadas en esta vista.</p>';
+ const d=timelineData(source),todayISO=activityFocus.todayISO(),todayDay=d.day(todayISO);
  const dayISO=n=>new Date(n*86400000).toISOString().slice(0,10);
  const dayNames=['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
  const pos=n=>(100*(n-d.lo)/d.total).toFixed(5),width=n=>(100*n/d.total).toFixed(5);
  const todayVisible=todayDay>=d.lo&&todayDay<=d.hi;
- const weeks=d.weeks.map(w=>`<div class="tl-week-ref" style="width:${width(7)}%">Sem-${esc(w.label.split(' · ')[0].slice(1))}</div>`).join('');
+ const weeks=d.weeks.map(w=>`<div class="tl-week-ref" style="width:${width(7)}%">S${esc(w.label.split(' · ')[0].slice(1))} · ${esc(weekMonthLabel(w.d))}</div>`).join('');
  const days=Array.from({length:d.total},(_,i)=>{
   const n=d.lo+i,dt=new Date(n*86400000),dayNumber=String(dt.getUTCDate()).padStart(2,'0');
   const label=compact&&!print?(mobile?dayNumber:dayNames[i%7].slice(0,2)+' '+dayNumber):dayNames[i%7]+' '+dayNumber;
   return `<div class="tl-day-ref ${Math.floor(i/7)%2===0?'week-blue':'week-white'} ${n===todayDay?'is-today':''}" title="${dayISO(n)} · ${dayNames[i%7]}">${label}</div>`;
  }).join('');
  const head=`<div class="tl-head-ref"><div class="tl-weeks-ref">${weeks}</div><div class="tl-days-ref">${days}</div>${todayVisible?`<span class="tl-today-tag" style="left:${pos(todayDay+.5)}%">HOY</span>`:''}</div>`;
- const rows=tasks.map(t=>{
+ const rows=source.map(t=>{
   const words=t.title.trim().split(/\s+/),limit=mobile?4:6,title=words.slice(0,limit).join(' ')+(words.length>limit?'…':'');
-  const start=d.valid(t.start)?d.day(t.start):null,end=d.valid(t.end)?d.day(t.end):null,real=d.valid(t.workCompletedDate)?d.day(t.workCompletedDate):null;
+  const start=d.day(t.start),end=d.day(t.end),real=d.valid(t.workCompletedDate)?d.day(t.workCompletedDate):null;
   const progress=Math.min(100,Math.max(0,Number(t.progress)||0));
-  const projected=start!==null&&end!==null&&end>=start;
-  const cardStart=projected?start:(real!==null?real:d.lo),cardEnd=projected?end:cardStart;
+  const cardStart=start,cardEnd=end;
   const due=activityFocus.deadline(t,todayISO);
   const span=Math.max(1,cardEnd-cardStart+1);
   const label=print?`<span class="tl-annex">${esc(t.annex)}</span><span class="tl-title-text">${esc(title)}</span>`:`<button class="tl-card-link" data-jump="${t.id}" title="Ir a la actividad: ${esc(t.title)}"><span class="tl-annex">${esc(t.annex)}</span><span class="tl-title-text">${esc(title)}</span></button>`;
@@ -1541,12 +1545,12 @@ function timelineHTML(print=false,compact=false,mobile=isMobileTimeline()&&!prin
   const red=due.days?`<div class="tl-delay tl-overrun" style="left:${pos(end+1)}%;width:${width(due.days)}%" title="${delayLabel} · ${due.original} a ${due.until}" aria-label="${delayLabel}"><span>${delayLabel}</span></div>`:'';
   const revised=proposalMarkers(due.proposals,'tl-revised',p=>pos(d.day(p.date)+.5)+'%');
   const actual=real!==null?`<span class="tl-actual-marker" style="left:${pos(real+.5)}%" title="Fin real de obra: ${t.workCompletedDate}">◆</span>`:'';
-  const editable=!print&&projected&&dateResizeAllowed(t,due);
+  const editable=!print&&dateResizeAllowed(t,due);
   const editRange=editable?dateResizeRange(t,due,pos(start)+'%',width(d.day(due.current)-start+1)+'%',due.revised?'proposal-lane':''):'';
   const cells=Array.from({length:d.total},(_,i)=>`<div class="tl-background-cell ${i%7===0?'week-start':''} ${Math.floor(i/7)%2===0?'week-blue':'week-white'} ${mobile&&d.lo+i===todayDay?'is-today':''}"></div>`).join('');
-  return `<div class="tl-row-ref${red?' has-overrun':''}" data-timeline-activity="${t.id}" ${editable&&due.revised?'data-edit-lane="true"':''}><div class="tl-row-cells">${cells}</div>${card}${red}${revised}${actual}${editRange}</div>`;
+  return `<div class="planning-line"><button class="planning-annex" type="button" data-jump="${t.id}" title="${esc(activityRef(t))}" aria-label="${esc(activityRef(t))}">${esc(t.annex||t.id)}</button><div class="tl-row-ref${red?' has-overrun':''}" data-timeline-activity="${t.id}" ${editable&&due.revised?'data-edit-lane="true"':''}><div class="tl-row-cells">${cells}</div>${card}${red}${revised}${actual}${editRange}${todayVisible?`<span class="planning-today" style="left:${pos(todayDay+.5)}%"></span>`:''}</div></div>`;
  }).join('');
- return `<div class="tl-reference-grid ${compact?'tl-compact':''} ${mobile?'tl-mobile-view':''}" style="--day-count:${d.total}">${head}${rows}${todayVisible?`<span class="tl-today-continuous" style="left:${pos(todayDay+.5)}%"></span>`:''}</div>`;
+ return `<div class="tl-reference-grid ${compact?'tl-compact':''} ${mobile?'tl-mobile-view':''}" style="--day-count:${d.total}"><div class="planning-line planning-header"><span class="planning-annex">Anexo</span>${head}</div>${rows}</div>`;
 }
 
 // One transient selection is highlighted on BOTH representations. A subsequent
@@ -1580,7 +1584,12 @@ function jumpToActivity(id){
 }
 function jumpToTimeline(id){
  if(!task(id))return;
- switchRubroView('timeline',false);
+ if(timelineFiltered&&!calendarItems().some(t=>String(t.id)===String(id)))timelineFiltered=false;
+ switchRubroView('timeline',false);render();
+ if(scheduleIssue(task(id))){
+  const pending=$('calendar-backlog').querySelector('[data-unscheduled="'+Number(id)+'"]');
+  if(pending){pending.scrollIntoView({block:'center'});pending.querySelector('button')?.focus({preventScroll:true})}return;
+ }
  const timeline=$('timeline');
  let row=timeline?.querySelector('[data-timeline-activity="'+String(id)+'"]');
  if(!row){render();row=timeline?.querySelector('[data-timeline-activity="'+String(id)+'"]')}
@@ -1591,12 +1600,12 @@ function jumpToTimeline(id){
  const card=row.querySelector('.tl-project-card');
  if(card&&timeline){
   const focusOffset=Math.min(card.offsetWidth/2,Math.max(12,timeline.clientWidth*.35));
-  const desired=card.offsetLeft+focusOffset-timeline.clientWidth/2;
+  const pinned=timeline.querySelector('.planning-annex')?.offsetWidth||0;
+  const desired=card.offsetLeft+focusOffset-(timeline.clientWidth-pinned)/2;
   timeline.scrollTo({left:Math.max(0,Math.min(timeline.scrollWidth-timeline.clientWidth,desired)),behavior:'smooth'});
  }
- const rect=row.getBoundingClientRect();
- const desiredY=window.scrollY+rect.top-(window.innerHeight-rect.height)*.42;
- window.scrollTo({top:Math.max(0,desiredY),behavior:'smooth'});
+ timeline.scrollTop+=row.getBoundingClientRect().top-timeline.getBoundingClientRect().top-timeline.clientHeight*.47;
+ timeline.scrollIntoView({block:'nearest',behavior:'smooth'});
  history.replaceState(null,'','#timeline');
 }
 document.addEventListener('click',e=>{
@@ -1640,6 +1649,7 @@ function render(){
  if(activeDateResize?.host.id==='timeline')finishDateResize(false);
  if(criticalMode&&typeof renderCriticalGantt==='function'&&criticalDisplayDate!==activityFocus.todayISO())renderCriticalGantt();
  rememberOpenStages();
+ buildDependencyIndex();
  const w=weekInfo();
  document.querySelector('header small').textContent=`CONTROL DE OBRA · ${categoryName().toUpperCase()} · SEMANA ${w.week} / ${w.year}`;
  document.querySelector('header p').textContent=`Semana actual: ${w.start} al ${w.end} · Seguimiento por 7 etapas`;
@@ -1660,11 +1670,15 @@ function render(){
  const external=pinned&&!visible.includes(pinned);
  $('ux-return').hidden=!pinned;
  $('ux-return-label').textContent=external?'Esta actividad está fuera de tus filtros.':'';
- $('board').innerHTML=(external?'<div class="ux-pinned">'+card(pinned)+'</div>':'')+['Por empezar','En proceso','Terminado'].map(st=>{
+ $('list-mode').setAttribute('aria-pressed',String(compactActivityList));$('compact-tools').hidden=!compactActivityList;
+ $('list-sort').value=compactOrder;$('list-direction').textContent=compactDescending?'Descendente ↓':'Ascendente ↑';
+ $('board').classList.toggle('is-compact-list',compactActivityList);
+ if(compactActivityList)$('board').innerHTML=(pinned?'<div class="ux-pinned">'+card(pinned)+'</div>':'')+compactListHTML(visible);
+ else $('board').innerHTML=(external?'<div class="ux-pinned">'+card(pinned)+'</div>':'')+['Por empezar','En proceso','Terminado'].map(st=>{
   const list=visible.filter(t=>status(t)===st),counter=list.length===counts[st]?String(list.length):list.length+' de '+counts[st];
   return `<section class="column"><h2>${st} (${counter})</h2>${list.length?list.map(card).join(''):'<div class="empty">Sin actividades'+(counts[st]?' con estos filtros':'')+'</div>'}</section>`;
  }).join('');
- setTimelineButtonLabel();$('timeline').innerHTML=timelineHTML(false,compactTimeline,isMobileTimeline());showSelectedActivity();repaintEditFeedback();
+ renderWeeklyAgenda();renderCalendarScope();setTimelineButtonLabel();$('timeline').innerHTML=timelineHTML(false,compactTimeline,isMobileTimeline());showSelectedActivity();repaintEditFeedback();
 }
 function hybridReadOnlyStage(t,i){
  if(approvalStageKey(i)!==null)return `<div class="hybrid-readonly-step ${i===1?'review-with-dudas':''}" data-step-readonly="${i}" data-focus-stage="${i}"><b class="hybrid-read-label">${i+1}. ${esc(names[i])}:</b><div class="hybrid-read-value">${approvalStageSummary(t,i)}</div>${i===1?`<div class="review-dudas-wide">${reviewFilesSection(t)}${dudasSection(t)}</div>`:''}</div>`;
@@ -2283,12 +2297,13 @@ $('new-activity-form').onsubmit=async event=>{
 };
 $('search').oninput=()=>{pinnedActivityId=null;render()};
 $('return-results').onclick=returnToResults;
-for(const view of ['activities','timeline']){
+for(const view of ['activities','timeline','agenda']){
  const tab=$('tab-'+view);
  tab.onclick=()=>{switchRubroView(view);if(view==='activities')render()};
  tab.onkeydown=e=>{
   if(!['ArrowRight','ArrowLeft','Home','End'].includes(e.key))return;
-  e.preventDefault();const next=e.key==='Home'?'activities':e.key==='End'?'timeline':view==='activities'?'timeline':'activities';
+  e.preventDefault();const views=['activities','timeline','agenda'];
+  const next=e.key==='Home'?views[0]:e.key==='End'?views[2]:views[(views.indexOf(view)+(e.key==='ArrowRight'?1:2))%3];
   $('tab-'+next).click();$('tab-'+next).focus({preventScroll:true});
  };
 }
@@ -2309,7 +2324,8 @@ function diagramLegend(critical){
 $('timeline-key').innerHTML=diagramLegend(false);$('gantt-key').innerHTML=diagramLegend(true);
 $('timeline-today').onclick=()=>{
  const host=$('timeline'),mark=host.querySelector('.tl-today-tag');
- if(mark)host.scrollLeft+=mark.getBoundingClientRect().left+mark.offsetWidth/2-host.getBoundingClientRect().left-host.clientWidth/2;
+ const pinned=host.querySelector('.planning-annex')?.offsetWidth||0;
+ if(mark)host.scrollLeft+=mark.getBoundingClientRect().left+mark.offsetWidth/2-host.getBoundingClientRect().left-(host.clientWidth+pinned)/2;
 };
 $('activity-filters').addEventListener('click',event=>{
  const button=event.target.closest('button[data-activity-filter]');
@@ -2361,7 +2377,9 @@ function pdf(){
  printWindow('DYDEM - '+categoryName()+' - Reporte de actividades',content,css);
 }
 function pdfTimeline(){
- const d=timelineData(),DAYS=28,WEEKS=4,MAX_ROWS=22,dayMS=86400000;
+ const filtered=rubroView==='timeline'&&timelineFiltered,items=filtered?calendarItems():tasks;
+ const backlog=items.filter(scheduleIssue),scheduled=items.filter(t=>!scheduleIssue(t));
+ const d=timelineData(scheduled),DAYS=28,WEEKS=4,MAX_ROWS=22,dayMS=86400000;
  const weekdays=['Lu','Ma','Mi','Ju','Vi','Sa','Do'];
  const today=new Date(),todayISO=activityFocus.todayISO(today),todayDay=d.day(todayISO);
  const generated=today.toLocaleString('es-MX',{dateStyle:'medium',timeStyle:'short'});
@@ -2372,19 +2390,18 @@ function pdfTimeline(){
   const x=Math.max(a,start),y=Math.min(b,start+DAYS-1);
   return x<=y?{left:pct(x-start),width:pct(y-x+1),days:y-x+1,fromEarlier:a<start,toLater:b>start+DAYS-1}:null;
  };
- const records=tasks.map(t=>{
-  const a=d.valid(t.start)?d.day(t.start):null,b=d.valid(t.end)?d.day(t.end):null;
+ const records=scheduled.map(t=>{
+  const a=d.day(t.start),b=d.day(t.end);
   const real=d.valid(t.workCompletedDate)?d.day(t.workCompletedDate):null;
-  const planned=a!==null&&b!==null&&b>=a;
   const due=activityFocus.deadline(t,todayISO);
-  return {t,from:planned?a:real!==null?real:d.lo,to:planned?b:real!==null?real:d.lo,
+  return {t,from:a,to:b,
    real,proposals:due.proposals.map(p=>({...p,day:d.day(p.date)})),delayStart:due.days?b+1:null,
-   delayEnd:due.until?d.day(due.until):null,undated:!planned&&real===null};
+   delayEnd:due.until?d.day(due.until):null};
  });
  const weeksCount=Math.max(1,Math.ceil(d.weeks.length/WEEKS)),pages=[];
- for(let block=0;block<weeksCount;block++){
+ for(let block=0;block<weeksCount&&(scheduled.length||!backlog.length);block++){
   const from=d.lo+block*DAYS,to=from+DAYS-1;
-  const visible=records.filter(r=>clip(r.from,r.to,from)||clip(r.delayStart,r.delayEnd,from)||r.proposals.some(p=>p.day>=from&&p.day<=to));
+  const visible=records.filter(r=>clip(r.from,r.to,from)||clip(r.delayStart,r.delayEnd,from)||r.real!==null&&r.real>=from&&r.real<=to||r.proposals.some(p=>p.day>=from&&p.day<=to));
   const parts=Math.max(1,Math.ceil(visible.length/MAX_ROWS));
   for(let part=0;part<parts;part++){
    const chosen=visible.slice(part*MAX_ROWS,(part+1)*MAX_ROWS);
@@ -2417,16 +2434,15 @@ function pdfTimeline(){
     const actual=r.real!==null&&r.real>=from&&r.real<=to?
       `<span class="rp-actual" style="left:${pct(r.real-from+.5)}%" title="Fin real: ${esc(t.workCompletedDate)}">◆</span>`:'';
     const revision=proposalMarkers(r.proposals.filter(p=>p.day>=from&&p.day<=to),'rp-revised',p=>pct(p.day-from+.5)+'%');
-    const missing=r.undated?'<span class="rp-undated-label">Sin fechas</span>':'';
     const continuedLabel=!main&&(overrun||revision)?`<span class="rp-continuation-label">#${esc(t.id)} · ${esc(annex)} · ${esc(name)}</span>`:'';
-    return `<div class="rp-row" data-activity="${esc(t.id)}"><div class="rp-cells">${bg}</div>${late}${bar}${actual}${revision}${missing}${continuedLabel}</div>`;
+    return `<div class="rp-row" data-activity="${esc(t.id)}"><div class="rp-cells">${bg}</div>${late}${bar}${actual}${revision}${continuedLabel}</div>`;
    }).join('');
    const todayLine=todayDay>=from&&todayDay<=to?`<span class="rp-today-line" style="left:${pct(todayDay-from+.5)}%"><b>HOY</b></span>`:'';
    const number=pages.length+1;
    const footerCount=chosen.length?`Actividades ${part*MAX_ROWS+1}–${part*MAX_ROWS+chosen.length} de ${visible.length} en este periodo`:'Sin actividades programadas en este periodo';
    const more=parts>1?` · Grupo ${part+1} de ${parts}`:'';
    pages.push(`<section class="rp-sheet" style="--rp-row-height:${rowHeight}mm">
-    <header class="rp-heading"><div><h1>DYDEM · ${esc(categoryName())}</h1><p>Periodo: ${fDate(from)} – ${fDate(to)} · 4 semanas por hoja</p></div>
+    <header class="rp-heading"><div><h1>DYDEM · ${esc(categoryName())}</h1><p>Periodo: ${fDate(from)} – ${fDate(to)} · 4 semanas por hoja${filtered?' · Resultados filtrados':''}</p></div>
     <div class="rp-info">Bloque semanal ${block+1} de ${weeksCount}${more}<br>Generado ${esc(generated)}</div></header>
     <div class="rp-board"><div class="rp-weeks">${weekHeader}</div><div class="rp-days">${days}</div>
       <div class="rp-rows">${rows||'<div class="rp-no-activities">No hay actividades programadas en estas cuatro semanas.</div>'}</div>
@@ -2442,7 +2458,12 @@ function pdfTimeline(){
    </section>`);
   }
  }
+ for(let i=0;i<backlog.length;i+=12){
+  const lines=backlog.slice(i,i+12).map(t=>'<tr><td>'+esc(t.annex||t.id)+'</td><td>'+esc(t.title)+'</td><td>'+esc(scheduleIssue(t))+'</td><td>'+esc(shortDate(t.workCompletedDate))+'</td></tr>').join('');
+  pages.push('<section class="rp-sheet"><h1>'+esc(categoryName())+' · Por programar</h1><table class="rp-backlog"><thead><tr><th>Anexo</th><th>Actividad</th><th>Fecha pendiente</th><th>Fin real</th></tr></thead><tbody>'+lines+'</tbody></table><p>Página '+(pages.length+1)+' de __TOTAL__</p></section>');
+ }
  const css=`
+ .rp-backlog{width:100%;border-collapse:collapse;table-layout:fixed}.rp-backlog td,.rp-backlog th{text-align:left;border-bottom:1px solid #ccd7df;padding:1.6mm;overflow-wrap:anywhere}.rp-backlog td:nth-child(2){width:48%}.rp-backlog th:first-child{width:12%}.rp-backlog th:nth-child(2){width:50%}
  @page{size:A4 landscape;margin:7mm}
  *{box-sizing:border-box;-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
  html,body{margin:0!important;padding:0!important;background:#fff!important;color:#1a293e;font-family:Arial,Helvetica,sans-serif}
@@ -2514,5 +2535,5 @@ function pdfTimeline(){
 }
 $('pdf').onclick=pdf;$('pdf-timeline').onclick=pdfTimeline;
 // Arranque sin datos de ejemplo: la base de datos es la fuente única de verdad.
-render();
+initPlanningUI();initImpactUI();render();
 initializeOnline();
