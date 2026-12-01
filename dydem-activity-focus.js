@@ -19,13 +19,22 @@
  const closure=t=>!finished(t)&&workDone(t);
  function deadline(t,today=todayISO()){
   const original=validDate(t.end)?t.end:'';
-  const revised=original&&validDate(t.revisedEnd)&&t.revisedEnd>original?t.revisedEnd:'';
+  const proposals=[];
+  let current=original;
+  if(original&&validDate(t.revisedEnd)&&t.revisedEnd>original){
+   for(const date of [t.revisedEnd,...(Array.isArray(t.additionalEnds)?t.additionalEnds:[])]){
+    if(!validDate(date)||date<=current)break;
+    proposals.push({number:proposals.length+2,date});
+    current=date;
+   }
+  }
+  const revised=proposals.length?current:'';
   const actual=[t.workCompletedDate,finished(t)?t.completedDate:''].find(v=>validDate(v)&&v<=today)||'';
   const pending=!actual&&!finished(t)&&!workDone(t);
   const overdue=!!original&&original<today&&pending;
   const until=original&&(actual>original?actual:overdue?today:'');
   const days=until?(Date.parse(until+'T00:00:00Z')-Date.parse(original+'T00:00:00Z'))/86400000:0;
-  return {original,revised,actual,overdue,until,days};
+  return {original,revised,current,proposals,canAppend:overdue&&current<today,actual,overdue,until,days};
  }
  const overdue=(t,today=todayISO())=>deadline(t,today).overdue;
  function stage(t){
