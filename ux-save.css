@@ -1,0 +1,12 @@
+.edit-save-note{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin:.3rem 0;color:#355b69;font-size:.78rem;font-weight:600;line-height:1.4}
+.edit-save-note[data-state="saved"]{color:#306451}
+.edit-save-note[data-state="error"],.upload-queue li[data-upload-state="error"] small,.upload-queue li[data-upload-state="blocked"] small{color:#8c433a}
+.edit-save-note .edit-retry,.upload-queue button{min-height:32px;padding:.3rem .65rem;font-size:.78rem}
+.upload-queue{display:grid;gap:.4rem;margin:.4rem 0 0;padding:0;list-style:none}
+.upload-queue:empty{display:none}
+.upload-queue li{display:flex;align-items:center;justify-content:space-between;gap:.75rem;padding:.55rem .7rem;background:#f4f7fa;border-radius:.45rem}
+.upload-queue li>div{display:grid;gap:.15rem;min-width:0}
+.upload-queue li b,.upload-queue li small{overflow-wrap:anywhere}
+.upload-queue li small,#attachment-upload-status{color:#496375;font-size:.8rem}
+.upload-queue li[data-upload-state="saved"] small{color:#306451}
+@media print{.edit-save-note,.upload-queue{display:none!important}}
