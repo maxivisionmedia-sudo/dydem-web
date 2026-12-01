@@ -345,85 +345,205 @@ $('critical-config-panel').addEventListener('submit',async e=>{
 });
 
 
-// Each dependency starts on the sheet containing the predecessor's finish and
-// ends on the sheet containing the successor's start. A long bar can span sheets.
+// A relationship leaves the sheet containing the finish and enters the one
+// containing the start. Keep both references, even when both bars share a sheet.
 function cgPrintRelations(pages,activities){
- const first=new Map(),last=new Map();
+ const starts=new Map(),finishes=new Map(),known=new Set(activities.map(n=>n.id));
  const plans=pages.map((page,sheet)=>{
-  page.nodes.forEach((node,row)=>{
-   const point={sheet,row,node};
-   if(!first.has(node.id))first.set(node.id,point);
-   last.set(node.id,point);
+  const rows=page.nodes.map((node,row)=>{
+   const endpoint={sheet,row,node};
+   if(!starts.has(node.id))starts.set(node.id,endpoint);
+   finishes.set(node.id,endpoint);
+   return {incoming:[],outgoing:[]};
   });
-  return {arrows:[],refs:new Map()};
+  return {rows,local:[]};
  });
- const known=new Set(activities.map(n=>n.id));
- function reference(point,direction,id,other){
-  const refs=plans[point.sheet].refs;
-  if(!refs.has(point.row))refs.set(point.row,{from:[],to:[]});
-  const suffix=other?(other.sheet===point.sheet?'':'/H'+(other.sheet+1)):(known.has(id)?'/filtro':'/ausente');
-  refs.get(point.row)[direction].push(id+suffix);
+ function ref(id,other,sheet,provisional){
+  const location=other?(other.sheet===sheet?'':'/H'+(other.sheet+1)):(known.has(id)?' (filtrada)':' (ausente)');
+  return {id,text:'#'+id+location+(provisional?'†':'')};
  }
  for(const target of activities){
-  const end=first.get(target.id);
+  const end=starts.get(target.id);
   for(const id of new Set(target.predecessors)){
-   const start=last.get(id);
-   if(end)reference(end,'from',id,start);
-   if(start&&start.sheet!==end?.sheet)reference(start,'to',target.id,end);
-   const provisional=!target.effectiveDependencies.includes(id);
-   if(start&&end&&start.sheet===end.sheet){
-    plans[start.sheet].arrows.push({start,end,id,target:target.id,provisional});
-   }else{
-    if(start)plans[start.sheet].arrows.push({start,id,target:target.id,provisional});
-    if(end)plans[end.sheet].arrows.push({end,id,target:target.id,provisional});
+   const start=finishes.get(id),provisional=!target.effectiveDependencies.includes(id);
+   if(end)plans[end.sheet].rows[end.row].incoming.push(ref(id,start,end.sheet,provisional));
+   if(start)plans[start.sheet].rows[start.row].outgoing.push(ref(target.id,end,start.sheet,provisional));
+   if(start&&end&&start.sheet===end.sheet&&start.row!==end.row){
+    plans[start.sheet].local.push({from:start.row,to:end.row});
    }
   }
  }
  return plans;
 }
 
-function cgPrintRefLines(plan,row){
- const refs=plan.refs.get(row);
- if(!refs)return [];
- return [refs.from.length?'De '+refs.from.join(', '):'',refs.to.length?'A '+refs.to.join(', '):''].filter(Boolean);
+const cgPrintInk={in:'#124c79',out:'#944000'};
+const cgLinkedLayout={width:1500,labelsEnd:485,inPort:659,firstX:675,lastX:1308,outPort:1324,header:45};
+
+function cgPrintTip(x,y,dx,dy,size,filled){
+ const bx=x-dx*size,by=y-dy*size,w=size*.53;
+ const path=`M ${bx-dy*w} ${by+dx*w} L ${x} ${y} L ${bx+dy*w} ${by-dx*w}`;
+ return filled?`<path d="${path} Z" fill="${cgPrintInk.in}"/>`:
+  `<path d="${path}" fill="none" stroke="${cgPrintInk.out}" stroke-width="1.9" stroke-linejoin="round"/>`;
 }
 
-function cgPrintArrows(plan,page,width,rowHeight,barHalf){
- const {first,last}=page,days=last-first+1;
- const clamp=x=>Math.max(3,Math.min(width-3,x));
- const anchor=(point,finish,slot)=>{
-  const n=point.node,a=n.earlyStart??n.start,b=n.earlyEnd??n.end;
-  const dated=a!==null&&b!==null&&a<=b;
-  const lo=dated?Math.max(0,(a-first)*width/days):5;
-  const hi=dated?Math.min(width,(b+1-first)*width/days):5;
-  const inset=Math.min((hi-lo)/2,1+slot%4*1.3);
-  return {x:clamp(finish?hi-inset:lo+inset),y:(point.row+.5)*rowHeight,half:dated?barHalf:1};
- };
- function arrow(d,x,y,dx,dy,key,dashed){
-  const size=Math.min(4.6,rowHeight*.25),backX=x-dx*size,backY=y-dy*size;
-  const head='M '+(backX-dy*size*.65)+' '+(backY+dx*size*.65)+' L '+x+' '+y+' L '+(backX+dy*size*.65)+' '+(backY-dx*size*.65)+' Z';
-  return '<g data-print-edge="'+key+'"><path d="'+d+'" fill="none" stroke="white" stroke-width="2.7"/><path d="'+d+'" fill="none" stroke="#413669" stroke-width="1.25"'+(dashed?' stroke-dasharray="3 2"':'')+'/><path d="'+head+'" fill="#413669"/></g>';
+function cgPrintLinkLabel(measure,x,y,str,size,width,options={}){
+ const {color='#182c41',bold=false,center=false,alignEnd=false}=options;
+ const text=String(str);
+ measure.font=(bold?'bold ':'')+size+'px Arial';
+ const fit=measure.measureText(text).width>width?` textLength="${width}" lengthAdjust="spacingAndGlyphs"`:'';
+ return `<text x="${x}" y="${y}" font-size="${size}" fill="${color}"${center?' text-anchor="middle"':alignEnd?' text-anchor="end"':''}${bold?' font-weight="bold"':''}${fit}>${esc(text)}</text>`;
+}
+
+// Direct connections may only use free space. The labelled row connections
+// remain available for every dependency, including dense fan-ins and fan-outs.
+function cgPrintDirectPaths(local,bars,roles,h){
+ const L=cgLinkedLayout;
+ const clearance=Math.min(2,h*.095);
+ const box=(x1,y1,x2,y2)=>({l:Math.min(x1,x2),r:Math.max(x1,x2),t:Math.min(y1,y2),b:Math.max(y1,y2)});
+ const touches=(a,b)=>a.l<=b.r+clearance&&a.r>=b.l-clearance&&a.t<=b.b+clearance&&a.b>=b.t-clearance;
+ const obstacles=bars.map((b,i)=>box(roles[i].incoming.length?L.inPort:b.x1,b.y-b.half,
+   roles[i].outgoing.length?L.outPort:b.x2,b.y+b.half));
+ const occupied=[],usedFrom=new Set(),usedTo=new Set(),links=[];
+ const candidates=local.slice().sort((a,b)=>Math.abs(a.to-a.from)-Math.abs(b.to-b.from)||a.from-b.from||a.to-b.to);
+ for(const {from,to} of candidates){
+  const a=bars[from],b=bars[to],distance=Math.abs(from-to);
+  if(!a.dated||!b.dated||distance>6||usedFrom.has(from)||usedTo.has(to))continue;
+  const dir=Math.sign(to-from),ax=a.x2-Math.min(2,(a.x2-a.x1)/2),bx=b.x1+Math.min(2,(b.x2-b.x1)/2);
+  const ay=a.y+dir*a.half,by=b.y-dir*b.half,exit=a.y+dir*h*.48,entry=b.y-dir*h*.45;
+  for(const trunk of new Set([bx,ax,(ax+bx)/2])){
+   const points=[[ax,ay],[ax,exit],[trunk,exit],[trunk,entry],[bx,entry],[bx,by]];
+   const segments=points.slice(1).map((p,i)=>box(...points[i],...p));
+   const blocked=segments.some(s=>occupied.some(o=>touches(s,o))||
+    obstacles.some((o,i)=>i!==from&&i!==to&&touches(s,o)));
+   if(blocked)continue;
+   const split=(exit+entry)/2;
+   const outgoing=`M ${ax} ${ay} V ${exit} H ${trunk} V ${split}`;
+   const incoming=`M ${trunk} ${split} V ${entry} H ${bx} V ${by}`;
+   const size=Math.min(h*.21,4.6);
+   links.push(`<g data-direct="${a.id}-${b.id}"><path d="${outgoing}" fill="none" stroke="${cgPrintInk.out}" stroke-width="1.4" stroke-dasharray="3 2"/><circle cx="${ax}" cy="${ay}" r="1.7" stroke="${cgPrintInk.out}" stroke-width="1.2" fill="white"/><path d="${incoming}" fill="none" stroke="${cgPrintInk.in}" stroke-width="1.4"/>${cgPrintTip(bx,by,0,dir,size,true)}</g>`);
+   occupied.push(...segments);usedFrom.add(from);usedTo.add(to);break;
+  }
  }
- const usedStart=new Map(),usedEnd=new Map();
- function nextSlot(used,row){const slot=used.get(row)||0;used.set(row,slot+1);return slot}
- return plan.arrows.map(edge=>{
-  const s=edge.start&&anchor(edge.start,true,nextSlot(usedStart,edge.start.row));
-  const t=edge.end&&anchor(edge.end,false,nextSlot(usedEnd,edge.end.row));
-  const key=edge.id+'-'+edge.target;
-  if(s&&t){
-   const dir=t.y>=s.y?1:-1,exit=s.y+dir*s.half,lane=s.y+dir*rowHeight*.43,tip=t.y-dir*t.half;
-   return arrow('M '+s.x+' '+exit+' V '+lane+' H '+t.x+' V '+tip,t.x,tip,0,dir,key,edge.provisional);
-  }
-  if(s){
-   const y=s.y-rowHeight*.42,dir=s.x<width-14?1:-1,x=s.x+dir*10;
-   return arrow('M '+s.x+' '+(s.y-s.half)+' V '+y+' H '+x,x,y,dir,0,key,edge.provisional);
-  }
-  const y=t.y+rowHeight*.43,tip=t.y+t.half,x=t.x>14?t.x-10:t.x+10;
-  return arrow('M '+x+' '+y+' H '+t.x+' V '+tip,t.x,tip,0,-1,key,edge.provisional);
- }).join('');
+ return links.join('');
 }
 
-const cgPrintArrowKey='La flecha apunta a la sucesora. De/A indica el ID de origen o destino y H indica la hoja. El trazo discontinuo marca vínculos fuera del cálculo CPM.';
+function cgLinkedChart(page,plan,h,detail){
+ const L=cgLinkedLayout,rows=page.nodes,days=page.last-page.first+1;
+ const measure=document.createElement('canvas').getContext('2d');
+ const label=(...args)=>cgPrintLinkLabel(measure,...args);
+ const x=day=>L.firstX+(day-page.first)*(L.lastX-L.firstX)/days;
+ const top=L.header,height=top+Math.max(rows.length,1)*h+4;
+ const groupStarts=rows.map((n,i)=>!detail&&(i===0||cgCategory(rows[i-1])!==cgCategory(n)));
+ const groupCount=groupStarts.filter(Boolean).length;
+ const groupHeight=Math.min(17,h*.90);
+ // Even a sheet containing only new rubros must leave room for the activity rows.
+ const headingHeight=Math.min(groupHeight,Math.max(0,(height-top-4)/(rows.length+groupCount||1))*.92);
+ if(rows.length)h=(height-top-4-groupCount*headingHeight)/rows.length;
+ const font=Math.min(14,h*.72),band=detail?19:17;
+ let cursor=top;
+ const bars=rows.map((n,i)=>{
+  if(groupStarts[i])cursor+=headingHeight;
+  const y=cursor+h/2;cursor+=h;
+  const a=n.earlyStart??n.start,b=n.earlyEnd??n.end;
+  const dated=a!==null&&b!==null&&a<=b;
+  const middle=(L.firstX+L.lastX)/2;
+  return {id:n.id,y,half:Math.min(h*.235,8.5),dated,
+   x1:dated?x(Math.max(a,page.first)):middle-48,
+   x2:dated?x(Math.min(b,page.last)+1):middle+48,
+   carryIn:dated&&a<page.first,carryOut:dated&&b>page.last};
+ });
+ const title={bold:true};
+ const calendar=cgWeekBands(page.first,page.last).map((w,i)=>{
+  const a=x(w.start),width=x(w.end+1)-a;
+  return `<rect x="${a}" y="0" width="${width}" height="${band}" fill="${i%2?'#eff3f7':'#dee9f3'}"/><line x1="${a}" x2="${a}" y1="${band}" y2="${height-2}" stroke="#dae1e7"/>`+
+   label(a+width/2,13,width>55?'Sem. '+w.week:'S'+w.week,12,width-1,{bold:true,center:true});
+ }).join('');
+ const ticks=[];
+ const jump=detail?1:Math.max(7,Math.ceil(days/12/7)*7);
+ const firstTick=detail?page.first:page.first+(8-new Date(page.first*CG_DAY_MS).getUTCDay())%7;
+ const current=new Date(),today=cgDateDay([current.getFullYear(),String(current.getMonth()+1).padStart(2,'0'),String(current.getDate()).padStart(2,'0')].join('-'));
+ for(let d=firstTick;d<=page.last;d+=jump){
+  const px=x(d),w=x(d+1)-px;
+  if(detail){
+   if(d===today)ticks.push(`<rect x="${px}" y="${band}" width="${w}" height="${top-band}" fill="#a8e2c9"/>`);
+   ticks.push(`<line x1="${px}" x2="${px}" y1="${band}" y2="${height-2}" stroke="#e4e9ef"/>`);
+  }
+  ticks.push(label(detail?px+w/2:px+1,34,detail?cgISO(d).slice(-2):cgDateText(d),detail?12:11,detail?w-1:Math.min(40,L.lastX-px),{center:detail}));
+ }
+ const fields=detail?label(5,24,'ID · Rubro · Anexo · Actividad',15,L.labelsEnd-12,title):
+  label(4,24,'ID',14,34,title)+label(43,24,'Actividad por rubro',14,L.labelsEnd-50,title);
+ const headers=fields+label(L.labelsEnd+7,24,'Predecesoras',15,154,{color:cgPrintInk.in,bold:true})+
+  label(L.outPort+10,24,'Sucesoras',15,150,{color:cgPrintInk.out,bold:true});
+ function references(list,currentId,incoming,y){
+  if(!list.length)return '';
+  const start=incoming?L.labelsEnd+6:L.outPort+10;
+  const width=incoming?L.inPort-start-6:L.width-start-5;
+  // A second line keeps IDs and their page numbers together in crowded rows.
+  const full=list.map(r=>r.text).join(' · ');
+  measure.font='bold '+font+'px Arial';
+  const split=list.length>1&&measure.measureText(full).width>width;
+  const mid=Math.ceil(list.length/2),lines=split?[list.slice(0,mid),list.slice(mid)]:[list];
+  const size=split?Math.min(13,h*.41):font;
+  return lines.map((line,i)=>{
+   const baseline=lines.length===1?y+size*.34:y+(i?1:-1)*h*.23+size*.34;
+   const pairs=line.map(r=>incoming?r.id+'-'+currentId:currentId+'-'+r.id).join(' ');
+   return `<g data-${incoming?'incoming':'outgoing'}="${pairs}">`+
+    label(incoming?L.inPort-6:start,baseline,line.map(r=>r.text).join(' · '),size,width,{color:incoming?cgPrintInk.in:cgPrintInk.out,bold:true,alignEnd:incoming})+'</g>';
+  }).join('');
+ }
+ const body=rows.map((n,i)=>{
+  const b=bars[i],{incoming,outgoing}=plan.rows[i],y=b.y,baseline=y+font*.35;
+  const separator=i===0||cgCategory(rows[i-1])!==cgCategory(n)?'#a1b2c2':'#e2e8ed';
+  let markup=`<line x1="0" x2="${L.width}" y1="${y-h/2}" y2="${y-h/2}" stroke="${separator}"/>`;
+  if(detail){
+   markup+=label(5,y-h*.20,'#'+n.id+' · '+cgCategory(n)+' · '+(n.t.annex||'Sin anexo'),12,L.labelsEnd-12,title)+
+    label(5,y+h*.13,n.t.title||'Actividad',14,L.labelsEnd-12)+
+    label(5,y+h*.43,(n.critical?'Crítica':!n.included?'Bloqueada':n.slack===null?'Sin cálculo':'Holgura '+cgDigits(n.slack))+' · Avance '+(Number(n.t.progress)||0)+'%',11,L.labelsEnd-12);
+  }else{
+   if(groupStarts[i]){
+    const gy=y-h/2-headingHeight,groupFont=Math.min(13,headingHeight*.76);
+    markup+=`<rect x="0" y="${gy}" width="${L.labelsEnd}" height="${headingHeight}" fill="#e3ebf2"/>`+
+     label(5,gy+headingHeight*.5+groupFont*.34,cgCategory(n),groupFont,L.labelsEnd-12,title);
+   }
+   const activityTitle=n.t.title||'Actividad',available=L.labelsEnd-53;
+   measure.font=font+'px Arial';
+   if(h>=18&&measure.measureText(activityTitle).width>available*1.15){
+    const words=activityTitle.split(/\s+/);
+    let cut=1;
+    while(cut<words.length-1&&words.slice(0,cut).join(' ').length<activityTitle.length/2)cut++;
+    const small=Math.min(font,h*.44);
+    markup+=label(43,y-h*.22+small*.32,words.slice(0,cut).join(' '),small,available)+
+     label(43,y+h*.25+small*.32,words.slice(cut).join(' '),small,available);
+   }else markup+=label(43,baseline,activityTitle,font,available);
+   markup+=label(4,baseline,n.id,font,35,title);
+  }
+  markup+=references(incoming,n.id,true,y)+references(outgoing,n.id,false,y);
+  const color=!n.included?'#718096':n.critical?'#ab2639':'#4280ad';
+  if(b.dated){
+   markup+=`<rect data-bar="${n.id}" x="${b.x1}" y="${y-b.half}" width="${b.x2-b.x1}" height="${2*b.half}" fill="${color}"/>`;
+   if(detail){
+    const progress=Math.min(100,Math.max(0,Number(n.t.progress)||0));
+    markup+=`<rect x="${b.x1}" y="${y+b.half*.4}" width="${(b.x2-b.x1)*progress/100}" height="${b.half*.6}" fill="#23394b" opacity=".48"/>`;
+    for(const cx of [b.carryIn?b.x1+3:null,b.carryOut?b.x2-4:null].filter(Number.isFinite))
+     markup+=`<path d="M ${cx-1} ${y+3} l 2 -6 m 1 6 l 2 -6" stroke="white" fill="none"/>`;
+   }
+  }else{
+   markup+=`<rect data-undated="${n.id}" x="${b.x1}" y="${y-h*.38}" width="${b.x2-b.x1}" height="${h*.76}" rx="2" stroke="#9c895b" fill="#fff8df"/>`+
+    label((b.x1+b.x2)/2,baseline,'Sin fechas',font,90,{center:true});
+  }
+  // Horizontal arrows join the labelled cells to actual bar ends, or to the
+  // labelled undated box. The calendar has a fixed shoulder at both extremes.
+  const head=Math.min(6,h*.28);
+  if(incoming.length)markup+=`<path d="M ${L.inPort} ${y} H ${b.x1}" fill="none" stroke="${cgPrintInk.in}" stroke-width="1.45"/>`+
+   cgPrintTip(b.x1,y,1,0,head,true);
+  if(outgoing.length)markup+=`<path d="M ${b.x2} ${y} H ${L.outPort}" fill="none" stroke="${cgPrintInk.out}" stroke-width="1.55" stroke-dasharray="5 3"/><circle cx="${b.x2}" cy="${y}" r="${Math.min(2.5,h*.13)}" stroke="${cgPrintInk.out}" fill="white" stroke-width="1.4"/>`+
+   cgPrintTip(L.outPort,y,1,0,head,false);
+  return `<g data-activity="${n.id}">${markup}</g>`;
+ }).join('');
+ return `<svg class="cg-linked-chart" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${L.width} ${height}" preserveAspectRatio="xMinYMin meet" font-family="Arial, sans-serif" aria-label="Gantt con predecesoras y sucesoras"><rect width="${L.width}" height="${height}" fill="white"/><rect x="${L.labelsEnd}" width="${L.inPort-L.labelsEnd}" height="${height}" fill="#edf5fb"/><rect x="${L.outPort}" width="${L.width-L.outPort}" height="${height}" fill="#fff3e6"/>${calendar}${ticks.join('')}${headers}${body}${cgPrintDirectPaths(plan.local,bars,plan.rows,h)}${rows.length?'':label(5,top+20,'No hay actividades en este periodo con los filtros actuales.',14,600)}</svg>`;
+}
+
+const cgPrintArrowKey='<b style="color:#124c79">Predecesoras</b> — la línea azul continua entra al inicio.　<b style="color:#944000">Sucesoras</b> — la línea naranja discontinua sale del círculo de fin. Sigue el ID en la otra fila. H indica la hoja y † marca vínculos fuera del cálculo CPM.';
 
 function printCriticalGanttPdf(showLinks=false){
  if(!isAdmin())return;
@@ -468,47 +588,43 @@ function printCriticalGanttPdf(showLinks=false){
  const pages=sheets.map((sheet,pageIndex)=>{
    const {first:start,last:end,nodes,w,group,groups,periodCount}=sheet;
    const plan=plans?.[pageIndex];
-   const weeks=Array.from({length:4},(_,i)=>`<div class="cp-week ${i%2?'cp-light':'cp-shade'}">Sem-${esc(weekNumber(start+i*7))} <span>${dateLabel(start+i*7)} – ${dateLabel(start+i*7+6)}</span></div>`).join('');
-   const dates=Array.from({length:DAY},(_,i)=>{const day=start+i,todayFlag=day===today;
-    return `<div class="cp-date ${Math.floor(i/7)%2?'cp-light':'cp-shade'} ${todayFlag?'cp-date-today':''}">${dateLabel(day).slice(0,2)}</div>`;
-   }).join('');
-   const bg=Array.from({length:DAY},(_,i)=>`<span class="cp-cell ${Math.floor(i/7)%2?'cp-light':'cp-shade'} ${i%7===0?'cp-boundary':''}"></span>`).join('');
-   const rows=nodes.map((n,row)=>{
-    const a=n.included&&n.earlyStart!==null?n.earlyStart:n.start,b=n.included&&n.earlyEnd!==null?n.earlyEnd:n.end;
-    const rect=range(a,b,start);
-    const cls=n.critical?'cp-critical':!n.included?'cp-blocked':n.duration===null?'cp-undated':'cp-normal';
-    const progress=Math.max(0,Math.min(100,Number(n.t.progress)||0));
-    const rectHTML=rect?`<div class="cp-bar ${cls} ${rect.continuedLeft?'cp-carry-in':''} ${rect.continuedRight?'cp-carry-out':''}" style="left:${rect.left}%;width:${rect.width}%"><span class="cp-fill" style="width:${progress}%"></span></div>`:'';
-    const note=!rect?'<span class="cp-nodate">Sin fechas válidas</span>':'';
-    const refs=plan?cgPrintRefLines(plan,row):[];
-    const refLines=refs.map((line,i)=>{
-     const fit=line.length>23?' textLength="143" lengthAdjust="spacingAndGlyphs"':'';
-     return `<text x="2" y="${refs.length===1?19:12+i*13}" font-size="10"${fit}>${esc(line)}</text>`;
+   const plainChart=()=>{
+    const weeks=Array.from({length:4},(_,i)=>`<div class="cp-week ${i%2?'cp-light':'cp-shade'}">Sem-${esc(weekNumber(start+i*7))} <span>${dateLabel(start+i*7)} – ${dateLabel(start+i*7+6)}</span></div>`).join('');
+    const dates=Array.from({length:DAY},(_,i)=>{const day=start+i,todayFlag=day===today;
+     return `<div class="cp-date ${Math.floor(i/7)%2?'cp-light':'cp-shade'} ${todayFlag?'cp-date-today':''}">${dateLabel(day).slice(0,2)}</div>`;
     }).join('');
-    const refCell=plan?`<div class="cp-refs"><svg viewBox="0 0 148 32">${refLines}</svg></div>`:'';
-    return `<div class="cp-row">
-     <div class="cp-label"><b>${plan?'#'+n.id+' · '+esc(cgCategory(n)):esc(cgCategory(n))+' · #'+n.id} · ${esc(n.t.annex||n.id)}</b>
-       <span class="cp-name">${esc(n.t.title||'Actividad')}</span><small>${esc(summarize(n))}</small></div>
-     ${refCell}<div class="cp-track"><div class="cp-grid">${bg}</div>${rectHTML}${note}</div></div>`;
-   }).join('')||'<div class="cp-empty">No hay actividades en este periodo con los filtros actuales.</div>';
+    const bg=Array.from({length:DAY},(_,i)=>`<span class="cp-cell ${Math.floor(i/7)%2?'cp-light':'cp-shade'} ${i%7===0?'cp-boundary':''}"></span>`).join('');
+    const rows=nodes.map(n=>{
+     const a=n.included&&n.earlyStart!==null?n.earlyStart:n.start,b=n.included&&n.earlyEnd!==null?n.earlyEnd:n.end;
+     const rect=range(a,b,start);
+     const cls=n.critical?'cp-critical':!n.included?'cp-blocked':n.duration===null?'cp-undated':'cp-normal';
+     const progress=Math.max(0,Math.min(100,Number(n.t.progress)||0));
+     const rectHTML=rect?`<div class="cp-bar ${cls} ${rect.continuedLeft?'cp-carry-in':''} ${rect.continuedRight?'cp-carry-out':''}" style="left:${rect.left}%;width:${rect.width}%"><span class="cp-fill" style="width:${progress}%"></span></div>`:'';
+     const note=!rect?'<span class="cp-nodate">Sin fechas válidas</span>':'';
+     return `<div class="cp-row">
+      <div class="cp-label"><b>${esc(cgCategory(n))} · #${n.id} · ${esc(n.t.annex||n.id)}</b>
+        <span class="cp-name">${esc(n.t.title||'Actividad')}</span><small>${esc(summarize(n))}</small></div>
+      <div class="cp-track"><div class="cp-grid">${bg}</div>${rectHTML}${note}</div></div>`;
+    }).join('')||'<div class="cp-empty">No hay actividades en este periodo con los filtros actuales.</div>';
+    return `<div class="cp-chart"><div class="cp-header"><div class="cp-caption">RUBRO · ANEXO · ACTIVIDAD · DEPENDENCIAS</div>
+     <div class="cp-calendar"><div class="cp-weeks">${weeks}</div><div class="cp-dates">${dates}</div></div></div><div class="cp-rows">${rows}</div></div>`;
+   };
+   const chart=plan?cgLinkedChart(sheet,plan,42,true):plainChart();
    const partial=groups>1?` · Grupo ${group+1} de ${groups}`:'';
    const warning=cpm.cyclic?'Advertencia: hay dependencias circulares.':cpm.provisional?'Cálculo provisional: verifica fechas y dependencias.':'Ruta crítica calculada por CPM.';
-   const overlay=plan&&nodes.length?`<svg aria-label="Flechas de dependencia" class="cp-arrows" viewBox="0 0 652 ${nodes.length*28}" preserveAspectRatio="none">${cgPrintArrows(plan,sheet,652,28,8.75)}</svg>`:'';
    return `<section class="cp-sheet${plan?' cp-with-links':''}">
      <header class="cp-heading"><div><h1>DYDEM · Ruta crítica general</h1>
        <p>Gantt de todos los rubros · ${dateLabel(start)} al ${dateLabel(end)} · 4 semanas por hoja</p></div>
        <aside>${esc(warning)}<br>Bloque ${w+1} de ${totalWeeks}${partial}</aside></header>
      <div class="cp-metrics">${cpm.selected.length} actividades incluidas · ${cpm.all.length-cpm.selected.length} bloqueadas · ${cpm.criticalCount} críticas · ${cpm.links} dependencias válidas · Fin CPM: ${cpm.finish===null?'Sin calcular':dateLabel(cpm.finish)}</div>
-     <div class="cp-chart"><div class="cp-header"><div class="cp-caption">${plan?'ID · RUBRO · ANEXO · ACTIVIDAD':'RUBRO · ANEXO · ACTIVIDAD · DEPENDENCIAS'}</div>${plan?'<div class="cp-caption">RELACIONES</div>':''}
-       <div class="cp-calendar"><div class="cp-weeks">${weeks}</div><div class="cp-dates">${dates}</div></div></div>
-       <div class="cp-rows">${rows}${overlay}</div></div>
+     ${chart}
      <footer class="cp-footer"><div class="cp-footer-top"><div class="cp-legend"><span><i class="cp-key-crit"></i> Crítica (holgura 0)</span>
        <span><i class="cp-key-normal"></i> Incluida</span>
        <span><i class="cp-key-block"></i> Bloqueada</span>
        <span><i class="cp-key-unknown"></i> Sin fechas</span></div>
        <span>${nodes.length} actividades de ${periodCount} en este periodo · Página __PAGE__ de __TOTAL__</span></div>
        <p class="cp-reading-key"><b>Duración:</b> final previsto − inicio previsto + 1. <b>Holgura:</b> margen sin retrasar el fin global calculado. <b>Crítica:</b> holgura 0; <b>no crítica:</b> holgura mayor que 0.</p>
-       <p class="cp-reading-key">Días naturales, incluidos fines de semana. CPM usa fechas y dependencias, no avance real ni recursos. ${plan?cgPrintArrowKey+' /filtro indica que la actividad quedó fuera de la selección.':'Bloqueada = excluida del cálculo. Dep. = predecesoras. Avance = porcentaje de obra.'}</p></footer>
+       <p class="cp-reading-key">Días naturales, incluidos fines de semana. CPM usa fechas y dependencias, no avance real ni recursos. ${plan?cgPrintArrowKey:'Bloqueada = excluida del cálculo. Dep. = predecesoras. Avance = porcentaje de obra.'}</p></footer>
     </section>`;
  });
  const html=pages.map((html,i)=>html.replace('__PAGE__',String(i+1)).replace('__TOTAL__',String(pages.length))).join('');
@@ -533,11 +649,8 @@ function printCriticalGanttPdf(showLinks=false){
  .cp-date{text-align:center;padding:2.2mm 0;font-size:6.7pt;border-right:.5px solid #bac8d6}
  .cp-date-today{background:#70dbad!important}
  .cp-rows{width:100%;position:relative}
- .cp-with-links .cp-header,.cp-with-links .cp-row{grid-template-columns:65mm 35mm minmax(0,1fr)}
- .cp-refs{display:flex;align-items:center;background:#f6f5fa;border-right:1px solid #acbbcd}
- .cp-refs svg{width:100%;height:100%;fill:#332951}
- .cp-arrows{position:absolute;top:0;left:100mm;width:calc(100% - 100mm);height:100%;z-index:3;pointer-events:none}
- .cp-with-links .cp-nodate{left:5mm}
+ .cp-with-links .cg-linked-chart{display:block;width:100%;height:auto;max-height:147mm;margin:4mm 0 0}
+ .cp-with-links .cp-footer{height:auto;bottom:1mm}
  .cp-row{height:8mm;position:relative;break-inside:avoid;border-bottom:.4px solid #cbd7e3}
  .cp-label{overflow:hidden;background:#fafcff;display:flex;flex-direction:column;justify-content:center;padding:.5mm 1.2mm;border-right:1px solid #acbbcd}
  .cp-label b{font-size:7.3pt;line-height:1.12;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -600,40 +713,38 @@ function printCriticalOverview(pageLimit,showLinks=false){
  const plans=showLinks?cgPrintRelations(pageRows,result.all):null;
  const sheets=pageRows.map((page,i)=>{
   const {begin,end,nodes:rows}=page,plan=plans?.[i];
-  const height=42+rows.length*rowHeight;
-  const weekHeader=weekBands.map((w,index)=>{
-   const x=chartX(w.start),span=chartX(w.end+1)-x;
-   const caption=span>=48?'Sem. '+w.week:'S'+w.week;
-   return `<rect x="${x}" y="0" width="${span}" height="15" fill="${index%2?'#f1f5f9':'#deebf7'}"/>`+
-    label(x+Math.min(2,span*.08),12,caption,11,span*.88,true);
-  }).join('');
-  const grid=ticks.map(d=>`<line x1="${chartX(d)}" x2="${chartX(d)}" y1="25" y2="${height}" stroke="#cad5e1"/>`+
-   (chartX(d)<1364?label(chartX(d)+2,30,cgDateText(d),12,40):'')).join('');
-  const body=rows.map((n,j)=>{
-   const y=36+j*rowHeight,baseline=y+rowHeight*.72;
-   const a=startOf(n),b=endOf(n),valid=a!==null&&b!==null&&b>=a;
-   const color=!n.included?'#718096':n.critical?'#ab2639':'#357cb4';
-   const bar=valid?`<rect x="${chartX(a)}" y="${y+rowHeight*.25}" width="${width*(b-a+1)/days}" height="${rowHeight*.50}" fill="${color}"/>`:label(left+(plan?13:5),baseline,'Sin fechas válidas',font,width);
-   const refs=plan?cgPrintRefLines(plan,j):[];
-   const relations=plan?refs.map((line,k)=>{
-    const two=refs.length>1;
-    return label(598,two?y+rowHeight*(.41+k*.48):baseline,line,two?Math.min(font,rowHeight*.43):font,144);
-   }).join(''):label(598,baseline,n.predecessors.join(', ')||'—',font,144);
-   const boundary=(j===0||cgCategory(rows[j-1])!==cgCategory(n));
-   return `<g data-activity="${n.id}">${boundary?`<line x1="0" x2="1400" y1="${y}" y2="${y}" stroke="#587593" stroke-width="1.5"/>`:'' }<line x1="0" x2="1400" y1="${y+rowHeight}" y2="${y+rowHeight}" stroke="#dce3e9"/>`+
-    label(1,baseline,n.id,font,32)+label(36,baseline,cgCategory(n),font,183)+
-    label(titleX,baseline,n.t.title||'Actividad',font,591-titleX)+relations+bar+'</g>';
-  }).join('');
-  const arrows=plan?`<g aria-label="Flechas de dependencia" transform="translate(${left} 36)">${cgPrintArrows(plan,page,width,rowHeight,rowHeight*.25)}</g>`:'';
+  const plainChart=()=>{
+   const height=42+rows.length*rowHeight;
+   const weekHeader=weekBands.map((w,index)=>{
+    const x=chartX(w.start),span=chartX(w.end+1)-x;
+    const caption=span>=48?'Sem. '+w.week:'S'+w.week;
+    return `<rect x="${x}" y="0" width="${span}" height="15" fill="${index%2?'#f1f5f9':'#deebf7'}"/>`+
+     label(x+Math.min(2,span*.08),12,caption,11,span*.88,true);
+   }).join('');
+   const grid=ticks.map(d=>`<line x1="${chartX(d)}" x2="${chartX(d)}" y1="25" y2="${height}" stroke="#cad5e1"/>`+
+    (chartX(d)<1364?label(chartX(d)+2,30,cgDateText(d),12,40):'')).join('');
+   const body=rows.map((n,j)=>{
+    const y=36+j*rowHeight,baseline=y+rowHeight*.72;
+    const a=startOf(n),b=endOf(n),valid=a!==null&&b!==null&&b>=a;
+    const color=!n.included?'#718096':n.critical?'#ab2639':'#357cb4';
+    const bar=valid?`<rect x="${chartX(a)}" y="${y+rowHeight*.25}" width="${width*(b-a+1)/days}" height="${rowHeight*.50}" fill="${color}"/>`:label(left+5,baseline,'Sin fechas válidas',font,width);
+    const boundary=(j===0||cgCategory(rows[j-1])!==cgCategory(n));
+    return `<g data-activity="${n.id}">${boundary?`<line x1="0" x2="1400" y1="${y}" y2="${y}" stroke="#587593" stroke-width="1.5"/>`:'' }<line x1="0" x2="1400" y1="${y+rowHeight}" y2="${y+rowHeight}" stroke="#dce3e9"/>`+
+     label(1,baseline,n.id,font,32)+label(36,baseline,cgCategory(n),font,183)+
+     label(titleX,baseline,n.t.title||'Actividad',font,591-titleX)+label(598,baseline,n.predecessors.join(', ')||'—',font,144)+bar+'</g>';
+   }).join('');
+   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 855" preserveAspectRatio="xMinYMin meet">
+    ${label(1,17,'ID',13,32,true)}${label(36,17,'Rubro',13,183,true)}${label(titleX,17,'Actividad',13,591-titleX,true)}${label(598,17,'Predecesoras (ID)',13,145,true)}${weekHeader}${grid}${body}</svg>`;
+  };
+  const chart=plan?cgLinkedChart(page,plan,Math.min(36,848/rowsPerPage),false):plainChart();
   return `<section><header><h1>DYDEM · Ruta crítica general</h1><b>Hoja ${i+1} de ${pages}</b></header>
    <p>${cgISO(first)} – ${cgISO(last)} · Actividades ${begin+1} a ${end} de ${items.length} · ${result.cyclic?'Dependencias circulares':result.provisional?'Cálculo provisional':'Fechas calculadas por CPM'}</p>
-   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 855" preserveAspectRatio="xMinYMin meet">
-   ${label(1,17,'ID',13,32,true)}${label(36,17,'Rubro',13,183,true)}${label(titleX,17,'Actividad',13,591-titleX,true)}${label(598,17,plan?'Relaciones (ID/hoja)':'Predecesoras (ID)',13,145,true)}${weekHeader}${grid}${body}${arrows}</svg>
+   ${chart}
    <footer><b style="color:#ab2639">■ Crítica</b>　<b style="color:#357cb4">■ Incluida</b>　<b style="color:#718096">■ Bloqueada</b>　·　${plan?cgPrintArrowKey:'Las predecesoras se identifican por su ID en cualquier hoja.'}</footer></section>`;
  }).join('');
  printWindow('DYDEM · Gantt completo',sheets,`@page{size:A4 landscape;margin:7mm}
  *{box-sizing:border-box;print-color-adjust:exact;-webkit-print-color-adjust:exact}
- body{margin:0;font-family:Arial,sans-serif}section{height:195mm;display:flex;flex-direction:column;break-inside:avoid}
+ body{margin:0;font-family:Arial,sans-serif;background:white}section{height:195mm;display:flex;flex-direction:column;break-inside:avoid}
  section+section{break-before:page;page-break-before:always}header{display:flex;justify-content:space-between;align-items:center}
  h1{font-size:14pt;margin:0}p,footer{font-size:8pt;margin:1.5mm 0}svg{width:100%;height:173mm;display:block}footer{margin-top:auto}`,true);
 }
