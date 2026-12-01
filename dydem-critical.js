@@ -201,6 +201,8 @@ function renderCriticalGantt(){
  };
  const focus=result.byId.get(Number(criticalSelectedId));
  $('critical-mobile-selection').textContent=focus?(focus.t.annex||'#'+focus.id)+' · '+focus.t.title:'Toca un anexo para ver el nombre de la actividad.';
+ const link=$('critical-open-activity');link.hidden=!focus;
+ if(focus){link.dataset.openActivity=String(focus.id);link.title='Abrir '+(focus.t.annex||focus.id)+' en '+cgCategory(focus)}else delete link.dataset.openActivity;
  const previous=new Set(focus?.predecessors||[]);
  const startOf=n=>n.earlyStart??n.start??Infinity;
  const rows=[];
@@ -236,7 +238,7 @@ function renderCriticalGantt(){
     <div class="critical-row-info"><input type="checkbox" data-critical-include="${n.id}" aria-label="Incluir actividad ${esc(n.t.annex)}" ${n.included?'checked':''}>
       <button type="button" class="critical-row-label" data-critical-pick="${n.id}" aria-label="${esc(n.t.annex)} · ${esc(n.t.title)}" title="${esc(n.t.title)}">
        <span class="cg-annex" aria-hidden="true">${esc(n.t.annex||n.id)}</span><b>ID ${n.id} · ${esc(n.t.annex)} · ${esc(n.t.title)}</b><small>${role?`<strong style="color:${accent}">${role}</strong> · `:""}<span>${esc(line)}</span>${n.due.days?'<span class="deadline-note">'+n.due.days+' d desde el fin original</span>':''}${n.duration!==null?'<span>Duración: '+cgDigits(n.duration)+'</span>':''}</small>
-      </button>${n.critical?'<span class="critical-flag">CRÍTICA</span>':''}</div>
+      </button>${n.critical?'<span class="critical-flag">CRÍTICA</span>':''}<button type="button" class="cg-open-activity" data-open-activity="${n.id}" aria-label="Abrir ${esc(n.t.annex||n.id)} en la lista de ${esc(cgCategory(n))}" title="Abrir en la lista de ${esc(cgCategory(n))}">Ficha</button></div>
     <div class="critical-rail${ownLane?' with-edit-lane':''}${separate?' has-forecast':delayRect?' ends-at-delay':''}" data-critical-pick="${n.id}">${ghost}${bar}${baseline}${delay}${revision}${markToday()}${editRange}</div></div>`);
   }
  }
@@ -385,7 +387,41 @@ $('critical-refresh').onclick=async()=>{if(!isAdmin())return;try{await loadCateg
 for(const name of ['critical-search','critical-only-included','critical-only-critical']){
  $(name)?.addEventListener(name==='critical-search'?'input':'change',()=>{if(criticalMode)renderCriticalGantt()});
 }
+function hasUnsavedCriticalDraft(){
+ if(!dependencyDraft)return false;
+ const signature=JSON.stringify([currentAccount?.id,Number(criticalSelectedId),dependencyDraft.included,[...dependencyDraft.ids].sort((a,b)=>a-b)]);
+ return dependencyDraft.signature!==signature;
+}
+let openActivityRequest=0;
+async function openActivityFromGantt(button){
+ if(!isAdmin()||!criticalMode)return;
+ if(saveBusy){syncState('Espera a que termine el guardado.');return}
+ if(hasUnsavedCriticalDraft()&&!confirm('¿Salir del Gantt y descartar los cambios de dependencias sin guardar?'))return;
+ const id=Number(button.dataset.openActivity),account=currentAccount,request=++openActivityRequest;
+ button.disabled=true;
+ try{
+  const {data,error}=await cloud.from('activities').select('work_category').eq('id',id).is('deleted_at',null).maybeSingle();
+  if(error)throw error;
+  if(request!==openActivityRequest||currentAccount!==account||!criticalMode)return;
+  if(!data)throw Error('La actividad ya no está disponible.');
+  const category=data.work_category||'';
+  if(category&&!workCategories.includes(category))await loadCategories();
+  if(request!==openActivityRequest||currentAccount!==account||!criticalMode)return;
+  if(category&&!workCategories.includes(category))throw Error('El rubro ya no está disponible.');
+  if(category===activeCategory&&task(id)){closeCriticalPath()}
+  else await selectCategory(category);
+  if(request!==openActivityRequest||currentAccount!==account||criticalMode||activeCategory!==category)return;
+  if(!task(id))throw Error('La actividad cambió de rubro o dejó de estar disponible. Actualiza el Gantt.');
+  jumpToActivity(id);
+  const card=$('activity-'+id);
+  if(card){card.tabIndex=-1;card.focus({preventScroll:true})}
+ }catch(error){if(currentAccount===account&&request===openActivityRequest)alert(messageError(error))}
+ finally{button.disabled=false}
+}
+$('critical-open-activity').onclick=e=>openActivityFromGantt(e.currentTarget);
 $('critical-gantt').addEventListener('click',e=>{
+ const link=e.target.closest('[data-open-activity]');
+ if(link){void openActivityFromGantt(link);return}
  const picked=e.target.closest('[data-critical-pick]');
  if(!picked||!isAdmin())return;
  criticalSelectedId=Number(picked.dataset.criticalPick);

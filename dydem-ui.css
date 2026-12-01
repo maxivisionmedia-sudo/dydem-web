@@ -87,3 +87,16 @@ button.planning-annex{cursor:pointer}
 #category-admin-actions #backup-help{display:block;max-width:31ch;padding:0 5px 5px;color:#4a5d70;font-size:.8rem;line-height:1.4;white-space:normal}
 #attachment-preview .attachment-preview-header{position:sticky;top:0;z-index:2;background:#fff;padding:4px 0 8px;border-bottom:1px solid #dce4ed}
 #attachment-preview-close{flex:none}
+
+#session-bar #undo-change:disabled{opacity:.62;cursor:default}
+#undo-result{font-size:.85rem;max-width:31rem}
+#critical-open-activity[hidden]{display:none}
+.cg-open-activity{flex:none;padding:0 7px;min-height:30px;border:1px solid #bdccda;border-radius:7px;background:white;color:#22537a;font:650 12px/1 system-ui;cursor:pointer}
+.cg-open-activity:hover,.cg-open-activity:focus-visible{background:#e7f1f7;border-color:#38729a}
+@media(max-width:720px){
+ .cg-open-activity{display:none}
+ .critical-activity-row.selected .critical-row-info{flex-direction:column;gap:0}
+ .critical-activity-row.selected .critical-row-label{min-height:27px}
+ .critical-activity-row.selected .cg-open-activity{display:block;min-height:28px;width:100%}
+}
+@media print{.cg-open-activity,#undo-change,#undo-result{display:none!important}}
