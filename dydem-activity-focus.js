@@ -16,6 +16,9 @@
   const value=type=>parts.find(p=>p.type===type).value;
   return value('year')+'-'+value('month')+'-'+value('day');
  }
+ function firstProposalDate(today=todayISO()){
+  return new Date(Date.parse(today+'T00:00:00Z')+86400000).toISOString().slice(0,10);
+ }
  const closure=t=>!finished(t)&&workDone(t);
  function deadline(t,today=todayISO()){
   const original=validDate(t.end)?t.end:'';
@@ -23,7 +26,8 @@
   let current=original;
   if(original&&validDate(t.revisedEnd)&&t.revisedEnd>original){
    for(const date of [t.revisedEnd,...(Array.isArray(t.additionalEnds)?t.additionalEnds:[])]){
-    if(!validDate(date)||date<=current)break;
+    // Proposal numbers follow registration order. An administrator can correct an older target.
+    if(!validDate(date)||date<=original)break;
     proposals.push({number:proposals.length+2,date});
     current=date;
    }
@@ -49,7 +53,7 @@
   if(filter==='closure')return closure(t);
   return true;
  }
- const api=Object.freeze({filters,progress,finished,workDone,validDate,todayISO,closure,deadline,overdue,stage,matchesSearch,matchesFilter});
+ const api=Object.freeze({filters,progress,finished,workDone,validDate,todayISO,firstProposalDate,closure,deadline,overdue,stage,matchesSearch,matchesFilter});
  if(typeof module==='object'&&module.exports)module.exports=api;
  else root.DydemActivityFocus=api;
 })(typeof globalThis==='undefined'?this:globalThis);
