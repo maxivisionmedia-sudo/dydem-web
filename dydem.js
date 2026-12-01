@@ -8,7 +8,11 @@ function categoryName(){return activeCategory||'Sin rubro asignado'}
 function rubroViewKey(){return 'dydem-vista-rubro:'+currentAccount?.id}
 let rubroView='activities',pinnedActivityId=null;
 let viewScroll={activities:null,timeline:null,agenda:null};
+function updateSummaryLayout(){
+ $('rubro-stats').classList.toggle('total-only',rubroView==='activities'&&!compactActivityList);
+}
 function displayRubroView(){
+ updateSummaryLayout();
  for(const view of ['activities','timeline','agenda']){
   const active=rubroView===view,tab=$('tab-'+view);
   tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;
@@ -291,8 +295,6 @@ function enterAccount(profile){
  currentAccount={...profile,name};
  if(switched){compactActivityList=storeGet('dydem-lista:'+profile.id)==='compact';compactOrder='end';compactDescending=false;timelineFiltered=false;agendaWeekOffset=0;configuredLinks=null;pinnedActivityId=null;viewScroll={activities:null,timeline:null,agenda:null};const savedView=storeGet(rubroViewKey());rubroView=['timeline','agenda'].includes(savedView)?savedView:'activities'}
  displayRubroView();
- const welcome=$('welcome-user');
- if(welcome){welcome.textContent='Sesión iniciada como: '+name;welcome.hidden=false}
  $('add').hidden=!canAddActivity();$('save').hidden=!canEditAnyStep();document.body.classList.add('signed-in');document.body.classList.toggle('viewer-mode',!isAdmin()&&!isCustom());document.body.classList.toggle('custom-mode',isCustom());if(recoverMode)showRecoveryForm();else {$('access-gate').hidden=true;$('reset-container').hidden=true;}$('session-label').textContent='Conectado: '+currentAccount.name+' · '+roleLabel(currentAccount.role);$('manage-users').hidden=!isAdmin();$('user-management').hidden=true;$('category-switcher').hidden=false;renderCategoryPicker();render();}
 async function loadAccount(){const {data:sessionData,error:sessionError}=await cloud.auth.getSession();if(sessionError)throw sessionError;const user=sessionData.session?.user;if(!user){await leaveAccount(false);return}const {data:profile,error}=await cloud.from('profiles').select('id,email,display_name,role,permissions,active').eq('id',user.id).single();if(error||!profile||!profile.active){await cloud.auth.signOut();throw Error('Esta cuenta no tiene acceso activo a DYDEM. Consulta a un administrador.')}
  // Register last login and resolve a missing display_name from the account.
@@ -312,7 +314,7 @@ async function leaveAccount(signout=true){if(refreshTimer){clearInterval(refresh
  $('category-switcher').hidden=true;$('category-create-form').hidden=true;$('category-workspace').hidden=false;$('critical-path-panel').hidden=true;
  for(const entry of editFeedback.values())$('edit-note-'+entry.key)?.remove();
  editFeedback.clear();unconfirmedActivityWrites.clear();
- tasks=[];commentsByActivity.clear();pendingAttachmentIntents.clear();pendingFileRegistrations.clear();commentDrafts.clear();deadlineDrafts.clear();lastSynced.clear();revisions.clear();document.body.classList.remove('signed-in','viewer-mode','custom-mode');if($('welcome-user')){$('welcome-user').textContent='';$('welcome-user').hidden=true}$('access-gate').hidden=false;$('user-management').hidden=true;
+ tasks=[];commentsByActivity.clear();pendingAttachmentIntents.clear();pendingFileRegistrations.clear();commentDrafts.clear();deadlineDrafts.clear();lastSynced.clear();revisions.clear();document.body.classList.remove('signed-in','viewer-mode','custom-mode');$('access-gate').hidden=false;$('user-management').hidden=true;
  if($('generated-invitation')){
   $('generated-invitation').hidden=true;
   $('generated-invitation-link').value='';
@@ -824,7 +826,6 @@ $('user-list').onclick=async e=>{
    if(data?.error||!data?.ok)throw Error(data?.error||'No fue posible guardar el nombre.');
    if(rename.dataset.changeUsername===currentAccount.id){
     currentAccount.name=display;currentAccount.display_name=display;
-    $('welcome-user').textContent='Sesión iniciada como: '+display;
     $('session-label').textContent='Conectado: '+display+' · '+roleLabel(currentAccount.role);
    }
    $('user-error').textContent='Nombre de usuario actualizado.';
@@ -1029,7 +1030,7 @@ function activityFocusHTML(t){
 function activityMatchesFilter(t,today=activityFocus.todayISO()){
  return activityFocus.matchesFilter(t,activityListFilter,{today,pendingApproval:needsMyApproval(t)});
 }
-function renderActivityFilters(searchMatches,visibleCount){
+function renderActivityFilters(searchMatches,visibleCount,filtered){
  const today=activityFocus.todayISO();
  for(const [key,label] of Object.entries(activityFocus.filters)){
   const button=$('activity-filter-'+key);
@@ -1041,7 +1042,8 @@ function renderActivityFilters(searchMatches,visibleCount){
  }
  const summary=$('activity-filter-summary');
  if(summary)summary.textContent=`Mostrando ${visibleCount} de ${tasks.length} actividades · ${activityFocus.filters[activityListFilter]}`+(visibleCount?'':'. No hay coincidencias.');
- if($('activity-filters-clear'))$('activity-filters-clear').hidden=activityListFilter==='all'&&!$('search').value;
+ $('activity-filters-clear').hidden=!filtered;
+ $('calendar-filter').hidden=!filtered;
 }
 function openActivityStage(id,stage){
  if(!isSignedIn()||!task(id)||!Number.isInteger(stage)||stage<0||stage>6)return;
@@ -1302,8 +1304,12 @@ function commentListHTML(t,thread='notes'){
 function sectionIsOpen(id,name){return sectionOpen.get(name+':'+id)!==false}
 // Visible only when the activity is expanded. Uses the exact same delegated
 // event handler as clicking its title or annex; no duplicate navigation logic.
-function returnToTimelineLink(t){
- return `<div class="activity-return-row"><button type="button" class="activity-return-link" data-jump-timeline="${t.id}" title="Localizar esta actividad en el cronograma">regresa al cronograma</button></div>`;
+function activityCardHeader(t,collapsed){
+ const annex=t.annex||'#'+t.id;
+ return `<div class="head"><span class="number">${esc(annex)}</span>
+  <div class="activity-heading"><h3>${statusDot(t)}<span class="activity-name-text">${esc(t.title)}</span></h3>
+  <button type="button" class="activity-show-timeline" data-jump-timeline="${t.id}" aria-label="Ver en cronograma · ${esc(annex)} · ${esc(t.title)}">Ver en cronograma</button></div>
+  <button type="button" class="btn collapse-btn" data-collapse="${t.id}" aria-expanded="${!collapsed}" aria-label="${collapsed?'Expandir':'Minimizar'} actividad ${esc(annex)}" title="Minimizar o expandir actividad">${collapsed?'+':'−'}</button></div>`;
 }
 function threadSection(t,thread='notes'){
  const doubts=thread==='dudas',name=doubts?'Dudas':'Notas',kind=doubts?'dudas':'comments';
@@ -1331,7 +1337,7 @@ function viewerLinkedActivity(value){
 // Límite actual comprobado del bucket en Supabase: 50 MiB. Aumentarlo requiere configuración del plan.
 const CURRENT_STORAGE_LIMIT_BYTES=50*1024*1024;
 const attachmentAssets=new Map();
-let attachmentPreviewSequence=0;
+let attachmentPreviewSequence=0,attachmentPreviewOpener=null;
 let attachmentUploadBusy=false;
 const attachmentPreviewUrls=new Set();
 function revokeAttachmentPreviewUrls(){
@@ -1396,12 +1402,16 @@ function closeAttachmentPreview(){
  $('attachment-preview-body').replaceChildren();
  revokeAttachmentPreviewUrls();
  box.hidden=true;
+ if(attachmentPreviewOpener?.isConnected)attachmentPreviewOpener.focus({preventScroll:true});
+ attachmentPreviewOpener=null;
 }
 async function previewAttachment(t,meta){
  if(!t||!meta)return;
  const request=++attachmentPreviewSequence;
  const modal=$('attachment-preview'),body=$('attachment-preview-body'),note=$('attachment-preview-note');
- modal.hidden=false;
+ if(modal.hidden)attachmentPreviewOpener=document.activeElement;
+ modal.hidden=false;modal.querySelector('.modal-box').scrollTop=0;
+ $('attachment-preview-close').focus({preventScroll:true});
  $('attachment-preview-title').textContent=meta.name||'Archivo adjunto';
  $('attachment-preview-download').dataset.download=meta.id;
  $('attachment-preview-download').dataset.id=String(t.id);
@@ -1514,7 +1524,7 @@ function viewerCard(t){
  const progress=Math.max(0,Math.min(100,Number(t.progress)||0));
 
  const phase=`<details class="viewer-section viewer-stages" data-activity-section="${t.id}" data-section-kind="stages"${stageOpen}><summary>7 etapas · consulta</summary><div class="viewer-section-inner"><div class="viewer-step" data-focus-stage="0"><b>1. Propuesta:</b><span>${esc(t.start||'Sin fecha')} – ${esc(t.end||'Sin fecha')}${deadlineNote(t)}<small>Puede empezar cuando termine: ${esc(viewerLinkedActivity(t.after))}</small><small>Al terminar, permite iniciar: ${esc(viewerLinkedActivity(t.before))}</small></span></div><div class="viewer-step proposal-view"><b>Descripción (opcional):</b><span class="proposal-description-text">${esc(t.proposalDescription||'Sin descripción')}</span></div><div class="viewer-step review-with-dudas" data-focus-stage="1"><b>2. Revisión:</b><div class="viewer-approval-value">${approvalStageSummary(t,1)}</div><div class="review-dudas-wide">${reviewFilesSection(t)}${dudasSection(t)}</div></div><div class="viewer-step" data-focus-stage="2"><b>3. Autorizado:</b><div class="viewer-approval-value">${approvalStageSummary(t,2)}</div></div><div class="viewer-step" data-focus-stage="3"><b>4. Avance de Obra:</b><span>${progress}%<small>Fin real de obra: ${esc(t.workCompletedDate||'Sin fecha')}</small></span></div><div class="viewer-progress"><div style="width:${progress}%"></div></div><div class="viewer-step" data-focus-stage="4"><b>5. Verificación:</b><div class="viewer-approval-value">${approvalStageSummary(t,4)}</div></div><div class="viewer-step" data-focus-stage="5"><b>6. Evidencia (obligatoria):</b><span><strong>Progreso de Evidencia: ${evidencePct(t)}%</strong><small>${t.steps[5]?'Archivos requeridos: completos':'Archivos requeridos: pendientes'}</small>${viewerAttachmentLinks(t)}</span></div><div class="viewer-progress"><div style="width:${evidencePct(t)}%"></div></div><div class="viewer-step" data-focus-stage="6"><b>7. Finalizado:</b><span>${t.steps[6]?esc(t.completedDate||'Sí'):'Pendiente'}</span></div></div></details>`;
- return `<article class="task task-viewer ${stateClass} ${isBuilt(t)?'status-built':''} ${needsMyApproval(t)?'needs-my-approval':''} ${collapsed?'is-collapsed':''}" id="activity-${t.id}"><div class="head"><button type="button" class="number activity-number-jump" data-jump-timeline="${t.id}" title="Ubicar anexo ${esc(t.annex)} en el cronograma">${esc(t.annex)}</button><h3><button type="button" class="activity-name-jump" data-jump-timeline="${t.id}" title="Ubicar esta actividad en el cronograma">${statusDot(t)}<span class="activity-name-text">${esc(t.title)}</span></button></h3><button type="button" class="btn collapse-btn" data-collapse="${t.id}" aria-expanded="${!collapsed}" title="Minimizar o expandir actividad">${collapsed?'+':'−'}</button></div>${activityFocusHTML(t)}<div class="task-details"><div class="muted viewer-subheading">Rubro: ${esc(t.workCategory||"Sin rubro asignado")} · Anexo ${esc(t.annex)} · ID ${t.id} · Semana de alta: ${esc(t.weekStart)} al ${esc(t.weekEnd)}</div>${phase}${commentsSection(t)}${returnToTimelineLink(t)}</div></article>`;
+ return `<article class="task task-viewer ${stateClass} ${isBuilt(t)?'status-built':''} ${needsMyApproval(t)?'needs-my-approval':''} ${collapsed?'is-collapsed':''}" id="activity-${t.id}">${activityCardHeader(t,collapsed)}${activityFocusHTML(t)}<div class="task-details"><div class="muted viewer-subheading">Rubro: ${esc(t.workCategory||"Sin rubro asignado")} · Anexo ${esc(t.annex)} · ID ${t.id} · Semana de alta: ${esc(t.weekStart)} al ${esc(t.weekEnd)}</div>${phase}${commentsSection(t)}</div></article>`;
 }
 function isMobileTimeline(){return typeof window!=='undefined' && window.matchMedia('(max-width: 760px)').matches}
 function timelineHTML(print=false,compact=false,mobile=isMobileTimeline()&&!print){
@@ -1665,7 +1675,10 @@ function render(){
  }
  const searchMatches=tasks.filter(t=>activityFocus.matchesSearch(t,$('search').value)),today=activityFocus.todayISO();
  const visible=searchMatches.filter(t=>activityMatchesFilter(t,today));
- renderActivityFilters(searchMatches,visible.length);
+ const filtered=activityListFilter!=='all'||$('search').value.trim()!=='';
+ if(!filtered)timelineFiltered=false;
+ renderActivityFilters(searchMatches,visible.length,filtered);
+ updateSummaryLayout();
  const pinned=pinnedActivityId===null?null:task(pinnedActivityId);
  const external=pinned&&!visible.includes(pinned);
  $('ux-return').hidden=!pinned;
@@ -1675,7 +1688,7 @@ function render(){
  $('board').classList.toggle('is-compact-list',compactActivityList);
  if(compactActivityList)$('board').innerHTML=(pinned?'<div class="ux-pinned">'+card(pinned)+'</div>':'')+compactListHTML(visible);
  else $('board').innerHTML=(external?'<div class="ux-pinned">'+card(pinned)+'</div>':'')+['Por empezar','En proceso','Terminado'].map(st=>{
-  const list=visible.filter(t=>status(t)===st),counter=list.length===counts[st]?String(list.length):list.length+' de '+counts[st];
+  const list=visible.filter(t=>status(t)===st),counter=filtered?list.length+' de '+counts[st]:String(list.length);
   return `<section class="column"><h2>${st} (${counter})</h2>${list.length?list.map(card).join(''):'<div class="empty">Sin actividades'+(counts[st]?' con estos filtros':'')+'</div>'}</section>`;
  }).join('');
  renderWeeklyAgenda();renderCalendarScope();setTimelineButtonLabel();$('timeline').innerHTML=timelineHTML(false,compactTimeline,isMobileTimeline());showSelectedActivity();repaintEditFeedback();
@@ -1724,7 +1737,7 @@ if(i===5){
 if(i===3)detail+=`<div class="field" style="margin-top:9px"><label>Fecha en que terminó la obra</label><input type="date" data-id="${t.id}" data-field="workCompletedDate" ${canEdit?'':'disabled'} value="${esc(t.workCompletedDate||'')}"></div>`;
 if(approvalStageKey(i)!==null)detail=approvalStageSummary(t,i,true)+(i===1?reviewFilesSection(t)+dudasSection(t):'');
 if(i===6)detail=`<div class="row" style="margin-top:6px"><div class="field"><label>Fecha de compleción</label><input type="date" data-id="${t.id}" data-field="completedDate" ${canEdit?'':'disabled'} value="${esc(t.completedDate)}"></div></div>`;
-return `<div class="step" data-focus-stage="${i}"><label><input type="checkbox" data-step="${i}" data-id="${t.id}" ${[1,2,4,5].includes(i)||!canEdit?'disabled':''} ${t.steps[i]?'checked':''}>${i+1}. ${n}</label><details data-stage-activity="${t.id}" data-stage-index="${i}" ${openStageByActivity.get(String(t.id))===i?'open':''}><summary>Ver / editar datos</summary>${detail}${i===5&&canEdit?`<button class="btn secondary" style="margin:7px 0 0 24px" data-edit="${i}" data-id="${t.id}">Gestionar Archivos</button>`:''}</details></div>`}).join('');return `<article class="task ${isCustom()?'task-hybrid':''} ${status(t)==='Por empezar'?'status-pending':status(t)==='Terminado'?'status-finished':'status-active'} ${isBuilt(t)?'status-built':''} ${needsMyApproval(t)?'needs-my-approval':''} ${collapsedActivities.has(String(t.id))?'is-collapsed':''}" id="activity-${t.id}"><div class="head"><button type="button" class="number activity-number-jump" data-jump-timeline="${t.id}" title="Ubicar anexo ${esc(t.annex)} en el cronograma">${esc(t.annex)}</button><h3><button type="button" class="activity-name-jump" data-jump-timeline="${t.id}" title="Ubicar esta actividad en el cronograma">${statusDot(t)}<span class="activity-name-text">${esc(t.title)}</span></button></h3><button type="button" class="btn collapse-btn" data-collapse="${t.id}" aria-expanded="${!collapsedActivities.has(String(t.id))}" title="Minimizar o expandir actividad">${collapsedActivities.has(String(t.id))?'+':'−'}</button></div>${activityFocusHTML(t)}<div class="task-details"><div class="field"><label for="work-category-${t.id}">Rubro de obra</label>${canEditStep(0)?`<select id="work-category-${t.id}" data-id="${t.id}" data-field="workCategory">${workCategoryOptions(t.workCategory)}</select>`:esc(t.workCategory||"Sin rubro asignado")}</div><div class="muted" style="margin-top:7px">Anexo ${esc(t.annex)} · ID ${t.id} · Semana de alta: ${esc(t.weekStart)} al ${esc(t.weekEnd)}</div>${isCustom()?`<details class="viewer-section viewer-stages hybrid-stages" data-activity-section="${t.id}" data-section-kind="stages" ${sectionIsOpen(t.id,'stages')?'open':''}><summary>7 etapas · ${t.steps.filter(Boolean).length}/7 completadas</summary><div class="viewer-section-inner hybrid-steps">${steps}</div></details>`:`<div class="section-title">7 ETAPAS · ${t.steps.filter(Boolean).length}/7 completadas</div><div class="steps">${steps}</div>`}${canEditStep(0)?`<button class="btn secondary" style="margin-top:10px" data-rename="${t.id}">Editar descripción</button>`:''} ${canDeleteActivity()?`<button type="button" class="btn secondary" style="margin-top:10px;border-color:#c93434;color:#a52121" data-delete="${t.id}">Eliminar actividad</button>`:''}${commentsSection(t)}${returnToTimelineLink(t)}</div></article>`}
+return `<div class="step" data-focus-stage="${i}"><label><input type="checkbox" data-step="${i}" data-id="${t.id}" ${[1,2,4,5].includes(i)||!canEdit?'disabled':''} ${t.steps[i]?'checked':''}>${i+1}. ${n}</label><details data-stage-activity="${t.id}" data-stage-index="${i}" ${openStageByActivity.get(String(t.id))===i?'open':''}><summary>Ver / editar datos</summary>${detail}${i===5&&canEdit?`<button class="btn secondary" style="margin:7px 0 0 24px" data-edit="${i}" data-id="${t.id}">Gestionar Archivos</button>`:''}</details></div>`}).join('');return `<article class="task ${isCustom()?'task-hybrid':''} ${status(t)==='Por empezar'?'status-pending':status(t)==='Terminado'?'status-finished':'status-active'} ${isBuilt(t)?'status-built':''} ${needsMyApproval(t)?'needs-my-approval':''} ${collapsedActivities.has(String(t.id))?'is-collapsed':''}" id="activity-${t.id}">${activityCardHeader(t,collapsedActivities.has(String(t.id)))}${activityFocusHTML(t)}<div class="task-details"><div class="field"><label for="work-category-${t.id}">Rubro de obra</label>${canEditStep(0)?`<select id="work-category-${t.id}" data-id="${t.id}" data-field="workCategory">${workCategoryOptions(t.workCategory)}</select>`:esc(t.workCategory||"Sin rubro asignado")}</div><div class="muted" style="margin-top:7px">Anexo ${esc(t.annex)} · ID ${t.id} · Semana de alta: ${esc(t.weekStart)} al ${esc(t.weekEnd)}</div>${isCustom()?`<details class="viewer-section viewer-stages hybrid-stages" data-activity-section="${t.id}" data-section-kind="stages" ${sectionIsOpen(t.id,'stages')?'open':''}><summary>7 etapas · ${t.steps.filter(Boolean).length}/7 completadas</summary><div class="viewer-section-inner hybrid-steps">${steps}</div></details>`:`<div class="section-title">7 ETAPAS · ${t.steps.filter(Boolean).length}/7 completadas</div><div class="steps">${steps}</div>`}${canEditStep(0)?`<button class="btn secondary" style="margin-top:10px" data-rename="${t.id}">Editar descripción</button>`:''} ${canDeleteActivity()?`<button type="button" class="btn secondary" style="margin-top:10px;border-color:#c93434;color:#a52121" data-delete="${t.id}">Eliminar actividad</button>`:''}${commentsSection(t)}</div></article>`}
 let active=null;function modal(title,help,fields,action){if(!isAdmin()&&!(action?.type==='files'&&canEditStep(5))&&!(action?.type==='review-files'&&canManageReviewFiles(task(action.id))))return;active=action;$('modal-title').textContent=title;$('modal-help').textContent=help;$('modal-fields').innerHTML=fields;$('modal-error').textContent='';const submit=$('modal-form').querySelector('button[type="submit"]');if(submit)submit.textContent=['files','review-files'].includes(action?.type)?'Subir archivos':'Guardar';if(submit)submit.style.display=(action?.type==='files'&&!canAddDocument()||action?.type==='review-files'&&!canAddReviewFile(task(action.id)))?'none':'';$('modal').hidden=false;if(submit)submit.disabled=false;if(['files','review-files'].includes(action?.type))renderUploadQueue();}
 function close(){if(attachmentUploadBusy){alert('La carga de archivos sigue en curso. Espera a que termine.');return}if(active?.type==='proposal-date')editFeedback.delete('schedule-proposal-date-'+active.id);active=null;$('modal').hidden=true;render()}
 $('modal-cancel').onclick=close;
@@ -2261,7 +2274,6 @@ document.addEventListener('click',async e=>{
  }catch(err){alert('No se pudo descargar: '+messageError(err))}
 });
 $('attachment-preview-close').onclick=closeAttachmentPreview;
-$('attachment-preview-close-bottom').onclick=closeAttachmentPreview;
 $('attachment-preview').addEventListener('click',e=>{if(e.target===$('attachment-preview'))closeAttachmentPreview()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('attachment-preview').hidden)closeAttachmentPreview()});
 $('modal-fields').addEventListener('change',e=>{

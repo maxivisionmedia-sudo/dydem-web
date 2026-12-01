@@ -1,5 +1,5 @@
 <!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><title>DYDEM · Control de obra</title><style>
-:root{font-family:system-ui,Segoe UI,Arial,sans-serif;color:#1d293b;background:#f3f5f9}*{box-sizing:border-box}body{margin:0}header{background:#152440;color:white;padding:22px 3vw}header h1{margin:3px 0;font-size:27px}header p{margin:0;color:#bfcce0;font-size:13px}main{max-width:1550px;margin:auto;padding:18px 2vw 50px}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.stat,.task,.modal-box{background:white;border:1px solid #dae1ec;border-radius:13px}.stat{padding:14px}.stat small{display:block;color:#64748b}.stat b{font-size:25px}.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin:17px 0}.btn{border:0;border-radius:8px;background:#2558d6;color:white;padding:9px 13px;font-weight:650;cursor:pointer;font-size:13px}.btn.secondary{background:#e7ecf5;color:#253450}.btn.danger{background:#fce9e9;color:#a12b2b}.btn:disabled{opacity:.45;cursor:not-allowed}input,select,textarea{font:inherit;font-size:13px;border:1px solid #cbd5e1;border-radius:7px;padding:8px;max-width:100%;background:white;color:#172033}textarea{width:100%;min-height:65px}.toolbar input{flex:1;min-width:160px}.columns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:start}.column{background:#e8edf4;padding:11px;border-radius:13px;min-width:0}.column h2{font-size:15px;margin:2px 0 12px}.task{padding:13px;margin-bottom:12px;overflow-wrap:anywhere}.task h3{font-size:14px;line-height:1.4;margin:0;flex:1}.head{display:flex;gap:8px;align-items:start}.number{background:#eaf0ff;color:#2457c7;padding:4px 8px;border-radius:6px;font-weight:800}.section-title{font-size:12px;color:#52647a;font-weight:700;margin:13px 0 7px}.row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.field{display:grid;gap:3px;flex:1;min-width:115px}.field label{font-size:11px;color:#64748b}.field input,.field select{width:100%}.steps{display:grid;gap:7px}.step{border:1px solid #dce3ed;border-radius:9px;padding:9px;background:#fbfcfe}.step summary{cursor:pointer;font-size:12px;color:#526078;margin-top:5px}.step label{font-size:13px;font-weight:700;display:flex;gap:7px;align-items:center}.step input[type=checkbox]{accent-color:#2457d6;width:17px;height:17px}.detail{font-size:12px;color:#526078;margin:5px 0 0 24px;white-space:pre-wrap}.progress{height:7px;background:#e9edf5;border-radius:10px;overflow:hidden;margin-top:5px}.progress>div{height:100%;background:#2558d6}.pct{width:72px}.muted{font-size:12px;color:#64748b}.warn{color:#a55a07;font-size:12px}.empty{color:#6c7789;font-size:13px;padding:12px}.modal{position:fixed;inset:0;background:#0d1b34b0;display:flex;align-items:center;justify-content:center;padding:12px;z-index:100}.modal[hidden]{display:none}.modal-box{padding:20px;width:min(600px,100%);max-height:90vh;overflow:auto;box-shadow:0 12px 60px #101d3640}.modal-box h2{font-size:19px;margin:0 0 7px}.modal-box p{font-size:13px;color:#59677b}.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:15px}.stack{display:grid;gap:12px}.error{color:#ad2828;font-size:12px;min-height:18px}.attachment{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-top:6px;font-size:12px}.attachment button{padding:4px 7px}.attachment a{overflow-wrap:anywhere}.foot{font-size:12px;color:#64748b;margin-top:18px}@media(max-width:1000px){.columns{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}}@media print{header{color:black;background:white}.toolbar,.btn,.modal{display:none!important}.columns{display:block}.column{background:white;break-inside:auto}.task{break-inside:avoid}.stats{grid-template-columns:repeat(4,1fr)}}
+:root{font-family:system-ui,Segoe UI,Arial,sans-serif;color:#1d293b;background:#f3f5f9}*{box-sizing:border-box}body{margin:0}header{background:#152440;color:white;padding:22px 3vw}header h1{margin:3px 0;font-size:27px}header p{margin:0;color:#bfcce0;font-size:13px}main{max-width:1550px;margin:auto;padding:18px 2vw 50px}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.stat,.task,.modal-box{background:white;border:1px solid #dae1ec;border-radius:13px}.stat{padding:14px}.stat small{display:block;color:#64748b}.stat b{font-size:25px}.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin:17px 0}.btn{border:0;border-radius:8px;background:#2558d6;color:white;padding:9px 13px;font-weight:650;cursor:pointer;font-size:13px}.btn.secondary{background:#e7ecf5;color:#253450}.btn.danger{background:#fce9e9;color:#a12b2b}.btn:disabled{opacity:.45;cursor:not-allowed}input,select,textarea{font:inherit;font-size:13px;border:1px solid #cbd5e1;border-radius:7px;padding:8px;max-width:100%;background:white;color:#172033}textarea{width:100%;min-height:65px}.toolbar input{flex:1;min-width:160px}.columns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:start}.column{background:#e8edf4;padding:11px;border-radius:13px;min-width:0}.column h2{font-size:15px;margin:2px 0 12px}.task{padding:13px;margin-bottom:12px;overflow-wrap:anywhere}.task h3{font-size:14px;line-height:1.4;margin:0;flex:1}.head{display:flex;gap:8px;align-items:start}.number{background:#eaf0ff;color:#2457c7;padding:4px 8px;border-radius:6px;font-weight:800}.section-title{font-size:12px;color:#52647a;font-weight:700;margin:13px 0 7px}.row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.field{display:grid;gap:3px;flex:1;min-width:115px}.field label{font-size:11px;color:#64748b}.field input,.field select{width:100%}.steps{display:grid;gap:7px}.step{border:1px solid #dce3ed;border-radius:9px;padding:9px;background:#fbfcfe}.step summary{cursor:pointer;font-size:12px;color:#526078;margin-top:5px}.step label{font-size:13px;font-weight:700;display:flex;gap:7px;align-items:center}.step input[type=checkbox]{accent-color:#2457d6;width:17px;height:17px}.detail{font-size:12px;color:#526078;margin:5px 0 0 24px;white-space:pre-wrap}.progress{height:7px;background:#e9edf5;border-radius:10px;overflow:hidden;margin-top:5px}.progress>div{height:100%;background:#2558d6}.pct{width:72px}.muted{font-size:12px;color:#64748b}.warn{color:#a55a07;font-size:12px}.empty{color:#6c7789;font-size:13px;padding:12px}.modal{position:fixed;inset:0;background:#0d1b34b0;display:flex;align-items:center;justify-content:center;padding:12px;z-index:100}.modal[hidden]{display:none}.modal-box{padding:20px;width:min(600px,100%);max-height:90vh;overflow:auto;box-shadow:0 12px 60px #101d3640}.modal-box h2{font-size:19px;margin:0 0 7px}.modal-box p{font-size:13px;color:#59677b}.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:15px}.stack{display:grid;gap:12px}.error{color:#ad2828;font-size:12px;min-height:18px}.attachment{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-top:6px;font-size:12px}.attachment button{padding:4px 7px}.attachment a{overflow-wrap:anywhere}@media(max-width:1000px){.columns{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}}@media print{header{color:black;background:white}.toolbar,.btn,.modal{display:none!important}.columns{display:block}.column{background:white;break-inside:auto}.task{break-inside:avoid}.stats{grid-template-columns:repeat(4,1fr)}}
 .timeline-panel{background:white;border:1px solid #dae1ec;border-radius:13px;padding:16px;margin:16px 0}.timeline-scroll{overflow-x:auto}.tl-grid{min-width:760px}.tl-head,.tl-row{display:grid;grid-template-columns:200px minmax(500px,1fr);gap:8px;align-items:center}.tl-weeks{display:flex}.tl-week{background:#eaf0fa;border-left:2px solid #879dbc;text-align:center;font-size:10px;font-weight:bold;overflow:hidden;white-space:nowrap}.tl-row{border-bottom:1px solid #e4e9f1;min-height:42px}.tl-label{font-size:11px;text-align:left;border:0;background:none;color:#2457c7;cursor:pointer}.tl-track{height:38px;position:relative;background:#f8faff}.tl-line{position:absolute;top:0;bottom:0;border-left:1px dashed #b7c6dc}.tl-bar{position:absolute;top:9px;height:14px;background:#a8c0e3;border:1px solid #4e78b7}.tl-fill{height:100%;background:#2457d6}.tl-end{position:absolute;top:3px;transform:translateX(-50%);font-size:19px;color:#d13c36}.task:target{outline:3px solid #2457d6;scroll-margin-top:15px}
 /* Calendario diario: cada columna equivale a un día, agrupado en semanas */
 .tl-grid{min-width:max(760px, calc(200px + var(--day-count, 28) * 23px))}
@@ -641,27 +641,18 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
  }
 }
 
-/* Navegación bidireccional: hacer clic en número o título de una actividad. */
-.task .activity-number-jump{
- appearance:none;border:0;cursor:pointer;font:inherit;font-weight:800;
- flex-shrink:0;white-space:nowrap;
-}
-.task .activity-name-jump{
- appearance:none;background:transparent;border:0;padding:0;margin:0;
- color:inherit;font:inherit;font-weight:inherit;line-height:inherit;
- text-align:left;display:flex;align-items:center;gap:4px;
- max-width:100%;width:100%;min-width:0;cursor:pointer;
-}
-.task .activity-name-jump .activity-status-dot{flex-shrink:0}
-.task .activity-name-text{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.task .activity-name-jump:hover .activity-name-text,
-.task .activity-number-jump:hover{text-decoration:underline}
-.task .activity-name-jump:focus-visible,
-.task .activity-number-jump:focus-visible{
- outline:3px solid #407dd5;outline-offset:3px;border-radius:4px;
-}
-.task.is-collapsed .activity-name-jump,
+/* Identificación y acceso al cronograma desde la ficha. */
+.task .head>.number{flex:none;white-space:nowrap}
+.task .activity-heading{flex:1;min-width:0}
+.task .activity-heading h3{display:flex;align-items:baseline;min-width:0;gap:4px}
+.task .activity-heading .activity-status-dot{flex:none;margin-right:0}
+.task .activity-name-text{min-width:0;overflow-wrap:anywhere}
 .task.is-collapsed .activity-name-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.task .activity-show-timeline{display:inline-flex;align-items:center;min-height:28px;padding:2px 0;background:transparent;border:0;color:#21557b;font:600 12px/1.4 system-ui,sans-serif;cursor:pointer;text-align:left}
+.task .activity-show-timeline:hover{text-decoration:underline}
+.task .activity-show-timeline:focus-visible{outline:2px solid #407dd5;outline-offset:2px;border-radius:3px}
+@media(pointer:coarse){.task .activity-show-timeline{min-height:36px}}
+@media print{.activity-show-timeline{display:none!important}}
 .tl-reference-grid .tl-project-card[data-jump]{cursor:pointer}
 
 /* Halo temporal de una misma actividad: lista y cronograma.
@@ -690,28 +681,6 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
  .task.dydem-selection-halo,.tl-project-card.dydem-selection-halo{
   outline:0!important;animation:none!important;box-shadow:none!important;
  }
-}
-
-/* Enlace discreto al pie de cada actividad expandida. */
-.task .activity-return-row{
- display:flex;justify-content:flex-end;align-items:center;
- margin-top:12px;padding-top:9px;
- border-top:1px solid rgba(100,116,139,.16);
-}
-.task .activity-return-link{
- appearance:none;border:0;background:transparent;
- font:inherit;font-size:12px;font-weight:500;line-height:1.4;
- color:#737d8b;cursor:pointer;padding:3px 1px;
- text-align:right;text-decoration:none;
-}
-.task .activity-return-link:hover{
- color:#475569;text-decoration:underline;
-}
-.task .activity-return-link:focus-visible{
- outline:2px solid #407dd5;outline-offset:3px;border-radius:3px;
-}
-@media print{
- .activity-return-row{display:none!important}
 }
 
 /* Etapa Propuesta: descripción y archivos opcionales, independientes de Evidencia. */
@@ -813,12 +782,7 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
 .reminders-control .reminders-notice{font-size:12px;color:#5a6879}
 .reminders-control a{font-size:12px}
 
-/* Cuenta identificada al iniciar sesión; retiro de usuarios exclusivo del Administrador. */
-#welcome-user{
- margin-top:10px;
- font-size:13px;font-weight:650;letter-spacing:.01em;color:#edf3ff;
-}
-#welcome-user[hidden]{display:none!important}
+/* Administración de usuarios. */
 .user-entry .user-remove-btn{
  font-size:12px;padding:6px 9px;white-space:nowrap;
 }
@@ -829,7 +793,6 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
  .user-entry .user-actions{flex-wrap:wrap}
  .user-entry .user-remove-btn{white-space:normal}
 }
-@media print{#welcome-user{display:none!important}}
 
 /* Invitaciones verificadas: el código NO viaja en el enlace. */
 #invite-activation[hidden],#generated-invitation[hidden]{display:none!important}
@@ -1075,7 +1038,7 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
 .critical-rail.has-forecast .proposal-lane{top:64px}
 .critical-rail.with-edit-lane.has-forecast .critical-revised{bottom:auto;top:47px}
 @media print{.date-edit-help,.date-resize-range,.date-resize-tip{display:none!important}}
-</style><link rel="stylesheet" href="./ux-save.css?v=ux1"><link rel="stylesheet" href="./dydem-ui.css?v=seguimiento-1">
+</style><link rel="stylesheet" href="./ux-save.css?v=ux1"><link rel="stylesheet" href="./dydem-ui.css?v=interfaz-20261201">
 </head><body><div id="access-gate"><div class="access-box"><h2 id="access-title">Acceso a DYDEM en línea</h2><p id="access-help">Inicia sesión con el correo electrónico de tu cuenta.</p><form id="access-form"><label>Correo electrónico<input id="access-user" type="email" required autocomplete="username" placeholder="usuario@empresa.com"></label><label>Contraseña<input id="access-pass" type="password" required autocomplete="current-password"></label><button class="btn" type="submit" id="access-submit">Iniciar sesión</button></form><form id="invite-activation" hidden>
  <h3>Registro de usuario DYDEM</h3>
  <p id="invite-registration-description" class="invite-activation-description">Regístrate únicamente con el enlace de invitación autorizado por el Administrador. Se puede utilizar una sola vez.</p>
@@ -1104,7 +1067,7 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
   </form>
   <p id="recovery-status" class="muted" role="status"></p>
   <button class="btn secondary" type="button" id="back-to-login">Volver al inicio de sesión</button>
- </div><div id="reset-container" hidden><h3>Establecer contraseña</h3><form id="reset-form"><label>Nueva contraseña<input type="password" id="reset-password" minlength="10" autocomplete="new-password" required></label><button class="btn" type="submit" id="set-new-password">Actualizar contraseña</button><button class="btn secondary" type="button" id="cancel-password">Cancelar</button></form></div><p id="access-error" role="alert"></p><p class="muted" style="font-size:12px;margin-top:14px">Acceso privado. Las actividades se comparten con el equipo autorizado.</p></div></div><div id="session-bar"><span id="session-label"></span><span id="sync-state" aria-live="polite">Sin conexión</span><button id="reload-cloud" type="button">Actualizar</button><button id="manage-users" class="admin-only">Administrar usuarios</button><button id="change-password" type="button">Cambiar contraseña</button><button id="signout">Cerrar sesión</button></div><header><small>CONTROL DE OBRA</small><h1>Actividades Obra DYDEM</h1><p>Seguimiento de obra · 7 etapas</p><p id="welcome-user" hidden aria-live="polite"></p></header><main><button type="button" id="pending-approvals-banner" hidden></button><section id="user-management" hidden><h2>Accesos de DYDEM</h2><div id="user-list"></div>
+ </div><div id="reset-container" hidden><h3>Establecer contraseña</h3><form id="reset-form"><label>Nueva contraseña<input type="password" id="reset-password" minlength="10" autocomplete="new-password" required></label><button class="btn" type="submit" id="set-new-password">Actualizar contraseña</button><button class="btn secondary" type="button" id="cancel-password">Cancelar</button></form></div><p id="access-error" role="alert"></p><p class="muted" style="font-size:12px;margin-top:14px">Acceso privado. Las actividades se comparten con el equipo autorizado.</p></div></div><div id="session-bar"><span id="session-label" aria-live="polite"></span><span id="sync-state" aria-live="polite">Sin conexión</span><button id="reload-cloud" type="button">Actualizar</button><button id="manage-users" class="admin-only">Administrar usuarios</button><button id="change-password" type="button">Cambiar contraseña</button><button id="signout">Cerrar sesión</button></div><header><small>CONTROL DE OBRA</small><h1>Actividades Obra DYDEM</h1><p>Seguimiento de obra · 7 etapas</p></header><main><button type="button" id="pending-approvals-banner" hidden></button><section id="user-management" hidden><h2>Accesos de DYDEM</h2><div id="user-list"></div>
  <form id="user-create" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
   <label>Método de acceso<select id="new-method" aria-describedby="new-method-hint"><option value="invite">Enviar invitación por correo</option><option value="temporary">Crear con contraseña temporal</option><option value="copy-link">Generar enlace para compartir</option></select></label>
   <p class="muted" id="new-method-hint" style="flex-basis:100%;margin:0">La persona recibirá una invitación para elegir su nombre y contraseña.</p>
@@ -1141,7 +1104,8 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
  <div class="category-switch-actions">
   <button type="button" id="critical-show" class="btn secondary admin-only" hidden>Ruta crítica · Gantt general</button>
   <details class="ux-menu admin-only" id="category-admin-actions" hidden><summary>Administrar rubro</summary><div>  <button type="button" id="category-new" class="btn secondary admin-only" hidden>+ Nuevo rubro</button>
-<button class="btn secondary admin-only" id="backup">Exportar respaldo JSON</button><button class="btn secondary admin-only" id="import">Importar respaldo</button><input type="file" id="importfile" accept="application/json,.json" hidden>  <button type="button" id="category-delete" class="btn danger admin-only" hidden>Eliminar rubro</button></div></details>
+<button class="btn secondary admin-only" id="backup" aria-describedby="backup-help">Exportar respaldo JSON</button>
+<small id="backup-help">El respaldo incluye los datos del rubro y las referencias a los anexos. Los archivos adjuntos se conservan por separado.</small><button class="btn secondary admin-only" id="import">Importar respaldo</button><input type="file" id="importfile" accept="application/json,.json" hidden>  <button type="button" id="category-delete" class="btn danger admin-only" hidden>Eliminar rubro</button></div></details>
  </div>
 </section>
 <dialog id="new-activity-dialog" aria-labelledby="new-activity-heading" style="border:1px solid #c8d3de;border-radius:12px;width:min(460px,92vw)"><form id="new-activity-form"><h2 id="new-activity-heading">Agregar actividad</h2><div class="field"><label for="new-activity-title">Descripción de la actividad</label><input id="new-activity-title" required maxlength="1000" autofocus></div><div class="field"><label for="new-activity-category">Rubro de obra</label><select id="new-activity-category"></select></div><p role="alert" id="new-activity-error"></p><button type="submit" class="btn" id="new-activity-submit">Crear actividad</button> <button type="button" class="btn secondary" id="new-activity-cancel">Cancelar</button></form></dialog>
@@ -1154,7 +1118,7 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
  <p id="category-create-error" class="error" role="status"></p>
 </form>
 <div id="category-workspace">
-<section class="stats"><div class="stat"><small>Total</small><b id="total"></b></div><div class="stat"><small>Por empezar</small><b id="nstart"></b></div><div class="stat"><small>En proceso</small><b id="nprogress"></b></div><div class="stat"><small>Terminado</small><b id="ndone"></b></div></section><nav class="toolbar"><button class="btn admin-only" id="add">+ Agregar actividad</button><button class="btn secondary admin-only" id="save">Guardar cambios</button><details class="ux-menu"><summary>Exportar</summary><div><button class="btn" id="pdf">Reporte de actividades (PDF)</button><button class="btn" id="pdf-timeline">Cronograma (PDF horizontal)</button></div></details></nav>
+<section class="stats total-only" id="rubro-stats" aria-label="Resumen del rubro"><div class="stat"><small>Total</small><b id="total"></b></div><div class="stat"><small>Por empezar</small><b id="nstart"></b></div><div class="stat"><small>En proceso</small><b id="nprogress"></b></div><div class="stat"><small>Terminado</small><b id="ndone"></b></div></section><nav class="toolbar"><button class="btn admin-only" id="add">+ Agregar actividad</button><button class="btn secondary admin-only" id="save">Guardar cambios</button><details class="ux-menu"><summary>Exportar</summary><div><button class="btn" id="pdf">Reporte de actividades (PDF)</button><button class="btn" id="pdf-timeline">Cronograma (PDF horizontal)</button></div></details></nav>
 <div class="ux-tabs" role="tablist" aria-label="Vistas del rubro">
 <button type="button" id="tab-activities" role="tab" aria-selected="true" aria-controls="panel-activities">Actividades</button>
 <button type="button" id="tab-timeline" role="tab" aria-selected="false" tabindex="-1" aria-controls="panel-timeline">Cronograma</button>
@@ -1175,11 +1139,11 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
   <button type="button" id="activity-filter-overdue" class="activity-filter" data-activity-filter="overdue" aria-pressed="false">Plazo vigente vencido <span data-filter-count>0</span></button>
   <button type="button" id="activity-filter-closure" class="activity-filter" data-activity-filter="closure" aria-pressed="false">Cierre pendiente <span data-filter-count>0</span></button>
  </div>
- <div class="planning-controls"><button type="button" class="btn secondary" id="calendar-filter">Ver estos resultados en el cronograma</button>
+ <div class="planning-controls"><button type="button" class="btn secondary" id="calendar-filter" hidden>Ver estos resultados en el cronograma</button>
 <button type="button" class="btn secondary" id="list-mode" aria-pressed="false">Lista compacta</button>
 <div id="compact-tools" hidden><label>Ordenar por <select id="list-sort"><option value="end">Fin vigente</option><option value="start">Inicio</option><option value="annex">Anexo</option><option value="title">Actividad</option><option value="progress">Avance</option><option value="next">Próxima acción</option></select></label>
 <button id="list-direction" type="button" class="btn secondary">Ascendente ↑</button></div></div><div class="activity-filter-feedback"><p id="activity-filter-summary" role="status" aria-live="polite"></p><button id="activity-filters-clear" class="btn secondary" type="button" hidden>Mostrar todas</button></div>
-</section><div id="ux-return" hidden><button class="btn secondary" id="return-results" type="button">Volver a mis resultados</button><span id="ux-return-label"></span></div><div class="columns" id="board"></div></div><p class="foot">Los cambios se guardan en la base de datos compartida. Los anexos se guardan en el almacenamiento privado en línea. Las notas se guardan por separado en Supabase. El respaldo JSON incluye solo referencias a archivos, no su contenido.</p>
+</section><div id="ux-return" hidden><button class="btn secondary" id="return-results" type="button">Volver a mis resultados</button><span id="ux-return-label"></span></div><div class="columns" id="board"></div></div>
 </div>
 <dialog class="planning-dialog" id="plan-dialog" aria-labelledby="plan-dialog-title"><form id="plan-form">
 <h2 id="plan-dialog-title">Completar fechas</h2><p id="plan-name"></p><label>Inicio propuesto<input required type="date" id="plan-start"></label>
@@ -1220,7 +1184,7 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
   <div class="attachment-preview-header"><h2 id="attachment-preview-title">Vista previa</h2><button type="button" class="btn secondary" id="attachment-preview-close" aria-label="Cerrar vista previa">Cerrar ×</button></div>
   <p id="attachment-preview-note" role="status"></p>
   <div id="attachment-preview-body"></div>
-  <div class="attachment-preview-actions"><button type="button" class="btn" id="attachment-preview-download" data-download="" data-id="">Descargar archivo</button><button type="button" class="btn secondary" id="attachment-preview-close-bottom">Cerrar</button></div>
+  <div class="attachment-preview-actions"><button type="button" class="btn" id="attachment-preview-download" data-download="" data-id="">Descargar archivo</button></div>
  </div>
 </div>
-<script src="./config.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script><script src="./dydem-activity-focus.js?v=seguimiento-1"></script><script src="./dydem-date-resize.js?v=seguimiento-1"></script><script src="./dydem-seguimiento.js?v=seguimiento-1"></script><script src="./dydem.js?v=seguimiento-1"></script><script src="./dydem-critical.js?v=seguimiento-1"></script></body></html>
+<script src="./config.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script><script src="./dydem-activity-focus.js?v=seguimiento-1"></script><script src="./dydem-date-resize.js?v=seguimiento-1"></script><script src="./dydem-seguimiento.js?v=seguimiento-1"></script><script src="./dydem.js?v=interfaz-20261201"></script><script src="./dydem-critical.js?v=seguimiento-1"></script></body></html>
