@@ -1075,7 +1075,7 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
 .critical-rail.has-forecast .proposal-lane{top:64px}
 .critical-rail.with-edit-lane.has-forecast .critical-revised{bottom:auto;top:47px}
 @media print{.date-edit-help,.date-resize-range,.date-resize-tip{display:none!important}}
-</style><link rel="stylesheet" href="./ux-save.css?v=ux1"><link rel="stylesheet" href="./dydem-ui.css?v=ux1">
+</style><link rel="stylesheet" href="./ux-save.css?v=ux1"><link rel="stylesheet" href="./dydem-ui.css?v=seguimiento-1">
 </head><body><div id="access-gate"><div class="access-box"><h2 id="access-title">Acceso a DYDEM en línea</h2><p id="access-help">Inicia sesión con el correo electrónico de tu cuenta.</p><form id="access-form"><label>Correo electrónico<input id="access-user" type="email" required autocomplete="username" placeholder="usuario@empresa.com"></label><label>Contraseña<input id="access-pass" type="password" required autocomplete="current-password"></label><button class="btn" type="submit" id="access-submit">Iniciar sesión</button></form><form id="invite-activation" hidden>
  <h3>Registro de usuario DYDEM</h3>
  <p id="invite-registration-description" class="invite-activation-description">Regístrate únicamente con el enlace de invitación autorizado por el Administrador. Se puede utilizar una sola vez.</p>
@@ -1157,8 +1157,16 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
 <section class="stats"><div class="stat"><small>Total</small><b id="total"></b></div><div class="stat"><small>Por empezar</small><b id="nstart"></b></div><div class="stat"><small>En proceso</small><b id="nprogress"></b></div><div class="stat"><small>Terminado</small><b id="ndone"></b></div></section><nav class="toolbar"><button class="btn admin-only" id="add">+ Agregar actividad</button><button class="btn secondary admin-only" id="save">Guardar cambios</button><details class="ux-menu"><summary>Exportar</summary><div><button class="btn" id="pdf">Reporte de actividades (PDF)</button><button class="btn" id="pdf-timeline">Cronograma (PDF horizontal)</button></div></details></nav>
 <div class="ux-tabs" role="tablist" aria-label="Vistas del rubro">
 <button type="button" id="tab-activities" role="tab" aria-selected="true" aria-controls="panel-activities">Actividades</button>
-<button type="button" id="tab-timeline" role="tab" aria-selected="false" tabindex="-1" aria-controls="panel-timeline">Cronograma</button></div>
-<section class="timeline-panel" id="panel-timeline" role="tabpanel" aria-labelledby="tab-timeline" hidden><h2>Línea de tiempo · Cronograma semanal</h2><div id="timeline-key"></div><div class="ux-diagram-tools"><button class="btn secondary" id="timeline-today" type="button">Ir a hoy</button><button class="btn secondary" id="timeline-mode" type="button">Vista compacta</button></div><p class="muted">Selecciona una barra para abrir su actividad.</p><p class="muted admin-only date-edit-help">Arrastra un extremo para ajustar el inicio o el fin. Con teclado, usa ← → y pulsa Enter para guardar.</p><div class="timeline-scroll" id="timeline"></div></section><div role="tabpanel" id="panel-activities" aria-labelledby="tab-activities"><section class="activity-list-tools" aria-labelledby="activity-list-heading">
+<button type="button" id="tab-timeline" role="tab" aria-selected="false" tabindex="-1" aria-controls="panel-timeline">Cronograma</button>
+<button type="button" id="tab-agenda" role="tab" tabindex="-1" aria-selected="false" aria-controls="panel-agenda">Esta semana</button></div>
+<section class="planning-agenda" role="tabpanel" id="panel-agenda" aria-labelledby="tab-agenda" hidden>
+<div class="planning-controls"><h2 id="agenda-range" aria-live="polite">Esta semana</h2>
+<button type="button" class="btn secondary" id="agenda-prev" aria-label="Semana anterior">← Anterior</button>
+<button type="button" class="btn secondary" id="agenda-now">Semana actual</button>
+<button type="button" class="btn secondary" id="agenda-next" aria-label="Semana siguiente">Siguiente →</button></div>
+<div id="agenda-content"></div></section>
+<section class="timeline-panel" id="panel-timeline" role="tabpanel" aria-labelledby="tab-timeline" hidden><h2>Línea de tiempo · Cronograma semanal</h2><div id="timeline-key"></div><div class="ux-diagram-tools"><button class="btn secondary" id="timeline-today" type="button">Ir a hoy</button><button class="btn secondary" id="timeline-mode" type="button">Vista compacta</button></div><p class="muted">Selecciona una barra para abrir su actividad.</p><p class="muted admin-only date-edit-help">Arrastra un extremo para ajustar el inicio o el fin. Con teclado, usa ← → y pulsa Enter para guardar.</p><div class="planning-controls"><span id="calendar-scope" role="status"></span><button type="button" class="btn secondary" id="calendar-reset" hidden>Ver todo el rubro</button></div>
+<div class="timeline-scroll" id="timeline" tabindex="0" role="region" aria-label="Calendario del rubro"></div><div id="calendar-backlog"></div></section><div role="tabpanel" id="panel-activities" aria-labelledby="tab-activities"><section class="activity-list-tools" aria-labelledby="activity-list-heading">
  <div class="activity-list-heading"><h2 id="activity-list-heading">Actividades del rubro</h2>
   <label class="activity-search">Buscar actividad<input id="search" type="search" placeholder="Nombre, anexo o número" autocomplete="off"></label></div>
  <div id="activity-filters" class="activity-filters" role="group" aria-label="Filtrar la lista de actividades">
@@ -1167,9 +1175,21 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
   <button type="button" id="activity-filter-overdue" class="activity-filter" data-activity-filter="overdue" aria-pressed="false">Plazo vigente vencido <span data-filter-count>0</span></button>
   <button type="button" id="activity-filter-closure" class="activity-filter" data-activity-filter="closure" aria-pressed="false">Cierre pendiente <span data-filter-count>0</span></button>
  </div>
- <div class="activity-filter-feedback"><p id="activity-filter-summary" role="status" aria-live="polite"></p><button id="activity-filters-clear" class="btn secondary" type="button" hidden>Mostrar todas</button></div>
+ <div class="planning-controls"><button type="button" class="btn secondary" id="calendar-filter">Ver estos resultados en el cronograma</button>
+<button type="button" class="btn secondary" id="list-mode" aria-pressed="false">Lista compacta</button>
+<div id="compact-tools" hidden><label>Ordenar por <select id="list-sort"><option value="end">Fin vigente</option><option value="start">Inicio</option><option value="annex">Anexo</option><option value="title">Actividad</option><option value="progress">Avance</option><option value="next">Próxima acción</option></select></label>
+<button id="list-direction" type="button" class="btn secondary">Ascendente ↑</button></div></div><div class="activity-filter-feedback"><p id="activity-filter-summary" role="status" aria-live="polite"></p><button id="activity-filters-clear" class="btn secondary" type="button" hidden>Mostrar todas</button></div>
 </section><div id="ux-return" hidden><button class="btn secondary" id="return-results" type="button">Volver a mis resultados</button><span id="ux-return-label"></span></div><div class="columns" id="board"></div></div><p class="foot">Los cambios se guardan en la base de datos compartida. Los anexos se guardan en el almacenamiento privado en línea. Las notas se guardan por separado en Supabase. El respaldo JSON incluye solo referencias a archivos, no su contenido.</p>
 </div>
+<dialog class="planning-dialog" id="plan-dialog" aria-labelledby="plan-dialog-title"><form id="plan-form">
+<h2 id="plan-dialog-title">Completar fechas</h2><p id="plan-name"></p><label>Inicio propuesto<input required type="date" id="plan-start"></label>
+<label>Fin original propuesto<input required type="date" id="plan-end"></label><p id="plan-error" role="status"></p>
+<div class="planning-controls"><button class="btn" id="plan-submit">Guardar fechas</button><button class="btn secondary" type="button" id="plan-cancel">Cancelar</button></div></form></dialog>
+<dialog class="planning-dialog" id="impact-dialog" aria-labelledby="impact-title"><h2 id="impact-title">Impacto del ajuste de fecha</h2>
+<p id="impact-name"></p><strong id="impact-dates"></strong><p id="impact-effect"></p>
+<details id="impact-affected"><summary>Sucesoras afectadas</summary><ul id="impact-list"></ul></details>
+<p role="status" id="impact-note"></p><div class="planning-controls"><button class="btn secondary" type="button" id="impact-cancel" autofocus>Cancelar</button>
+<button class="btn" type="button" id="impact-accept">Confirmar ajuste</button></div></dialog>
 <section id="critical-path-panel" class="critical-path-panel" hidden aria-label="Ruta crítica de todos los rubros">
  <div class="critical-heading"><div><h2>Ruta crítica · Gantt general de obra</h2>
   <p class="muted">Vista exclusiva para el Administrador. Incluye o excluye actividades de cualquier rubro y define las dependencias que determinan la ruta crítica.</p></div>
@@ -1203,4 +1223,4 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
   <div class="attachment-preview-actions"><button type="button" class="btn" id="attachment-preview-download" data-download="" data-id="">Descargar archivo</button><button type="button" class="btn secondary" id="attachment-preview-close-bottom">Cerrar</button></div>
  </div>
 </div>
-<script src="./config.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script><script src="./dydem-activity-focus.js?v=ux-20261201-1"></script><script src="./dydem-date-resize.js?v=ux-20261201-1"></script><script src="./dydem.js?v=ux-20261201-1"></script><script src="./dydem-critical.js?v=ux-20261201-1"></script></body></html>
+<script src="./config.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script><script src="./dydem-activity-focus.js?v=seguimiento-1"></script><script src="./dydem-date-resize.js?v=seguimiento-1"></script><script src="./dydem-seguimiento.js?v=seguimiento-1"></script><script src="./dydem.js?v=seguimiento-1"></script><script src="./dydem-critical.js?v=seguimiento-1"></script></body></html>
