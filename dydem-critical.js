@@ -423,7 +423,7 @@ function cgPrintArrows(plan,page,width,rowHeight,barHalf){
  }).join('');
 }
 
-const cgPrintArrowKey='Flecha de predecesora a sucesora · De/A: ID de origen/destino · H: hoja · Trazo discontinuo: vínculo fuera del cálculo CPM.';
+const cgPrintArrowKey='La flecha apunta a la sucesora. De/A indica el ID de origen o destino y H indica la hoja. El trazo discontinuo marca vínculos fuera del cálculo CPM.';
 
 function printCriticalGanttPdf(showLinks=false){
  if(!isAdmin())return;
@@ -487,7 +487,7 @@ function printCriticalGanttPdf(showLinks=false){
     }).join('');
     const refCell=plan?`<div class="cp-refs"><svg viewBox="0 0 148 32">${refLines}</svg></div>`:'';
     return `<div class="cp-row">
-     <div class="cp-label"><b>${esc(cgCategory(n))} · #${n.id} · ${esc(n.t.annex||n.id)}</b>
+     <div class="cp-label"><b>${plan?'#'+n.id+' · '+esc(cgCategory(n)):esc(cgCategory(n))+' · #'+n.id} · ${esc(n.t.annex||n.id)}</b>
        <span class="cp-name">${esc(n.t.title||'Actividad')}</span><small>${esc(summarize(n))}</small></div>
      ${refCell}<div class="cp-track"><div class="cp-grid">${bg}</div>${rectHTML}${note}</div></div>`;
    }).join('')||'<div class="cp-empty">No hay actividades en este periodo con los filtros actuales.</div>';
@@ -499,7 +499,7 @@ function printCriticalGanttPdf(showLinks=false){
        <p>Gantt de todos los rubros · ${dateLabel(start)} al ${dateLabel(end)} · 4 semanas por hoja</p></div>
        <aside>${esc(warning)}<br>Bloque ${w+1} de ${totalWeeks}${partial}</aside></header>
      <div class="cp-metrics">${cpm.selected.length} actividades incluidas · ${cpm.all.length-cpm.selected.length} bloqueadas · ${cpm.criticalCount} críticas · ${cpm.links} dependencias válidas · Fin CPM: ${cpm.finish===null?'Sin calcular':dateLabel(cpm.finish)}</div>
-     <div class="cp-chart"><div class="cp-header"><div class="cp-caption">RUBRO · ANEXO · ACTIVIDAD${plan?'':' · DEPENDENCIAS'}</div>${plan?'<div class="cp-caption">RELACIONES</div>':''}
+     <div class="cp-chart"><div class="cp-header"><div class="cp-caption">${plan?'ID · RUBRO · ANEXO · ACTIVIDAD':'RUBRO · ANEXO · ACTIVIDAD · DEPENDENCIAS'}</div>${plan?'<div class="cp-caption">RELACIONES</div>':''}
        <div class="cp-calendar"><div class="cp-weeks">${weeks}</div><div class="cp-dates">${dates}</div></div></div>
        <div class="cp-rows">${rows}${overlay}</div></div>
      <footer class="cp-footer"><div class="cp-footer-top"><div class="cp-legend"><span><i class="cp-key-crit"></i> Crítica (holgura 0)</span>
@@ -508,7 +508,7 @@ function printCriticalGanttPdf(showLinks=false){
        <span><i class="cp-key-unknown"></i> Sin fechas</span></div>
        <span>${nodes.length} actividades de ${periodCount} en este periodo · Página __PAGE__ de __TOTAL__</span></div>
        <p class="cp-reading-key"><b>Duración:</b> final previsto − inicio previsto + 1. <b>Holgura:</b> margen sin retrasar el fin global calculado. <b>Crítica:</b> holgura 0; <b>no crítica:</b> holgura mayor que 0.</p>
-       <p class="cp-reading-key">Días naturales, incluidos fines de semana. CPM usa fechas y dependencias, no avance real ni recursos. ${plan?cgPrintArrowKey+' /filtro: actividad fuera de la selección.':'Bloqueada = excluida del cálculo. Dep. = predecesoras. Avance = porcentaje de obra.'}</p></footer>
+       <p class="cp-reading-key">Días naturales, incluidos fines de semana. CPM usa fechas y dependencias, no avance real ni recursos. ${plan?cgPrintArrowKey+' /filtro indica que la actividad quedó fuera de la selección.':'Bloqueada = excluida del cálculo. Dep. = predecesoras. Avance = porcentaje de obra.'}</p></footer>
     </section>`;
  });
  const html=pages.map((html,i)=>html.replace('__PAGE__',String(i+1)).replace('__TOTAL__',String(pages.length))).join('');
