@@ -105,7 +105,7 @@ function computeCriticalCPM(rows,configuration){
  const minStart=all.filter(n=>n.start!==null).map(n=>n.start).concat(ordered.map(n=>n.earlyStart)).filter(Number.isFinite);
  const maxEnd=all.filter(n=>n.end!==null).map(n=>n.end).concat(ordered.map(n=>n.earlyEnd)).filter(Number.isFinite);
  const today=cgDateDay(todayISO);
- for(const n of all){if(n.delayStart!==null){minStart.push(n.delayStart);maxEnd.push(n.delayEnd)}if(n.revised!==null)maxEnd.push(n.revised)}
+ for(const n of all){if(n.delayStart!==null){minStart.push(n.delayStart);maxEnd.push(n.delayEnd)}for(const p of n.proposals)maxEnd.push(p.day)}
  const timelineStart=minStart.length?Math.min(...minStart):today;
  const timelineEnd=maxEnd.length?Math.max(...maxEnd):today+27;
  return {all,byId,selected,scheduled,ordered,cyclic,links,missingLinks,criticalCount,
@@ -223,7 +223,7 @@ function renderCriticalGantt(){
    const delayRect=trackRect(n.delayStart,n.delayEnd);
    const delayText=cgDigits(n.due.days)+' de retraso';
    const delay=delayRect?`<span class="critical-delay" style="left:${delayRect.left}px;width:${delayRect.width}px" title="${delayText} · ${n.due.original} a ${n.due.until}">${delayRect.width>=105?delayText:''}</span>`:'';
-   const revision=n.proposals.map(p=>proposalMarker(p,'critical-revised',((p.day-left+.5)*dayWidth)+'px')).join('');
+   const revision=proposalMarkers(n.proposals,'critical-revised',p=>((p.day-left+.5)*dayWidth)+'px');
    const line=n.critical?'Crítica · Holgura: 0 días':!n.included?'Bloqueada':n.duration===null?'Sin fechas':n.slack===null?'Sin calcular':'Holgura: '+cgDigits(n.slack);
    rows.push(`<div class="critical-activity-row ${!n.included?'is-blocked':''} ${selected}" data-critical-row="${n.id}">
     <div class="critical-row-info"><input type="checkbox" data-critical-include="${n.id}" aria-label="Incluir actividad ${esc(n.t.annex)}" ${n.included?'checked':''}>
@@ -255,9 +255,10 @@ function renderCriticalInspector(result=computeCriticalCPM(criticalActivities,cr
  const chosen=new Set(node.predecessors);
  const options=peers.map(n=>`<option value="${n.id}" ${chosen.has(n.id)?'selected':''}>${esc(cgCategory(n))} · ${esc(n.t.annex)} · ${esc(String(n.t.title||'').slice(0,95))}${!n.included?' (bloqueada)':''}</option>`).join('');
  box.innerHTML=`<h3>Configurar · ${esc(node.t.annex)} · ${esc(node.t.title)}</h3>
- <p class="muted">Rubro: ${esc(cgCategory(node))} · Inicio previsto: ${esc(node.t.start||'Sin fecha')} · Fin original: ${esc(node.t.end||'Sin fecha')}${node.proposals.map(p=>' · Propuesta '+p.number+': '+esc(p.date)).join('')}
+ <p class="muted">Rubro: ${esc(cgCategory(node))} · Inicio previsto: ${esc(node.t.start||'Sin fecha')} · Fin original: ${esc(node.t.end||'Sin fecha')}
  · Duración: ${node.duration!==null?cgDigits(node.duration)+(node.duration===1?' natural':' naturales'):'no disponible'}</p>
   ${[['Predecesoras',result.all.filter(n=>chosen.has(n.id))],['Sucesoras',result.all.filter(n=>n.predecessors.includes(node.id))]].map(([label,list])=>'<p><b>'+label+'</b> · '+(list.map(n=>esc(cgCategory(n)+' / '+n.t.annex+' · '+n.t.title)).join(' · ')||'Ninguna')+'</p>').join('')}
+ ${proposalHistory(node.t,node.due)}
  <form id="critical-edit-form">
  <label><input id="critical-edit-included" type="checkbox" ${node.included?'checked':''}> Incluir esta actividad en el Gantt global</label>
  <label for="critical-predecessors">Actividades predecesoras (deben terminar antes de empezar esta)</label>
@@ -354,6 +355,7 @@ $('critical-gantt').addEventListener('change',async e=>{
  try{await cgSave(id,element.checked,old.predecessors,element.checked?'Actividad añadida al Gantt.':'Actividad bloqueada en el Gantt.')}
  catch(err){element.checked=!element.checked;element.disabled=false;alert('No se pudo modificar la inclusión: '+messageError(err))}
 });
+$('critical-config-panel').addEventListener('click',proposalHistoryClick);
 $('critical-config-panel').addEventListener('submit',async e=>{
  if(e.target.id!=='critical-edit-form'||!isAdmin())return;
  e.preventDefault();
@@ -489,7 +491,7 @@ function cgDeadlineSVG(n,first,last,x,tracks){
  return original+delay+cgProposalMarkers(n,first,last,x,y,h);
 }
 function cgProposalMarkers(n,first,last,x,y,h){
- const visible=n.proposals.filter(p=>p.day>=first&&p.day<=last);
+ const visible=n.proposals.filter(p=>p.day>=first&&p.day<=last).sort((a,b)=>a.day-b.day||a.number-b.number);
  if(!visible.length)return '';
  const left=x(first),right=x(last+1);
  const radius=Math.min(7,Math.max(3.5,h*.59),(right-left)/(2*visible.length));
