@@ -217,7 +217,7 @@ function canEditAnyStep(){return names.some((_,i)=>canEditStep(i))}
 function canAddActivity(){return isAdmin()||(isCustom()&&accountPermissions().add===true)}
 function canDeleteActivity(){return isAdmin()||(isCustom()&&accountPermissions().delete===true)}
 function canPostComment(){return isAdmin()||(isCustom()&&accountPermissions().comment===true)}
-function stageForField(f){return (['title','start','end','before','after','proposalDescription','workCategory'].includes(f))?0:f==='progress'||f==='workCompletedDate'?3:f==='evidenceProgress'?5:f==='completedDate'?6:-1}
+function stageForField(f){return (['title','start','end','revisedEnd','before','after','proposalDescription','workCategory'].includes(f))?0:f==='progress'||f==='workCompletedDate'?3:f==='evidenceProgress'?5:f==='completedDate'?6:-1}
 function permissionChooser(prefix,p){
  const perms=p&&Array.isArray(p.steps)?p:emptyPermissions();
  const documentado=`<fieldset class="permission-documentado"><legend>6. Evidencia</legend>
@@ -842,7 +842,7 @@ function activityFocusHTML(t){
  const badge=finished?'Finalizada':closure?'Cierre pendiente':late?'Obra atrasada':'';
  return `<div class="activity-focus ${next.mine?'activity-focus-mine':''}">
   <div class="activity-focus-meta"><span>Obra: <b>${activityFocus.progress(t)}%</b></span><span>${finished?'Estado':'Etapa'}: <b>${esc(finished?'Finalizada':activityStageLabel(activityFocus.stage(t)))}</b></span></div>
-  <div class="activity-focus-dates"><span>Fin previsto: ${esc(end)}</span>${badge?`<span class="activity-focus-badge ${late?'is-overdue':closure?'is-closure':'is-finished'}">${esc(badge)}</span>`:''}</div>
+  <div class="activity-focus-dates"><span>Fin original: ${esc(end)}</span>${deadlineNote(t)}${badge?`<span class="activity-focus-badge ${late?'is-overdue':closure?'is-closure':'is-finished'}">${esc(badge)}</span>`:''}</div>
   ${!finished?`<div class="activity-next-action"><p>${esc(next.text)}</p><button type="button" class="btn secondary activity-open-stage" data-open-activity-stage="${next.stage}" data-id="${t.id}" aria-label="Abrir ${esc(activityStageLabel(next.stage))} de ${esc(t.annex||t.title)}">Abrir ${esc(activityStageLabel(next.stage))}</button></div>`:''}
  </div>`;
 }
@@ -919,10 +919,22 @@ function status(t){return t.steps[6]?'Terminado':Number(t.progress)>0?'En proces
 function isBuilt(t){return !t.steps[6]&&t.steps[3]===true}
 function selectOptions(self,selected){return '<option value="">Ninguna</option>'+[...allActivityIndex.values()].filter(t=>t.id!==self).map(t=>`<option value="${t.id}" ${String(selected)===String(t.id)?'selected':''}>#${t.id} — ${esc(t.title.slice(0,65))}</option>`).join('')}
 
+function deadlineNote(t){
+ const due=activityFocus.deadline(t);
+ return (due.revised?`<small>Segunda terminación propuesta · ${esc(due.revised)}</small>`:'')+
+  (due.days?`<small class="deadline-note">${due.days} día${due.days===1?'':'s'} de retraso ${due.overdue?'hasta hoy':'al terminar'}</small>`:'');
+}
+function revisedEndField(t){
+ const due=activityFocus.deadline(t);
+ if(!due.overdue)return deadlineNote(t);
+ const min=new Date(Date.parse(due.original+'T00:00:00Z')+86400000).toISOString().slice(0,10);
+ return `<div class="field"><label for="revised-end-${t.id}">Segunda fecha propuesta de terminación (opcional)</label>
+  <input type="date" id="revised-end-${t.id}" data-id="${t.id}" data-field="revisedEnd" min="${min}" value="${esc(due.revised)}"></div>`;
+}
 function timelineData(){
  const valid=x=>/^\d{4}-\d{2}-\d{2}$/.test(x||'')&&!isNaN(Date.parse(x+'T00:00:00Z'));
  const day=x=>Math.round(Date.parse(x+'T00:00:00Z')/86400000);
- const wi=weekInfo(),values=tasks.flatMap(t=>[t.start,t.end,t.workCompletedDate]).filter(valid).concat([wi.start,wi.end]).map(day);
+ const wi=weekInfo(),today=activityFocus.todayISO(),values=tasks.flatMap(t=>[t.start,t.end,t.revisedEnd,t.workCompletedDate,activityFocus.deadline(t,today).until]).filter(valid).concat([wi.start,wi.end,today]).map(day);
  let lo=Math.min(...values),hi=Math.max(...values);
  lo-=(new Date(lo*86400000).getUTCDay()+6)%7;
  hi+=6-(new Date(hi*86400000).getUTCDay()+6)%7;
@@ -1163,12 +1175,12 @@ function viewerCard(t){
  const stageOpen=sectionIsOpen(t.id,'stages')?' open':'';
  const progress=Math.max(0,Math.min(100,Number(t.progress)||0));
 
- const phase=`<details class="viewer-section viewer-stages" data-activity-section="${t.id}" data-section-kind="stages"${stageOpen}><summary>7 etapas · consulta</summary><div class="viewer-section-inner"><div class="viewer-step" data-focus-stage="0"><b>1. Propuesta:</b><span>${esc(t.start||'Sin fecha')} – ${esc(t.end||'Sin fecha')}<small>Después de: ${esc(viewerLinkedActivity(t.before))}</small></span></div><div class="viewer-step proposal-view"><b>Descripción (opcional):</b><span class="proposal-description-text">${esc(t.proposalDescription||'Sin descripción')}</span></div><div class="viewer-step review-with-dudas" data-focus-stage="1"><b>2. Revisión:</b><div class="viewer-approval-value">${approvalStageSummary(t,1)}</div><div class="review-dudas-wide">${reviewFilesSection(t)}${dudasSection(t)}</div></div><div class="viewer-step" data-focus-stage="2"><b>3. Autorizado:</b><div class="viewer-approval-value">${approvalStageSummary(t,2)}</div></div><div class="viewer-step" data-focus-stage="3"><b>4. Avance de Obra:</b><span>${progress}%<small>Fin real de obra: ${esc(t.workCompletedDate||'Sin fecha')}</small></span></div><div class="viewer-progress"><div style="width:${progress}%"></div></div><div class="viewer-step" data-focus-stage="4"><b>5. Verificación:</b><div class="viewer-approval-value">${approvalStageSummary(t,4)}</div></div><div class="viewer-step" data-focus-stage="5"><b>6. Evidencia (obligatoria):</b><span><strong>Progreso de Evidencia: ${evidencePct(t)}%</strong><small>${t.steps[5]?'Archivos requeridos: completos':'Archivos requeridos: pendientes'}</small>${viewerAttachmentLinks(t)}</span></div><div class="viewer-progress"><div style="width:${evidencePct(t)}%"></div></div><div class="viewer-step" data-focus-stage="6"><b>7. Finalizado:</b><span>${t.steps[6]?esc(t.completedDate||'Sí'):'Pendiente'}</span></div></div></details>`;
+ const phase=`<details class="viewer-section viewer-stages" data-activity-section="${t.id}" data-section-kind="stages"${stageOpen}><summary>7 etapas · consulta</summary><div class="viewer-section-inner"><div class="viewer-step" data-focus-stage="0"><b>1. Propuesta:</b><span>${esc(t.start||'Sin fecha')} – ${esc(t.end||'Sin fecha')}${deadlineNote(t)}<small>Después de: ${esc(viewerLinkedActivity(t.before))}</small></span></div><div class="viewer-step proposal-view"><b>Descripción (opcional):</b><span class="proposal-description-text">${esc(t.proposalDescription||'Sin descripción')}</span></div><div class="viewer-step review-with-dudas" data-focus-stage="1"><b>2. Revisión:</b><div class="viewer-approval-value">${approvalStageSummary(t,1)}</div><div class="review-dudas-wide">${reviewFilesSection(t)}${dudasSection(t)}</div></div><div class="viewer-step" data-focus-stage="2"><b>3. Autorizado:</b><div class="viewer-approval-value">${approvalStageSummary(t,2)}</div></div><div class="viewer-step" data-focus-stage="3"><b>4. Avance de Obra:</b><span>${progress}%<small>Fin real de obra: ${esc(t.workCompletedDate||'Sin fecha')}</small></span></div><div class="viewer-progress"><div style="width:${progress}%"></div></div><div class="viewer-step" data-focus-stage="4"><b>5. Verificación:</b><div class="viewer-approval-value">${approvalStageSummary(t,4)}</div></div><div class="viewer-step" data-focus-stage="5"><b>6. Evidencia (obligatoria):</b><span><strong>Progreso de Evidencia: ${evidencePct(t)}%</strong><small>${t.steps[5]?'Archivos requeridos: completos':'Archivos requeridos: pendientes'}</small>${viewerAttachmentLinks(t)}</span></div><div class="viewer-progress"><div style="width:${evidencePct(t)}%"></div></div><div class="viewer-step" data-focus-stage="6"><b>7. Finalizado:</b><span>${t.steps[6]?esc(t.completedDate||'Sí'):'Pendiente'}</span></div></div></details>`;
  return `<article class="task task-viewer ${stateClass} ${isBuilt(t)?'status-built':''} ${needsMyApproval(t)?'needs-my-approval':''} ${collapsed?'is-collapsed':''}" id="activity-${t.id}"><div class="head"><button type="button" class="number activity-number-jump" data-jump-timeline="${t.id}" title="Ubicar anexo ${esc(t.annex)} en el cronograma">${esc(t.annex)}</button><h3><button type="button" class="activity-name-jump" data-jump-timeline="${t.id}" title="Ubicar esta actividad en el cronograma">${statusDot(t)}<span class="activity-name-text">${esc(t.title)}</span></button></h3><button type="button" class="btn collapse-btn" data-collapse="${t.id}" aria-expanded="${!collapsed}" title="Minimizar o expandir actividad">${collapsed?'+':'−'}</button></div>${activityFocusHTML(t)}<div class="task-details"><div class="muted viewer-subheading">Rubro: ${esc(t.workCategory||"Sin rubro asignado")} · Anexo ${esc(t.annex)} · ID ${t.id} · Semana de alta: ${esc(t.weekStart)} al ${esc(t.weekEnd)}</div>${phase}${commentsSection(t)}${returnToTimelineLink(t)}</div></article>`;
 }
 function isMobileTimeline(){return typeof window!=='undefined' && window.matchMedia('(max-width: 760px)').matches}
 function timelineHTML(print=false,compact=false,mobile=isMobileTimeline()&&!print){
- const d=timelineData(),today=new Date(),todayDay=Math.floor(Date.UTC(today.getFullYear(),today.getMonth(),today.getDate())/86400000);
+ const d=timelineData(),todayISO=activityFocus.todayISO(),todayDay=d.day(todayISO);
  const dayISO=n=>new Date(n*86400000).toISOString().slice(0,10);
  const dayNames=['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
  const pos=n=>(100*(n-d.lo)/d.total).toFixed(5),width=n=>(100*n/d.total).toFixed(5);
@@ -1186,14 +1198,16 @@ function timelineHTML(print=false,compact=false,mobile=isMobileTimeline()&&!prin
   const progress=Math.min(100,Math.max(0,Number(t.progress)||0));
   const projected=start!==null&&end!==null&&end>=start;
   const cardStart=projected?start:(real!==null?real:d.lo),cardEnd=projected?end:cardStart;
-  const extended=real!==null&&projected&&real>end;
+  const due=activityFocus.deadline(t,todayISO);
   const span=Math.max(1,cardEnd-cardStart+1);
   const label=print?`<span class="tl-annex">${esc(t.annex)}</span><span class="tl-title-text">${esc(title)}</span>`:`<button class="tl-card-link" data-jump="${t.id}" title="Ir a la actividad: ${esc(t.title)}"><span class="tl-annex">${esc(t.annex)}</span><span class="tl-title-text">${esc(title)}</span></button>`;
   const card=`<div ${print?'':`data-jump="${t.id}"`} class="tl-project-card ${!print&&needsMyApproval(t)?'needs-my-approval':''} ${status(t)==='Por empezar'?'tl-pending':status(t)==='Terminado'?'tl-finished':isBuilt(t)?'tl-built':'tl-active'}" style="left:${pos(cardStart)}%;width:${width(span)}%" title="Proyectado: ${esc(t.start||'Sin fecha')} a ${esc(t.end||'Sin fecha')} · Avance: ${progress}%"><div class="tl-card-top"><div class="tl-card-title">${statusDot(t)}${label}</div></div>${print?`<div class="tl-card-percent">Obra a: ${progress}%</div>`:''}<div class="tl-card-progress"><div style="width:${progress}%"></div></div></div>`;
-  const red=extended?`<div class="tl-delay" style="left:${pos(end+1)}%;width:${width(real-end)}%" title="Fin proyectado: ${t.end} · Fin de obra real: ${t.workCompletedDate}"><span>Finalizó en</span><span class="tl-delay-arrow">➜</span></div>`:'';
+  const delayLabel=due.days+' día'+(due.days===1?'':'s')+' de retraso';
+  const red=due.days?`<div class="tl-delay tl-overrun" style="left:${pos(end+1)}%;width:${width(due.days)}%" title="${delayLabel} · ${due.original} a ${due.until}" aria-label="${delayLabel}"><span>${delayLabel}</span></div>`:'';
+  const revised=due.revised?`<span class="tl-revised" style="left:${pos(d.day(due.revised)+.5)}%" title="Segunda terminación propuesta · ${due.revised}">②</span>`:'';
   const actual=real!==null?`<span class="tl-actual-marker" style="left:${pos(real+.5)}%" title="Fin real de obra: ${t.workCompletedDate}">◆</span>`:'';
   const cells=Array.from({length:d.total},(_,i)=>`<div class="tl-background-cell ${i%7===0?'week-start':''} ${Math.floor(i/7)%2===0?'week-blue':'week-white'} ${mobile&&d.lo+i===todayDay?'is-today':''}"></div>`).join('');
-  return `<div class="tl-row-ref" data-timeline-activity="${t.id}"><div class="tl-row-cells">${cells}</div>${card}${red}${actual}</div>`;
+  return `<div class="tl-row-ref" data-timeline-activity="${t.id}"><div class="tl-row-cells">${cells}</div>${card}${red}${revised}${actual}</div>`;
  }).join('');
  return `<div class="tl-reference-grid ${compact?'tl-compact':''} ${mobile?'tl-mobile-view':''}" style="--day-count:${d.total}">${head}${rows}${todayVisible?`<span class="tl-today-continuous" style="left:${pos(todayDay+.5)}%"></span>`:''}</div>`;
 }
@@ -1284,6 +1298,7 @@ window.addEventListener('resize',()=>{
  if(host)host.innerHTML=timelineHTML(false,compactTimeline,mobile);
 });
 function render(){
+ if(criticalMode&&typeof renderCriticalGantt==='function'&&criticalDisplayDate!==activityFocus.todayISO())renderCriticalGantt();
  rememberOpenStages();
  const w=weekInfo();
  document.querySelector('header small').textContent=`CONTROL DE OBRA · ${categoryName().toUpperCase()} · SEMANA ${w.week} / ${w.year}`;
@@ -1313,7 +1328,7 @@ function hybridReadOnlyStage(t,i){
  let content='';
  let progress='';
  if(i===0){
-  content=`${esc(t.start||'Sin fecha')} – ${esc(t.end||'Sin fecha')}
+  content=`${esc(t.start||'Sin fecha')} – ${esc(t.end||'Sin fecha')}${deadlineNote(t)}
    <small>Debe completarse antes: ${esc(viewerLinkedActivity(t.before))}</small>
    <small>Solo después de: ${esc(viewerLinkedActivity(t.after))}</small>
    <span class="proposal-description-text"><b>Descripción (opcional):</b> ${esc(t.proposalDescription||'Sin descripción')}</span>
@@ -1337,8 +1352,8 @@ function hybridReadOnlyStage(t,i){
 }
 function card(t){if(!isAdmin()&&!isCustom())return viewerCard(t);const steps=names.map((n,i)=>{
  if(approvalStageKey(i)!==null&&!isAdmin())return `<div class="viewer-step approval-stage-readonly ${i===1?'review-with-dudas':''}" data-focus-stage="${i}"><b>${i+1}. ${esc(n)}:</b><div class="viewer-approval-value">${approvalStageSummary(t,i)}</div>${i===1?`<div class="review-dudas-wide">${reviewFilesSection(t)}${dudasSection(t)}</div>`:''}</div>`;
- if(isCustom()&&!canEditStep(i))return hybridReadOnlyStage(t,i);const canEdit=canEditStep(i);let detail='';if(i===0)detail=`<div class="row" style="margin-top:8px"><div class="field"><label>Inicio tentativo</label><input type="date" data-id="${t.id}" data-field="start" ${canEdit?'':'disabled'} value="${esc(t.start)}"></div><div class="field"><label>Final tentativo</label><input type="date" data-id="${t.id}" data-field="end" ${canEdit?'':'disabled'} value="${esc(t.end)}"></div></div><div class="row" style="margin-top:8px"><div class="field"><label>Debe completarse antes</label><select data-id="${t.id}" data-field="before" ${canEdit?'':'disabled'}>${selectOptions(t.id,t.before)}</select></div><div class="field"><label>Solo después de esta actividad</label><select data-id="${t.id}" data-field="after" ${canEdit?'':'disabled'}>${selectOptions(t.id,t.after)}</select></div></div>`;
-if(i===0)detail+=`<div class="field"><label for="proposal-category-${t.id}">Rubro de obra</label><select id="proposal-category-${t.id}" data-id="${t.id}" data-field="workCategory" ${canEdit?'':'disabled'}>${workCategoryOptions(t.workCategory)}</select></div><div class="field proposal-optional-section"><label for="proposal-description-${t.id}">Descripción (opcional)</label><textarea id="proposal-description-${t.id}" data-id="${t.id}" data-field="proposalDescription" rows="3" maxlength="10000" placeholder="Descripción adicional de la propuesta (opcional)" ${canEdit?'':'disabled'}>${esc(t.proposalDescription||'')}</textarea></div>`;
+ if(isCustom()&&!canEditStep(i))return hybridReadOnlyStage(t,i);const canEdit=canEditStep(i);let detail='';if(i===0)detail=`<div class="row" style="margin-top:8px"><div class="field"><label>Inicio tentativo</label><input type="date" data-id="${t.id}" data-field="start" ${canEdit?'':'disabled'} value="${esc(t.start)}"></div><div class="field"><label>Terminación propuesta original</label><input type="date" data-id="${t.id}" data-field="end" ${canEdit&&!activityFocus.overdue(t)&&!t.revisedEnd?'':'disabled'} value="${esc(t.end)}"></div></div><div class="row" style="margin-top:8px"><div class="field"><label>Debe completarse antes</label><select data-id="${t.id}" data-field="before" ${canEdit?'':'disabled'}>${selectOptions(t.id,t.before)}</select></div><div class="field"><label>Solo después de esta actividad</label><select data-id="${t.id}" data-field="after" ${canEdit?'':'disabled'}>${selectOptions(t.id,t.after)}</select></div></div>`;
+if(i===0)detail+=revisedEndField(t)+`<div class="field"><label for="proposal-category-${t.id}">Rubro de obra</label><select id="proposal-category-${t.id}" data-id="${t.id}" data-field="workCategory" ${canEdit?'':'disabled'}>${workCategoryOptions(t.workCategory)}</select></div><div class="field proposal-optional-section"><label for="proposal-description-${t.id}">Descripción (opcional)</label><textarea id="proposal-description-${t.id}" data-id="${t.id}" data-field="proposalDescription" rows="3" maxlength="10000" placeholder="Descripción adicional de la propuesta (opcional)" ${canEdit?'':'disabled'}>${esc(t.proposalDescription||'')}</textarea></div>`;
 if(i===3){const v=t.progress;detail=`<div class="row" style="margin-top:6px"><span class="muted">Avance de obra</span><input class="pct" type="number" min="0" max="100" data-id="${t.id}" data-field="progress" ${canEdit?'':'disabled'} value="${v}">%</div><div class="progress"><div style="width:${v}%"></div></div>`}
 if(i===5){
  const value=evidencePct(t);
@@ -1712,7 +1727,12 @@ $('board').addEventListener('change',e=>{
   const field=el.dataset.field,stage=stageForField(field);
   if(!canEditStep(stage))return;
   const value=el.value;
-  if(field==='evidenceProgress'){
+  if(field==='revisedEnd'){
+   if(!activityFocus.overdue(t)||value&&(!activityFocus.validDate(value)||value<=t.end)){
+    alert('Selecciona una segunda fecha posterior a la terminación original vencida.');render();return;
+   }
+   if(value)t.revisedEnd=value;else delete t.revisedEnd;
+  }else if(field==='evidenceProgress'){
    if(!isAdmin())return;
    t.evidenceProgress=Math.max(0,Math.min(100,Number(value)||0));
   }else if(field==='progress'){
@@ -1918,7 +1938,7 @@ function pdf(){
   const current=t.steps[6]?'Finalizado':names[Math.max(0,t.steps.findIndex(x=>!x))];
   return `<section class="activity"><h2>Anexo ${esc(t.annex)} · ${esc(t.title)}</h2><table>
   ${tr('Semana de alta',t.weekStart+' al '+t.weekEnd)}${tr('Etapa actual',current)}${tr('Estado',status(t))}
-  ${tr('Inicio tentativo',t.start)}${tr('Final tentativo',t.end)}
+  ${tr('Inicio tentativo',t.start)}${tr('Terminación propuesta original',t.end)}${t.revisedEnd?tr('Segunda terminación propuesta',t.revisedEnd):''}${activityFocus.deadline(t).days?tr('Días de retraso',activityFocus.deadline(t).days):''}
   ${tr('Actividad previa',t.before?task(t.before)?.annex||t.before:'Ninguna')}
   ${tr('Actividad posterior',t.after?task(t.after)?.annex||t.after:'Ninguna')}
   ${tr('Revisión · Usuarios Responsables',approvalText(t,1))}
@@ -1938,7 +1958,7 @@ function pdf(){
 function pdfTimeline(){
  const d=timelineData(),DAYS=28,WEEKS=4,MAX_ROWS=22,dayMS=86400000;
  const weekdays=['Lu','Ma','Mi','Ju','Vi','Sa','Do'];
- const today=new Date(),todayDay=Math.floor(Date.UTC(today.getFullYear(),today.getMonth(),today.getDate())/dayMS);
+ const today=new Date(),todayISO=activityFocus.todayISO(today),todayDay=d.day(todayISO);
  const generated=today.toLocaleString('es-MX',{dateStyle:'medium',timeStyle:'short'});
  const fDate=n=>{const a=new Date(n*dayMS);return String(a.getUTCDate()).padStart(2,'0')+'/'+String(a.getUTCMonth()+1).padStart(2,'0')};
  const pct=n=>(n*100/DAYS).toFixed(5);
@@ -1951,14 +1971,15 @@ function pdfTimeline(){
   const a=d.valid(t.start)?d.day(t.start):null,b=d.valid(t.end)?d.day(t.end):null;
   const real=d.valid(t.workCompletedDate)?d.day(t.workCompletedDate):null;
   const planned=a!==null&&b!==null&&b>=a;
+  const due=activityFocus.deadline(t,todayISO);
   return {t,from:planned?a:real!==null?real:d.lo,to:planned?b:real!==null?real:d.lo,
-   real,delayStart:planned&&real!==null&&real>b?b+1:null,
-   delayEnd:planned&&real!==null&&real>b?real:null,undated:!planned&&real===null};
+   real,revised:due.revised?d.day(due.revised):null,delayStart:due.days?b+1:null,
+   delayEnd:due.until?d.day(due.until):null,undated:!planned&&real===null};
  });
  const weeksCount=Math.max(1,Math.ceil(d.weeks.length/WEEKS)),pages=[];
  for(let block=0;block<weeksCount;block++){
   const from=d.lo+block*DAYS,to=from+DAYS-1;
-  const visible=records.filter(r=>clip(r.from,r.to,from)||clip(r.delayStart,r.delayEnd,from));
+  const visible=records.filter(r=>clip(r.from,r.to,from)||clip(r.delayStart,r.delayEnd,from)||clip(r.revised,r.revised,from));
   const parts=Math.max(1,Math.ceil(visible.length/MAX_ROWS));
   for(let part=0;part<parts;part++){
    const chosen=visible.slice(part*MAX_ROWS,(part+1)*MAX_ROWS);
@@ -1987,11 +2008,13 @@ function pdfTimeline(){
     const bar=main?`<div class="rp-bar ${cls} ${short?'rp-short':''} ${main.days===1?'rp-tiny':''} ${main.fromEarlier?'rp-from-previous':''} ${main.toLater?'rp-to-next':''}" style="left:${main.left}%;width:${main.width}%" title="${esc(t.annex)} · ${esc(name)} · ${esc(t.start||'Sin fecha')} – ${esc(t.end||'Sin fecha')} · ${progress}%">
       <div class="rp-bar-label">${label}</div><span class="rp-progress"><span style="width:${progress}%"></span></span>
     </div>`:'';
-    const late=overrun?`<div class="rp-delay ${overrun.fromEarlier?'rp-from-previous':''} ${overrun.toLater?'rp-to-next':''}" style="left:${overrun.left}%;width:${overrun.width}%" title="Retraso: ${esc(t.annex)} · ${esc(t.workCompletedDate||'')}"></div>`:'';
+    const late=overrun?`<div class="rp-delay ${overrun.fromEarlier?'rp-from-previous':''} ${overrun.toLater?'rp-to-next':''}" style="left:${overrun.left}%;width:${overrun.width}%" title="Retraso · ${esc(t.annex)}"></div>`:'';
     const actual=r.real!==null&&r.real>=from&&r.real<=to?
       `<span class="rp-actual" style="left:${pct(r.real-from+.5)}%" title="Fin real: ${esc(t.workCompletedDate)}">◆</span>`:'';
+    const revision=r.revised!==null&&r.revised>=from&&r.revised<=to?`<span class="rp-revised" style="left:${pct(r.revised-from+.5)}%" title="Segunda propuesta ${esc(t.revisedEnd)}">②</span>`:'';
     const missing=r.undated?'<span class="rp-undated-label">Sin fechas</span>':'';
-    return `<div class="rp-row" data-activity="${esc(t.id)}"><div class="rp-cells">${bg}</div>${late}${bar}${actual}${missing}</div>`;
+    const continuedLabel=!main&&(overrun||revision)?`<span class="rp-continuation-label">#${esc(t.id)} · ${esc(annex)} · ${esc(name)}</span>`:'';
+    return `<div class="rp-row" data-activity="${esc(t.id)}"><div class="rp-cells">${bg}</div>${late}${bar}${actual}${revision}${missing}${continuedLabel}</div>`;
    }).join('');
    const todayLine=todayDay>=from&&todayDay<=to?`<span class="rp-today-line" style="left:${pct(todayDay-from+.5)}%"><b>HOY</b></span>`:'';
    const number=pages.length+1;
@@ -2009,7 +2032,7 @@ function pdfTimeline(){
      <span><i class="rp-active-dot"></i>En proceso</span>
      <span><i class="rp-done-dot"></i>Obra terminada</span>
      <span><i class="rp-finished-key"></i>Finalizado</span>
-     <span><i class="rp-delay-key"></i>Retraso</span>
+     <span><i class="rp-delay-key"></i>Retraso desde el fin original</span><span style="color:#63369a">② Segunda propuesta</span>
     </div><span>${footerCount} · Página ${number} de __TOTAL__</span></footer>
    </section>`);
   }
@@ -2063,18 +2086,20 @@ function pdfTimeline(){
  .rp-progress>span{display:block;height:100%;background:#317bcc;border-radius:.7mm}
  .rp-pending .rp-progress>span{background:#e88050}
  .rp-finished .rp-progress>span{background:#17a66b}
- .rp-delay{position:absolute;z-index:1;top:.8mm;bottom:.8mm;border:1px dashed #a94254;border-radius:1.5mm;background:#ed9faa}
+ .rp-revised{position:absolute;z-index:4;color:#63369a;font-weight:bold;top:0;transform:translateX(-50%);background:white}
+ .rp-delay{position:absolute;z-index:1;top:.8mm;bottom:.8mm;border:1px dashed #a94254;border-radius:1.5mm;background:#d63043}
  .rp-actual{position:absolute;z-index:5;top:.2mm;transform:translateX(-50%);font-size:8pt;color:#b22f38}
  .rp-today-line{position:absolute;top:18mm;bottom:0;border-left:1.3pt solid #06ab63;z-index:5;pointer-events:none;overflow:visible}
  .rp-today-line>b{position:absolute;left:0;top:-3mm;transform:translateX(-50%);background:#00ae68;color:white;font-weight:800;font-size:7.8pt;padding:1.15mm 1.5mm;border-radius:1.2mm;white-space:nowrap}
  .rp-no-activities{height:15mm;font-size:9pt;color:#6c7a8b;padding:5mm 2mm;text-align:center;background:#f7faff}
+ .rp-continuation-label{position:absolute;z-index:2;left:1mm;top:50%;transform:translateY(-50%);max-width:80%;padding:0 .8mm;font-size:6.3pt;color:#242e40;background:white;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
  .rp-undated-label{position:absolute;left:13mm;top:1.4mm;font-size:6.2pt;color:#4e5b6d}
  .rp-footer{position:absolute;bottom:3.2mm;left:0;right:0;display:flex;justify-content:space-between;align-items:center;gap:5mm;color:#46556a;font-size:7.3pt}
  .rp-footer>span{white-space:nowrap}
  .rp-legend{display:flex;flex-wrap:wrap;align-items:center;gap:2.7mm}
  .rp-legend span{display:inline-flex;align-items:center;gap:.9mm;white-space:nowrap}
  .rp-legend i{height:2mm;width:2mm}
- .rp-legend i.rp-delay-key{height:1.3mm;width:3.2mm;border:.4px solid #9f4150;background:#ed9faa;border-radius:0}
+ .rp-legend i.rp-delay-key{height:1.3mm;width:3.2mm;border:.4px solid #9f4150;background:#d63043;border-radius:0}
  @media screen{.rp-sheet{margin:0 auto 7mm;outline:1px solid #d5dce5;box-shadow:0 3px 12px #e0e6ed}}
  `;
  printWindow('DYDEM - '+categoryName()+' · 4 semanas por hoja',pages.join('').replaceAll('__TOTAL__',String(pages.length)),css,true);
