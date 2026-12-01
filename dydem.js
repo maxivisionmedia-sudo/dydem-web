@@ -1207,7 +1207,7 @@ function timelineHTML(print=false,compact=false,mobile=isMobileTimeline()&&!prin
   const revised=due.revised?`<span class="tl-revised" style="left:${pos(d.day(due.revised)+.5)}%" title="Segunda terminación propuesta · ${due.revised}">②</span>`:'';
   const actual=real!==null?`<span class="tl-actual-marker" style="left:${pos(real+.5)}%" title="Fin real de obra: ${t.workCompletedDate}">◆</span>`:'';
   const cells=Array.from({length:d.total},(_,i)=>`<div class="tl-background-cell ${i%7===0?'week-start':''} ${Math.floor(i/7)%2===0?'week-blue':'week-white'} ${mobile&&d.lo+i===todayDay?'is-today':''}"></div>`).join('');
-  return `<div class="tl-row-ref" data-timeline-activity="${t.id}"><div class="tl-row-cells">${cells}</div>${card}${red}${revised}${actual}</div>`;
+  return `<div class="tl-row-ref${red?' has-overrun':''}" data-timeline-activity="${t.id}"><div class="tl-row-cells">${cells}</div>${card}${red}${revised}${actual}</div>`;
  }).join('');
  return `<div class="tl-reference-grid ${compact?'tl-compact':''} ${mobile?'tl-mobile-view':''}" style="--day-count:${d.total}">${head}${rows}${todayVisible?`<span class="tl-today-continuous" style="left:${pos(todayDay+.5)}%"></span>`:''}</div>`;
 }
@@ -2005,7 +2005,7 @@ function pdfTimeline(){
     const annex=main?.days===1?String(t.annex||'').split('_')[0]:String(t.annex||'');
     const name=String(t.title||'Sin descripción'),short=main?.days<=2;
     const label=`<span class="rp-dot ${dot}"></span><b class="rp-annex">${esc(annex)}</b>${short?'':`<span class="rp-name">${esc(name)}</span>`}`;
-    const bar=main?`<div class="rp-bar ${cls} ${short?'rp-short':''} ${main.days===1?'rp-tiny':''} ${main.fromEarlier?'rp-from-previous':''} ${main.toLater?'rp-to-next':''}" style="left:${main.left}%;width:${main.width}%" title="${esc(t.annex)} · ${esc(name)} · ${esc(t.start||'Sin fecha')} – ${esc(t.end||'Sin fecha')} · ${progress}%">
+    const bar=main?`<div class="rp-bar ${cls} ${overrun?'rp-joined':''} ${short?'rp-short':''} ${main.days===1?'rp-tiny':''} ${main.fromEarlier?'rp-from-previous':''} ${main.toLater?'rp-to-next':''}" style="left:${main.left}%;width:${main.width}%" title="${esc(t.annex)} · ${esc(name)} · ${esc(t.start||'Sin fecha')} – ${esc(t.end||'Sin fecha')} · ${progress}%">
       <div class="rp-bar-label">${label}</div><span class="rp-progress"><span style="width:${progress}%"></span></span>
     </div>`:'';
     const late=overrun?`<div class="rp-delay ${overrun.fromEarlier?'rp-from-previous':''} ${overrun.toLater?'rp-to-next':''}" style="left:${overrun.left}%;width:${overrun.width}%" title="Retraso · ${esc(t.annex)}"></div>`:'';
@@ -2087,7 +2087,10 @@ function pdfTimeline(){
  .rp-pending .rp-progress>span{background:#e88050}
  .rp-finished .rp-progress>span{background:#17a66b}
  .rp-revised{position:absolute;z-index:4;color:#63369a;font-weight:bold;top:0;transform:translateX(-50%);background:white}
- .rp-delay{position:absolute;z-index:1;top:.8mm;bottom:.8mm;border:1px dashed #a94254;border-radius:1.5mm;background:#d63043}
+ .rp-bar.rp-joined{border-top-right-radius:0;border-bottom-right-radius:0}
+ .rp-delay{position:absolute;z-index:1;top:.8mm;bottom:.8mm;border:.7pt solid #af807a;border-radius:0 1.5mm 1.5mm 0;background:#ecd6d2}
+ .rp-delay.rp-to-next{border-right:0;border-radius:0}
+ .rp-delay.rp-from-previous{border-left:0}
  .rp-actual{position:absolute;z-index:5;top:.2mm;transform:translateX(-50%);font-size:8pt;color:#b22f38}
  .rp-today-line{position:absolute;top:18mm;bottom:0;border-left:1.3pt solid #06ab63;z-index:5;pointer-events:none;overflow:visible}
  .rp-today-line>b{position:absolute;left:0;top:-3mm;transform:translateX(-50%);background:#00ae68;color:white;font-weight:800;font-size:7.8pt;padding:1.15mm 1.5mm;border-radius:1.2mm;white-space:nowrap}
@@ -2099,7 +2102,7 @@ function pdfTimeline(){
  .rp-legend{display:flex;flex-wrap:wrap;align-items:center;gap:2.7mm}
  .rp-legend span{display:inline-flex;align-items:center;gap:.9mm;white-space:nowrap}
  .rp-legend i{height:2mm;width:2mm}
- .rp-legend i.rp-delay-key{height:1.3mm;width:3.2mm;border:.4px solid #9f4150;background:#d63043;border-radius:0}
+ .rp-legend i.rp-delay-key{height:1.3mm;width:3.2mm;border:.6pt solid #af807a;background:#ecd6d2;border-radius:0}
  @media screen{.rp-sheet{margin:0 auto 7mm;outline:1px solid #d5dce5;box-shadow:0 3px 12px #e0e6ed}}
  `;
  printWindow('DYDEM - '+categoryName()+' · 4 semanas por hoja',pages.join('').replaceAll('__TOTAL__',String(pages.length)),css,true);
