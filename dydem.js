@@ -32,7 +32,7 @@ async function selectCategory(name,discardAlreadyConfirmed=false){
  if(saveBusy||isDirty()&&!discardAlreadyConfirmed&&!confirm('¿Descartar los cambios pendientes y cambiar de rubro?')){renderCategoryPicker();return}
  activeCategory=name;storeSet(CATEGORY_SELECTION_KEY,name);criticalMode=false;activityListFilter='all';$('search').value='';
  $('critical-path-panel').hidden=true;$('category-create-form').hidden=true;
- closeAttachmentPreview();tasks=[];commentsByActivity.clear();commentDrafts.clear();commentFileRefsDrafts.clear();
+ closeAttachmentPreview();tasks=[];commentsByActivity.clear();commentDrafts.clear();deadlineDrafts.clear();commentFileRefsDrafts.clear();
  lastSynced.clear();revisions.clear();openStageByActivity.clear();
  selectedActivityId=null;renderCategoryPicker();render();
  await reloadActivities(true);
@@ -64,6 +64,7 @@ function migrate(t){
   verification:0,workCompletedDate:t.workCompletedDate||'',responsibles,approvals};
 }
 let tasks=[];
+const deadlineDrafts=new Map();
 let activityListFilter='all';
 const activityFocus=DydemActivityFocus;
 const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -217,7 +218,7 @@ function canEditAnyStep(){return names.some((_,i)=>canEditStep(i))}
 function canAddActivity(){return isAdmin()||(isCustom()&&accountPermissions().add===true)}
 function canDeleteActivity(){return isAdmin()||(isCustom()&&accountPermissions().delete===true)}
 function canPostComment(){return isAdmin()||(isCustom()&&accountPermissions().comment===true)}
-function stageForField(f){return (['title','start','end','revisedEnd','before','after','proposalDescription','workCategory'].includes(f))?0:f==='progress'||f==='workCompletedDate'?3:f==='evidenceProgress'?5:f==='completedDate'?6:-1}
+function stageForField(f){return (['title','start','end','before','after','proposalDescription','workCategory'].includes(f))?0:f==='progress'||f==='workCompletedDate'?3:f==='evidenceProgress'?5:f==='completedDate'?6:-1}
 function permissionChooser(prefix,p){
  const perms=p&&Array.isArray(p.steps)?p:emptyPermissions();
  const documentado=`<fieldset class="permission-documentado"><legend>6. Evidencia</legend>
@@ -284,7 +285,7 @@ async function loadAccount(){const {data:sessionData,error:sessionError}=await c
  if(isAdmin()&&!recoverMode)setTimeout(startup,150)}
 async function leaveAccount(signout=true){if(refreshTimer){clearInterval(refreshTimer);refreshTimer=null}if(subscription&&cloud){await cloud.removeChannel(subscription);subscription=null}if(signout&&cloud)await cloud.auth.signOut();currentAccount=null;activityListFilter='all';$('search').value='';loadSequence++;activeCategory='';workCategories=[];categoryRecords=[];allActivityIndex.clear();criticalMode=false;criticalActivities=[];criticalConfiguration.clear();criticalSelectedId=null;
  $('category-switcher').hidden=true;$('category-create-form').hidden=true;$('category-workspace').hidden=false;$('critical-path-panel').hidden=true;
- tasks=[];commentsByActivity.clear();pendingAttachmentIntents.clear();pendingFileRegistrations.clear();commentDrafts.clear();lastSynced.clear();revisions.clear();document.body.classList.remove('signed-in','viewer-mode','custom-mode');if($('welcome-user')){$('welcome-user').textContent='';$('welcome-user').hidden=true}$('access-gate').hidden=false;$('user-management').hidden=true;
+ tasks=[];commentsByActivity.clear();pendingAttachmentIntents.clear();pendingFileRegistrations.clear();commentDrafts.clear();deadlineDrafts.clear();lastSynced.clear();revisions.clear();document.body.classList.remove('signed-in','viewer-mode','custom-mode');if($('welcome-user')){$('welcome-user').textContent='';$('welcome-user').hidden=true}$('access-gate').hidden=false;$('user-management').hidden=true;
  if($('generated-invitation')){
   $('generated-invitation').hidden=true;
   $('generated-invitation-link').value='';
@@ -842,7 +843,7 @@ function activityFocusHTML(t){
  const badge=finished?'Finalizada':closure?'Cierre pendiente':late?'Obra atrasada':'';
  return `<div class="activity-focus ${next.mine?'activity-focus-mine':''}">
   <div class="activity-focus-meta"><span>Obra: <b>${activityFocus.progress(t)}%</b></span><span>${finished?'Estado':'Etapa'}: <b>${esc(finished?'Finalizada':activityStageLabel(activityFocus.stage(t)))}</b></span></div>
-  <div class="activity-focus-dates"><span>Fin original: ${esc(end)}</span>${deadlineNote(t)}${badge?`<span class="activity-focus-badge ${late?'is-overdue':closure?'is-closure':'is-finished'}">${esc(badge)}</span>`:''}</div>
+  <div class="activity-focus-dates"><span>Fin original: ${esc(end)}</span>${deadlineNote(t,true)}${badge?`<span class="activity-focus-badge ${late?'is-overdue':closure?'is-closure':'is-finished'}">${esc(badge)}</span>`:''}</div>
   ${!finished?`<div class="activity-next-action"><p>${esc(next.text)}</p><button type="button" class="btn secondary activity-open-stage" data-open-activity-stage="${next.stage}" data-id="${t.id}" aria-label="Abrir ${esc(activityStageLabel(next.stage))} de ${esc(t.annex||t.title)}">Abrir ${esc(activityStageLabel(next.stage))}</button></div>`:''}
  </div>`;
 }
@@ -919,22 +920,67 @@ function status(t){return t.steps[6]?'Terminado':Number(t.progress)>0?'En proces
 function isBuilt(t){return !t.steps[6]&&t.steps[3]===true}
 function selectOptions(self,selected){return '<option value="">Ninguna</option>'+[...allActivityIndex.values()].filter(t=>t.id!==self).map(t=>`<option value="${t.id}" ${String(selected)===String(t.id)?'selected':''}>#${t.id} — ${esc(t.title.slice(0,65))}</option>`).join('')}
 
-function deadlineNote(t){
- const due=activityFocus.deadline(t);
- return (due.revised?`<small>Segunda terminación propuesta · ${esc(due.revised)}</small>`:'')+
+function deadlineNote(t,latestOnly=false){
+ const due=activityFocus.deadline(t),dates=latestOnly?due.proposals.slice(-1):due.proposals;
+ return dates.map(p=>`<small>Propuesta ${p.number} · ${esc(p.date)}</small>`).join('')+
   (due.days?`<small class="deadline-note">${due.days} día${due.days===1?'':'s'} de retraso ${due.overdue?'hasta hoy':'al terminar'}</small>`:'');
 }
+function proposalMarker(proposal,css,left){
+ const label='Propuesta '+proposal.number+' · '+proposal.date;
+ return `<span class="${css}" style="left:${left}" data-proposal="${proposal.number}" title="${label}" aria-label="${label}">${proposal.number}</span>`;
+}
 function revisedEndField(t){
- const due=activityFocus.deadline(t);
- if(!due.overdue)return deadlineNote(t);
- const min=new Date(Date.parse(due.original+'T00:00:00Z')+86400000).toISOString().slice(0,10);
- return `<div class="field"><label for="revised-end-${t.id}">Segunda fecha propuesta de terminación (opcional)</label>
-  <input type="date" id="revised-end-${t.id}" data-id="${t.id}" data-field="revisedEnd" min="${min}" value="${esc(due.revised)}"></div>`;
+ const due=activityFocus.deadline(t),history=deadlineNote(t);
+ if(!due.canAppend)return history;
+ const min=new Date(Date.parse(due.current+'T00:00:00Z')+86400000).toISOString().slice(0,10);
+ const number=due.proposals.length+2,draft=deadlineDrafts.get(t.id);
+ return history+`<div class="field proposal-next"><label for="revised-end-${t.id}">Fecha de terminación · Propuesta ${number}</label>
+  <div><input type="date" id="revised-end-${t.id}" data-deadline-for="${t.id}" data-previous="${due.current}" min="${min}" value="${esc(draft?.previous===due.current?draft.date:'')}" required>
+  <button type="button" class="btn secondary" data-append-deadline data-id="${t.id}">Añadir propuesta ${number}</button></div></div>`;
+}
+async function appendDeadline(t){
+ if(!canEditStep(0))return;
+ const input=$('revised-end-'+t.id);
+ if(!input||!input.reportValidity())return;
+ const due=activityFocus.deadline(t),date=input.value;
+ if(!due.canAppend||input.dataset.previous!==due.current||!activityFocus.validDate(date)||date<=due.current){
+  alert('Comprueba el plazo vigente y selecciona una fecha posterior.');render();return;
+ }
+ if(saveBusy){syncState('Guardando cambios. Vuelve a pulsar Añadir propuesta al terminar.');return}
+ const id=Number(t.id),snapshot=JSON.parse(lastSynced.get(id));
+ if(activityFocus.deadline(snapshot).current!==due.current){alert('Guarda la fecha vigente antes de añadir otra propuesta.');return}
+ if(due.proposals.length)snapshot.additionalEnds=[...(snapshot.additionalEnds||[]),date];
+ else snapshot.revisedEnd=date;
+ saveBusy=true;syncState('Guardando propuesta…',false,true);
+ try{
+  const {data,error}=await cloud.rpc('update_activity',{p_id:id,p_expected_revision:revisions.get(id),p_data:snapshot});
+  if(error)throw error;
+  if(task(id)!==t)return;
+  const saved=migrate({...data.data,id});
+  t.revisedEnd=saved.revisedEnd;
+  if(saved.additionalEnds)t.additionalEnds=saved.additionalEnds;
+  revisions.set(id,data.revision);lastSynced.set(id,JSON.stringify(saved));deadlineDrafts.delete(id);
+  syncState('Propuesta '+(due.proposals.length+2)+' guardada');
+ }catch(error){
+  syncState('No se pudo confirmar la propuesta',true);
+  alert('No se pudo confirmar la nueva fecha. '+messageError(error));
+  refreshQueued=true;
+ }finally{
+  saveBusy=false;
+  if(task(id)===t){
+   render();
+   if(savePending||isDirty())await save();
+   else if(refreshQueued)await reloadActivities().catch(()=>syncState('Sincronización pendiente',true));
+  }
+ }
 }
 function timelineData(){
  const valid=x=>/^\d{4}-\d{2}-\d{2}$/.test(x||'')&&!isNaN(Date.parse(x+'T00:00:00Z'));
  const day=x=>Math.round(Date.parse(x+'T00:00:00Z')/86400000);
- const wi=weekInfo(),today=activityFocus.todayISO(),values=tasks.flatMap(t=>[t.start,t.end,t.revisedEnd,t.workCompletedDate,activityFocus.deadline(t,today).until]).filter(valid).concat([wi.start,wi.end,today]).map(day);
+ const wi=weekInfo(),today=activityFocus.todayISO(),values=tasks.flatMap(t=>{
+  const due=activityFocus.deadline(t,today);
+  return [t.start,t.end,due.revised,t.workCompletedDate,due.until];
+ }).filter(valid).concat([wi.start,wi.end,today]).map(day);
  let lo=Math.min(...values),hi=Math.max(...values);
  lo-=(new Date(lo*86400000).getUTCDay()+6)%7;
  hi+=6-(new Date(hi*86400000).getUTCDay()+6)%7;
@@ -1204,7 +1250,7 @@ function timelineHTML(print=false,compact=false,mobile=isMobileTimeline()&&!prin
   const card=`<div ${print?'':`data-jump="${t.id}"`} class="tl-project-card ${!print&&needsMyApproval(t)?'needs-my-approval':''} ${status(t)==='Por empezar'?'tl-pending':status(t)==='Terminado'?'tl-finished':isBuilt(t)?'tl-built':'tl-active'}" style="left:${pos(cardStart)}%;width:${width(span)}%" title="Proyectado: ${esc(t.start||'Sin fecha')} a ${esc(t.end||'Sin fecha')} · Avance: ${progress}%"><div class="tl-card-top"><div class="tl-card-title">${statusDot(t)}${label}</div></div>${print?`<div class="tl-card-percent">Obra a: ${progress}%</div>`:''}<div class="tl-card-progress"><div style="width:${progress}%"></div></div></div>`;
   const delayLabel=due.days+' día'+(due.days===1?'':'s')+' de retraso';
   const red=due.days?`<div class="tl-delay tl-overrun" style="left:${pos(end+1)}%;width:${width(due.days)}%" title="${delayLabel} · ${due.original} a ${due.until}" aria-label="${delayLabel}"><span>${delayLabel}</span></div>`:'';
-  const revised=due.revised?`<span class="tl-revised" style="left:${pos(d.day(due.revised)+.5)}%" title="Segunda terminación propuesta · ${due.revised}">②</span>`:'';
+  const revised=due.proposals.map(p=>proposalMarker(p,'tl-revised',pos(d.day(p.date)+.5)+'%')).join('');
   const actual=real!==null?`<span class="tl-actual-marker" style="left:${pos(real+.5)}%" title="Fin real de obra: ${t.workCompletedDate}">◆</span>`:'';
   const cells=Array.from({length:d.total},(_,i)=>`<div class="tl-background-cell ${i%7===0?'week-start':''} ${Math.floor(i/7)%2===0?'week-blue':'week-white'} ${mobile&&d.lo+i===todayDay?'is-today':''}"></div>`).join('');
   return `<div class="tl-row-ref${red?' has-overrun':''}" data-timeline-activity="${t.id}"><div class="tl-row-cells">${cells}</div>${card}${red}${revised}${actual}</div>`;
@@ -1589,6 +1635,7 @@ $('board').addEventListener('click',async e=>{
  const b=e.target.closest('button');if(!b)return;
  const t=task(b.dataset.id||b.dataset.delete||b.dataset.rename||b.dataset.collapse);
  if(!t)return;
+ if(b.hasAttribute('data-append-deadline')){await appendDeadline(t);return}
  if(b.dataset.collapse){
   const id=String(t.id);
   if(collapsedActivities.has(id))collapsedActivities.delete(id);
@@ -1626,6 +1673,7 @@ document.addEventListener('toggle',event=>{
 },true);
 $('board').addEventListener('input',event=>{
  const el=event.target;
+ if(el.dataset.deadlineFor)deadlineDrafts.set(Number(el.dataset.deadlineFor),{previous:el.dataset.previous,date:el.value});
  if(el.matches('textarea[data-comment-input]'))commentDrafts.set((el.dataset.commentThread||'notes')+':'+Number(el.dataset.commentInput),el.value);
  if(el.matches('select[data-comment-refs]'))commentFileRefsDrafts.set('dudas:'+Number(el.dataset.commentRefs),[...el.selectedOptions].map(o=>o.value));
  if(el.matches('textarea[data-field="proposalDescription"]')&&isAdmin()){
@@ -1727,12 +1775,7 @@ $('board').addEventListener('change',e=>{
   const field=el.dataset.field,stage=stageForField(field);
   if(!canEditStep(stage))return;
   const value=el.value;
-  if(field==='revisedEnd'){
-   if(!activityFocus.overdue(t)||value&&(!activityFocus.validDate(value)||value<=t.end)){
-    alert('Selecciona una segunda fecha posterior a la terminación original vencida.');render();return;
-   }
-   if(value)t.revisedEnd=value;else delete t.revisedEnd;
-  }else if(field==='evidenceProgress'){
+  if(field==='evidenceProgress'){
    if(!isAdmin())return;
    t.evidenceProgress=Math.max(0,Math.min(100,Number(value)||0));
   }else if(field==='progress'){
@@ -1938,7 +1981,7 @@ function pdf(){
   const current=t.steps[6]?'Finalizado':names[Math.max(0,t.steps.findIndex(x=>!x))];
   return `<section class="activity"><h2>Anexo ${esc(t.annex)} · ${esc(t.title)}</h2><table>
   ${tr('Semana de alta',t.weekStart+' al '+t.weekEnd)}${tr('Etapa actual',current)}${tr('Estado',status(t))}
-  ${tr('Inicio tentativo',t.start)}${tr('Terminación propuesta original',t.end)}${t.revisedEnd?tr('Segunda terminación propuesta',t.revisedEnd):''}${activityFocus.deadline(t).days?tr('Días de retraso',activityFocus.deadline(t).days):''}
+  ${tr('Inicio tentativo',t.start)}${tr('Terminación propuesta original',t.end)}${activityFocus.deadline(t).proposals.map(p=>tr('Terminación propuesta '+p.number,p.date)).join('')}${activityFocus.deadline(t).days?tr('Días de retraso',activityFocus.deadline(t).days):''}
   ${tr('Actividad previa',t.before?task(t.before)?.annex||t.before:'Ninguna')}
   ${tr('Actividad posterior',t.after?task(t.after)?.annex||t.after:'Ninguna')}
   ${tr('Revisión · Usuarios Responsables',approvalText(t,1))}
@@ -1973,13 +2016,13 @@ function pdfTimeline(){
   const planned=a!==null&&b!==null&&b>=a;
   const due=activityFocus.deadline(t,todayISO);
   return {t,from:planned?a:real!==null?real:d.lo,to:planned?b:real!==null?real:d.lo,
-   real,revised:due.revised?d.day(due.revised):null,delayStart:due.days?b+1:null,
+   real,proposals:due.proposals.map(p=>({...p,day:d.day(p.date)})),delayStart:due.days?b+1:null,
    delayEnd:due.until?d.day(due.until):null,undated:!planned&&real===null};
  });
  const weeksCount=Math.max(1,Math.ceil(d.weeks.length/WEEKS)),pages=[];
  for(let block=0;block<weeksCount;block++){
   const from=d.lo+block*DAYS,to=from+DAYS-1;
-  const visible=records.filter(r=>clip(r.from,r.to,from)||clip(r.delayStart,r.delayEnd,from)||clip(r.revised,r.revised,from));
+  const visible=records.filter(r=>clip(r.from,r.to,from)||clip(r.delayStart,r.delayEnd,from)||r.proposals.some(p=>p.day>=from&&p.day<=to));
   const parts=Math.max(1,Math.ceil(visible.length/MAX_ROWS));
   for(let part=0;part<parts;part++){
    const chosen=visible.slice(part*MAX_ROWS,(part+1)*MAX_ROWS);
@@ -2011,7 +2054,7 @@ function pdfTimeline(){
     const late=overrun?`<div class="rp-delay ${overrun.fromEarlier?'rp-from-previous':''} ${overrun.toLater?'rp-to-next':''}" style="left:${overrun.left}%;width:${overrun.width}%" title="Retraso · ${esc(t.annex)}"></div>`:'';
     const actual=r.real!==null&&r.real>=from&&r.real<=to?
       `<span class="rp-actual" style="left:${pct(r.real-from+.5)}%" title="Fin real: ${esc(t.workCompletedDate)}">◆</span>`:'';
-    const revision=r.revised!==null&&r.revised>=from&&r.revised<=to?`<span class="rp-revised" style="left:${pct(r.revised-from+.5)}%" title="Segunda propuesta ${esc(t.revisedEnd)}">②</span>`:'';
+    const revision=r.proposals.filter(p=>p.day>=from&&p.day<=to).map(p=>proposalMarker(p,'rp-revised',pct(p.day-from+.5)+'%')).join('');
     const missing=r.undated?'<span class="rp-undated-label">Sin fechas</span>':'';
     const continuedLabel=!main&&(overrun||revision)?`<span class="rp-continuation-label">#${esc(t.id)} · ${esc(annex)} · ${esc(name)}</span>`:'';
     return `<div class="rp-row" data-activity="${esc(t.id)}"><div class="rp-cells">${bg}</div>${late}${bar}${actual}${revision}${missing}${continuedLabel}</div>`;
@@ -2032,7 +2075,7 @@ function pdfTimeline(){
      <span><i class="rp-active-dot"></i>En proceso</span>
      <span><i class="rp-done-dot"></i>Obra terminada</span>
      <span><i class="rp-finished-key"></i>Finalizado</span>
-     <span><i class="rp-delay-key"></i>Retraso desde el fin original</span><span style="color:#63369a">② Segunda propuesta</span>
+     <span><i class="rp-delay-key"></i>Retraso desde el fin original</span><span style="color:#63369a">② ③ … Fechas propuestas</span>
     </div><span>${footerCount} · Página ${number} de __TOTAL__</span></footer>
    </section>`);
   }
@@ -2086,7 +2129,7 @@ function pdfTimeline(){
  .rp-progress>span{display:block;height:100%;background:#317bcc;border-radius:.7mm}
  .rp-pending .rp-progress>span{background:#e88050}
  .rp-finished .rp-progress>span{background:#17a66b}
- .rp-revised{position:absolute;z-index:4;color:#63369a;font-weight:bold;top:0;transform:translateX(-50%);background:white}
+ .rp-revised{position:absolute;z-index:6;color:#542e81;font:bold 6.5pt/1 Arial;bottom:.1mm;transform:translateX(-50%);background:#faf6ff;border:.55pt solid #764a9e;border-radius:2.1mm;min-width:3.5mm;padding:.2mm .4mm;text-align:center}
  .rp-bar.rp-joined{border-top-right-radius:0;border-bottom-right-radius:0}
  .rp-delay{position:absolute;z-index:1;top:.8mm;bottom:.8mm;border:.7pt solid #af807a;border-radius:0 1.5mm 1.5mm 0;background:#ecd6d2}
  .rp-delay.rp-to-next{border-right:0;border-radius:0}
