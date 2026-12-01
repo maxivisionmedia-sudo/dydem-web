@@ -1015,11 +1015,26 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
 .critical-calculation-help ol{padding-left:19px}.critical-calculation-help li{margin-bottom:6px}
 .critical-calculation-help p:last-child{margin-bottom:0}
 @media(max-width:720px){.critical-terms{grid-template-columns:1fr}}
-.deadline-note{color:#a2162b;font-weight:700}
-.tl-reference-grid .tl-delay.tl-overrun{background:#ce263d;border-color:#a1192b;color:white}
+/* Shared colors for overdue periods and their keys. */
+:root{--delay-fill:#ecd6d2;--delay-edge:#af807a;--delay-ink:#714e4c}
+.deadline-note{color:var(--delay-ink);font-weight:600}
+.tl-reference-grid .tl-row-ref.has-overrun .tl-project-card{border-top-right-radius:0;border-bottom-right-radius:0}
+.tl-reference-grid .tl-row-ref.has-overrun .tl-delay.tl-overrun{
+ background:var(--delay-fill);border:1px solid var(--delay-edge);border-left:0;
+ border-radius:0 7px 7px 0;color:var(--delay-ink);font-weight:600
+}
+.critical-key.key-delay{background:var(--delay-fill);border-color:var(--delay-edge)}
 .tl-revised,.critical-revised{position:absolute;z-index:4;transform:translateX(-50%);line-height:1;color:#542e81;background:white;border:1px solid #764a9e;border-radius:9px;font-size:12px;font-weight:700}
 .tl-revised{bottom:1px}.critical-revised{bottom:0}
-.critical-delay{position:absolute;bottom:3px;height:5px;background:#d52236;border-radius:1px;z-index:2}
+.critical-rail{--plan-top:9px;--plan-height:24px}
+.critical-rail.has-forecast{min-height:52px;--plan-top:22px}
+.critical-rail.has-forecast .critical-bar{top:3px;height:15px;line-height:13px;padding:0 5px;font-size:10px}
+.critical-rail.ends-at-delay .critical-bar{border-top-right-radius:0;border-bottom-right-radius:0}
+.critical-original,.critical-delay{position:absolute;box-sizing:border-box;top:var(--plan-top);height:var(--plan-height);
+ display:flex;align-items:center;overflow:hidden;white-space:nowrap;font-size:11px;font-weight:600;cursor:pointer}
+.critical-original{background:#d8e3ef;color:#36516c;border:1px solid #8da1b7;border-radius:6px 0 0 6px;padding:0 5px}
+.critical-delay{background:var(--delay-fill);color:var(--delay-ink);border:1px solid var(--delay-edge);border-radius:0 6px 6px 0;justify-content:center}
+.critical-revised{z-index:3}
 </style></head><body><div id="access-gate"><div class="access-box"><h2 id="access-title">Acceso a DYDEM en línea</h2><p id="access-help">Inicia sesión con el correo electrónico de tu cuenta.</p><form id="access-form"><label>Correo electrónico<input id="access-user" type="email" required autocomplete="username" placeholder="usuario@empresa.com"></label><label>Contraseña<input id="access-pass" type="password" required autocomplete="current-password"></label><p id="access-error" role="alert"></p><button class="btn" type="submit" id="access-submit">Iniciar sesión</button></form><form id="invite-activation" hidden>
  <h3>Registro de usuario DYDEM</h3>
  <p id="invite-registration-description" class="invite-activation-description">Regístrate únicamente con el enlace de invitación autorizado por el Administrador. Se puede utilizar una sola vez.</p>
@@ -1081,7 +1096,7 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
  <p id="category-create-error" class="error" role="status"></p>
 </form>
 <div id="category-workspace">
-<section class="stats"><div class="stat"><small>Total</small><b id="total"></b></div><div class="stat"><small>Por empezar</small><b id="nstart"></b></div><div class="stat"><small>En proceso</small><b id="nprogress"></b></div><div class="stat"><small>Terminado</small><b id="ndone"></b></div></section><nav class="toolbar"><button class="btn admin-only" id="add">+ Agregar actividad</button><button class="btn secondary admin-only" id="save">Guardar cambios</button><button class="btn secondary admin-only" id="backup">Exportar respaldo JSON</button><button class="btn secondary admin-only" id="import">Importar respaldo</button><input type="file" id="importfile" accept="application/json,.json" hidden><button class="btn" id="pdf">Reporte de actividades (PDF)</button><button class="btn" id="pdf-timeline">Cronograma (PDF horizontal)</button></nav><section class="timeline-panel"><h2>Línea de tiempo · Cronograma semanal</h2><p class="muted">Tarjetas naranja/rojo: por empezar · Verde: terminado · Barra de avance · Extensión roja: retraso desde el fin original hasta hoy o hasta el fin real · ②: segunda fecha de terminación · Línea verde: hoy · ◆: fecha real de compleción. Pulsa una barra para ir a la actividad, o pulsa el nombre/anexo de una actividad de la lista para regresar al cronograma. Un halo temporal identifica la selección.</p><div style="display:flex;gap:8px;align-items:center;margin:8px 0"><button class="btn secondary" id="timeline-mode" type="button">Vista compacta</button><span class="muted">Completa: días amplios · Compacta: días estrechos</span></div><p class="mobile-scroll-hint">Desliza el cronograma a los lados para ver otros días. Toca una barra para abrir la actividad; toca su nombre o anexo en la lista para volver aquí.</p><div class="timeline-scroll" id="timeline"></div></section><section class="activity-list-tools" aria-labelledby="activity-list-heading">
+<section class="stats"><div class="stat"><small>Total</small><b id="total"></b></div><div class="stat"><small>Por empezar</small><b id="nstart"></b></div><div class="stat"><small>En proceso</small><b id="nprogress"></b></div><div class="stat"><small>Terminado</small><b id="ndone"></b></div></section><nav class="toolbar"><button class="btn admin-only" id="add">+ Agregar actividad</button><button class="btn secondary admin-only" id="save">Guardar cambios</button><button class="btn secondary admin-only" id="backup">Exportar respaldo JSON</button><button class="btn secondary admin-only" id="import">Importar respaldo</button><input type="file" id="importfile" accept="application/json,.json" hidden><button class="btn" id="pdf">Reporte de actividades (PDF)</button><button class="btn" id="pdf-timeline">Cronograma (PDF horizontal)</button></nav><section class="timeline-panel"><h2>Línea de tiempo · Cronograma semanal</h2><p class="muted">Tarjetas naranja/rojo: por empezar · Verde: terminado · Barra de avance · Tramo rosa: retraso desde el fin original hasta hoy o hasta el fin real · ②: segunda fecha de terminación · Línea verde: hoy · ◆: fecha real de compleción. Pulsa una barra para ir a la actividad, o pulsa el nombre/anexo de una actividad de la lista para regresar al cronograma. Un halo temporal identifica la selección.</p><div style="display:flex;gap:8px;align-items:center;margin:8px 0"><button class="btn secondary" id="timeline-mode" type="button">Vista compacta</button><span class="muted">Completa: días amplios · Compacta: días estrechos</span></div><p class="mobile-scroll-hint">Desliza el cronograma a los lados para ver otros días. Toca una barra para abrir la actividad; toca su nombre o anexo en la lista para volver aquí.</p><div class="timeline-scroll" id="timeline"></div></section><section class="activity-list-tools" aria-labelledby="activity-list-heading">
  <div class="activity-list-heading"><h2 id="activity-list-heading">Actividades del rubro</h2>
   <label class="activity-search">Buscar actividad<input id="search" type="search" placeholder="Nombre, anexo o número" autocomplete="off"></label></div>
  <div id="activity-filters" class="activity-filters" role="group" aria-label="Filtrar la lista de actividades">
@@ -1118,4 +1133,4 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
   <div class="attachment-preview-actions"><button type="button" class="btn" id="attachment-preview-download" data-download="" data-id="">Descargar archivo</button><button type="button" class="btn secondary" id="attachment-preview-close-bottom">Cerrar</button></div>
  </div>
 </div>
-<script src="./config.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script><script src="./dydem-activity-focus.js?v=20261201-plazos"></script><script src="./dydem.js?v=20261201-plazos"></script><script src="./dydem-critical.js?v=20261201-plazos"></script></body></html>
+<script src="./config.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script><script src="./dydem-activity-focus.js?v=20261201-plazos"></script><script src="./dydem.js?v=20261201-tramos"></script><script src="./dydem-critical.js?v=20261201-tramos"></script></body></html>
