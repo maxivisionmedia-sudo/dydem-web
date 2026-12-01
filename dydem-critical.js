@@ -41,7 +41,7 @@ function computeCriticalCPM(rows,configuration){
   const t=r.data||r,conf=configuration.get(Number(r.id))||{};
   const due=activityFocus.deadline(t,todayISO),original=cgDateDay(due.original),revised=cgDateDay(due.revised);
   const delayStart=due.days?original+1:null,delayEnd=cgDateDay(due.until);
-  const start=cgDateDay(t.start),end=revised??original,duration=start!==null&&end!==null&&end>=start?end-start+1:null;
+  const start=cgDateDay(t.start),end=revised??original,duration=start!==null&&original!==null&&original>=start&&end!==null&&end>=start?end-start+1:null;
   const proposals=due.proposals.map(p=>({...p,day:cgDateDay(p.date)}));
   return {id:Number(r.id),t,conf,due,original,revised,proposals,delayStart,delayEnd,included:conf.included!==false,
    predecessors:Array.isArray(conf.predecessors)?conf.predecessors.map(Number):[],start,end,duration,
@@ -315,17 +315,26 @@ function renderCriticalInspector(result=computeCriticalCPM(criticalActivities,cr
  </form>`;
  updatePredecessorChoices();
 }
+async function criticalPages(query){
+ const records=[];
+ for(let offset=0;;offset+=500){
+  const {data,error}=await query().range(offset,offset+499);
+  if(error)throw error;
+  records.push(...data);
+  if(data.length<500)return records;
+ }
+}
 async function loadCriticalPath(){
  if(!isAdmin())return;
- $('critical-gantt').innerHTML='<p style="padding:18px">Consultando los rubros y sus actividades…</p>';
+ const account=currentAccount;
+ if(!$('critical-gantt').querySelector('.critical-chart'))$('critical-gantt').innerHTML='<p style="padding:18px">Consultando las actividades…</p>';
  const [data,config]=await Promise.all([
-  cloud.from('activities').select('id,data,revision').is('deleted_at',null).order('id',{ascending:true}),
-  cloud.from('dydem_critical_config').select('activity_id,included,predecessors')
+  criticalPages(()=>cloud.from('activities').select('id,data,revision').is('deleted_at',null).order('id')),
+  criticalPages(()=>cloud.from('dydem_critical_config').select('activity_id,included,predecessors').order('activity_id'))
  ]);
- if(data.error)throw data.error;
- if(config.error)throw config.error;
- criticalActivities=(data.data||[]).map(r=>({...r,id:Number(r.id)}));
- criticalConfiguration=new Map((config.data||[]).map(x=>[Number(x.activity_id),{included:x.included,predecessors:x.predecessors||[]}]));
+ if(currentAccount!==account||!criticalMode)return;
+ criticalActivities=data.map(r=>({...r,id:Number(r.id)}));
+ criticalConfiguration=new Map(config.map(x=>[Number(x.activity_id),{included:x.included,predecessors:x.predecessors||[]}]));
  if(criticalSelectedId&&!criticalActivities.some(n=>n.id===Number(criticalSelectedId)))criticalSelectedId=null;
  renderCriticalGantt();
 }
@@ -390,6 +399,7 @@ async function cgSave(activityId,included,predecessors,feedback){
  if(error)throw error;
  if(!data||Number(data.activity_id)!==Number(activityId))throw Error('No se confirmó la configuración');
  criticalConfiguration.set(Number(activityId),{included:data.included,predecessors:data.predecessors||[]});
+ if(configuredLinks!==null)configuredLinks[Number(activityId)]={ids:data.predecessors||[],unavailable:false};
  renderCriticalGantt();
  if(feedback&&$('critical-edit-status'))$('critical-edit-status').textContent=feedback;
 }
