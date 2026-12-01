@@ -309,7 +309,7 @@ async function reloadComments(projectId=WORKSPACE_ID){
 }
 async function reloadActivities(force=false){
  if(!isSignedIn())return;
- if((saveBusy||isDirty())&&!force){refreshQueued=true;return}
+ if((saveBusy||activeDateResize||isDirty())&&!force){refreshQueued=true;return}
  const token=++loadSequence;
  syncState('Actualizando…',false,true);
  try{await reconcileAttachmentIntents()}catch(err){console.warn(messageError(err))}
@@ -326,7 +326,12 @@ async function reloadActivities(force=false){
  await reloadComments();
  try{await loadResponsibleUsers()}catch(err){console.warn(messageError(err))}
  if(token!==loadSequence||!isSignedIn())return;
- if(saveBusy||(!force&&isDirty())){refreshQueued=true;return}
+ if(saveBusy||activeDateResize||(!force&&isDirty())){refreshQueued=true;return}
+ if(criticalMode&&criticalActivities.length){
+  const prior=new Map(criticalActivities.map(r=>[r.id,r.revision]));
+  const changed=prior.size!==records.length||records.some(r=>prior.get(Number(r.id))!==r.revision);
+  if(changed){criticalActivities=records.map(r=>({...r,id:Number(r.id)}));renderCriticalGantt()}
+ }
  allActivityIndex=new Map(records.map(r=>[Number(r.id),migrate({...r.data,id:Number(r.id)})]));
  const data=records.filter(r=>(r.data.workCategory||'')===activeCategory);
  tasks=data.map(r=>allActivityIndex.get(Number(r.id)));if(!collapsePreferencesInitialized){const saved=storeGet(COLLAPSE_KEY);if(saved===null){tasks.forEach(t=>collapsedActivities.add(String(t.id)));persistCollapsed()}collapsePreferencesInitialized=true}lastSynced=new Map(tasks.map(t=>[Number(t.id),JSON.stringify(t)]));revisions=new Map(data.map(r=>[Number(r.id),r.revision]));render();syncState('Actualizado');refreshQueued=false}
@@ -949,26 +954,37 @@ async function appendDeadline(t){
  if(saveBusy){syncState('Guardando cambios. Vuelve a pulsar Añadir propuesta al terminar.');return}
  const id=Number(t.id),snapshot=JSON.parse(lastSynced.get(id));
  if(activityFocus.deadline(snapshot).current!==due.current){alert('Guarda la fecha vigente antes de añadir otra propuesta.');return}
- if(due.proposals.length)snapshot.additionalEnds=[...(snapshot.additionalEnds||[]),date];
- else snapshot.revisedEnd=date;
- saveBusy=true;syncState('Guardando propuesta…',false,true);
+ const fields=resizeFields(snapshot,due,'end',date);
+ await persistScheduleFields({id,data:snapshot,revision:revisions.get(id)},fields,'Propuesta '+(due.proposals.length+2)+' guardada');
+}
+async function persistScheduleFields(record,fields,success){
+ if(saveBusy||!canEditStep(0))return;
+ const {id}=record,account=currentAccount;
+ saveBusy=true;syncState('Guardando fechas…',false,true);
  try{
-  const {data,error}=await cloud.rpc('update_activity',{p_id:id,p_expected_revision:revisions.get(id),p_data:snapshot});
+  const {data,error}=await cloud.rpc('update_activity',{p_id:id,p_expected_revision:record.revision,p_data:{...record.data,...fields}});
   if(error)throw error;
-  if(task(id)!==t)return;
-  const saved=migrate({...data.data,id});
-  t.revisedEnd=saved.revisedEnd;
-  if(saved.additionalEnds)t.additionalEnds=saved.additionalEnds;
-  revisions.set(id,data.revision);lastSynced.set(id,JSON.stringify(saved));deadlineDrafts.delete(id);
-  syncState('Propuesta '+(due.proposals.length+2)+' guardada');
+  if(currentAccount!==account)return;
+  ++loadSequence; // Discard any activity list fetched before this write.
+  const saved=migrate({...data.data,id}),local=task(id);
+  // Preserve unrelated unsaved edits while accepting the server's new revision.
+  const previous=lastSynced.has(id)?JSON.parse(lastSynced.get(id)):null;
+  if(local)for(const key of Object.keys(saved)){
+   if(!previous||JSON.stringify(local[key])===JSON.stringify(previous[key]))local[key]=saved[key];
+  }
+  if(previous){revisions.set(id,data.revision);lastSynced.set(id,JSON.stringify(saved))}
+  const row=criticalActivities.find(r=>r.id===id);
+  if(row){row.data=data.data;row.revision=data.revision}
+  deadlineDrafts.delete(id);syncState(success);
  }catch(error){
-  syncState('No se pudo confirmar la propuesta',true);
-  alert('No se pudo confirmar la nueva fecha. '+messageError(error));
-  refreshQueued=true;
+  if(currentAccount===account){
+   syncState('No se pudieron confirmar las fechas',true);
+   alert('No se guardó el ajuste. '+messageError(error));refreshQueued=true;
+  }
  }finally{
   saveBusy=false;
-  if(task(id)===t){
-   render();
+  if(currentAccount===account){
+   render();if(criticalMode)renderCriticalGantt();
    if(savePending||isDirty())await save();
    else if(refreshQueued)await reloadActivities().catch(()=>syncState('Sincronización pendiente',true));
   }
@@ -1252,8 +1268,10 @@ function timelineHTML(print=false,compact=false,mobile=isMobileTimeline()&&!prin
   const red=due.days?`<div class="tl-delay tl-overrun" style="left:${pos(end+1)}%;width:${width(due.days)}%" title="${delayLabel} · ${due.original} a ${due.until}" aria-label="${delayLabel}"><span>${delayLabel}</span></div>`:'';
   const revised=due.proposals.map(p=>proposalMarker(p,'tl-revised',pos(d.day(p.date)+.5)+'%')).join('');
   const actual=real!==null?`<span class="tl-actual-marker" style="left:${pos(real+.5)}%" title="Fin real de obra: ${t.workCompletedDate}">◆</span>`:'';
+  const editable=!print&&projected&&dateResizeAllowed(t,due);
+  const editRange=editable?dateResizeRange(t,due,pos(start)+'%',width(d.day(due.current)-start+1)+'%',due.revised?'proposal-lane':''):'';
   const cells=Array.from({length:d.total},(_,i)=>`<div class="tl-background-cell ${i%7===0?'week-start':''} ${Math.floor(i/7)%2===0?'week-blue':'week-white'} ${mobile&&d.lo+i===todayDay?'is-today':''}"></div>`).join('');
-  return `<div class="tl-row-ref${red?' has-overrun':''}" data-timeline-activity="${t.id}"><div class="tl-row-cells">${cells}</div>${card}${red}${revised}${actual}</div>`;
+  return `<div class="tl-row-ref${red?' has-overrun':''}" data-timeline-activity="${t.id}" ${editable&&due.revised?'data-edit-lane="true"':''}><div class="tl-row-cells">${cells}</div>${card}${red}${revised}${actual}${editRange}</div>`;
  }).join('');
  return `<div class="tl-reference-grid ${compact?'tl-compact':''} ${mobile?'tl-mobile-view':''}" style="--day-count:${d.total}">${head}${rows}${todayVisible?`<span class="tl-today-continuous" style="left:${pos(todayDay+.5)}%"></span>`:''}</div>`;
 }
@@ -1344,6 +1362,7 @@ window.addEventListener('resize',()=>{
  if(host)host.innerHTML=timelineHTML(false,compactTimeline,mobile);
 });
 function render(){
+ if(activeDateResize?.host.id==='timeline')finishDateResize(false);
  if(criticalMode&&typeof renderCriticalGantt==='function'&&criticalDisplayDate!==activityFocus.todayISO())renderCriticalGantt();
  rememberOpenStages();
  const w=weekInfo();
