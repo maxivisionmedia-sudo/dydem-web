@@ -10,13 +10,24 @@
   const stamp=Date.parse(value+'T00:00:00Z');
   return Number.isFinite(stamp)&&new Date(stamp).toISOString().slice(0,10)===value;
  }
+ const mexicoDate=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'});
  function todayISO(now=new Date()){
-  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now);
+  const parts=mexicoDate.formatToParts(now);
   const value=type=>parts.find(p=>p.type===type).value;
   return value('year')+'-'+value('month')+'-'+value('day');
  }
  const closure=t=>!finished(t)&&workDone(t);
- const overdue=(t,today=todayISO())=>!finished(t)&&!workDone(t)&&validDate(t.end)&&t.end<today;
+ function deadline(t,today=todayISO()){
+  const original=validDate(t.end)?t.end:'';
+  const revised=original&&validDate(t.revisedEnd)&&t.revisedEnd>original?t.revisedEnd:'';
+  const actual=[t.workCompletedDate,finished(t)?t.completedDate:''].find(v=>validDate(v)&&v<=today)||'';
+  const pending=!actual&&!finished(t)&&!workDone(t);
+  const overdue=!!original&&original<today&&pending;
+  const until=original&&(actual>original?actual:overdue?today:'');
+  const days=until?(Date.parse(until+'T00:00:00Z')-Date.parse(original+'T00:00:00Z'))/86400000:0;
+  return {original,revised,actual,overdue,until,days};
+ }
+ const overdue=(t,today=todayISO())=>deadline(t,today).overdue;
  function stage(t){
   if(finished(t))return 6;
   return [0,1,2,3,4,5,6].find(i=>!t.steps?.[i]);
@@ -29,7 +40,7 @@
   if(filter==='closure')return closure(t);
   return true;
  }
- const api=Object.freeze({filters,progress,finished,workDone,validDate,todayISO,closure,overdue,stage,matchesSearch,matchesFilter});
+ const api=Object.freeze({filters,progress,finished,workDone,validDate,todayISO,closure,deadline,overdue,stage,matchesSearch,matchesFilter});
  if(typeof module==='object'&&module.exports)module.exports=api;
  else root.DydemActivityFocus=api;
 })(typeof globalThis==='undefined'?this:globalThis);
