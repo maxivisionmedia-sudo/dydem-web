@@ -100,3 +100,15 @@ button.planning-annex{cursor:pointer}
  .critical-activity-row.selected .cg-open-activity{display:block;min-height:28px;width:100%}
 }
 @media print{.cg-open-activity,#undo-change,#undo-result{display:none!important}}
+
+.diagram-date-controls{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin:8px 0;color:#284962}
+.diagram-date-controls[hidden]{display:none}
+.diagram-date-controls strong{overflow-wrap:anywhere}
+.diagram-date-controls button{min-height:36px}
+.diagram-date-controls .selected-date{font-variant-numeric:tabular-nums}
+.tl-row-ref[data-date-selected] .tl-project-card{outline:2px solid #365f84;outline-offset:1px}
+.date-resize-range.date-original-shape{pointer-events:none;background:transparent;outline:2px dotted #4c667d;outline-offset:1px;z-index:7;box-shadow:none}
+.date-original-shape[hidden]{display:none!important}
+.date-resize-range .date-grip::after{width:4px;opacity:.92}
+@media(pointer:coarse){.diagram-date-controls button{min-height:44px}.date-resize-range .date-grip{width:22px}}
+@media print{.diagram-date-controls,.date-original-shape{display:none!important}}

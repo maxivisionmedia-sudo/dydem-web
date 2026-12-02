@@ -1,12 +1,79 @@
 // Chart grips edit the dates against the calendar of the proposal, even when
 // dependency calculations put the CPM bar on different days.
-let activeDateResize=null;
+let activeDateResize=null,timelineDateSelection=null,datePickerEdit=null;
 const resizeDayMs=86400000;
 const resizeDay=iso=>Date.parse(iso+'T00:00:00Z')/resizeDayMs;
 const resizeISO=day=>new Date(day*resizeDayMs).toISOString().slice(0,10);
 function dateResizeAllowed(t,due){
- return canEditStep(0)&&activityFocus.validDate(t.start)&&due.original>=t.start&&
+ return !t.fieldPlan?.milestone&&canEditStep(0)&&activityFocus.validDate(t.start)&&due.original>=t.start&&
   !activityFocus.finished(t)&&!activityFocus.workDone(t)&&!due.actual;
+}
+function renderDateSelection(host,t){
+ const box=document.getElementById(host+'-date-controls');
+ if(!box)return;
+ box.hidden=!t;
+ if(!t){box.replaceChildren();return}
+ const due=activityFocus.deadline(t),editable=dateResizeAllowed(t,due);
+ const buttons=editable?['start','end'].map(edge=>{
+  const date=shortDate(edge==='start'?t.start:due.current);
+  return '<button type="button" class="btn secondary selected-date" data-date-calendar="'+edge+'" data-date-owner="'+Number(t.id)+'" data-date-host="'+host+'">'+(edge==='start'?'Inicio':'Fin vigente')+' · '+esc(date)+'</button>';
+ }).join(''):'';
+ box.innerHTML='<strong>'+esc(activityRef(t))+'</strong>'+buttons+(host==='timeline'?'<button type="button" class="btn secondary" data-open-unified="'+Number(t.id)+'">Ficha</button>':'');
+}
+function resizeScheduleSource(host){
+ if(host.id==='critical-gantt')return {rows:criticalActivities,config:criticalConfiguration,known:true};
+ const config=new Map(Object.entries(configuredLinks||{}).map(([id,c])=>[Number(id),{included:c.included!==false,predecessors:c.ids}]));
+ return {rows:[...allActivityIndex.values()].map(t=>({id:Number(t.id),data:t})),config,known:configuredLinks!==null};
+}
+function previewDateImpact(d,fields){
+ if(!d.schedule)d.schedule=resizeScheduleSource(d.host);
+ if(!d.schedule.known)return {description:'Dependencias pendientes de verificar.',names:[],uncertain:true};
+ if(!d.baseline)d.baseline=computeCriticalCPM(d.schedule.rows,d.schedule.config);
+ return scheduleImpact(d.schedule.rows,d.schedule.config,d.record.id,fields,d.baseline);
+}
+function dateEditLabel(d){
+ if(d.edge==='start')return 'Ajustar inicio';
+ if(d.due.canAppend)return 'Registrar propuesta '+(d.due.proposals.length+2);
+ return d.due.revised?'Ajustar fin de propuesta '+(d.due.proposals.length+1):'Ajustar fin';
+}
+function resizeShiftLabel(before,after){
+ const days=after-before,quantity=Math.abs(days);
+ return shortDate(resizeISO(before))+' → '+shortDate(resizeISO(after))+' ('+(days>0?'+':'')+days+' '+(quantity===1?'día':'días')+')';
+}
+function submitDateEdit(d){
+ const date=resizeISO(d.target),fields=resizeFields(d.record.data,d.due,d.edge,date);
+ const impact=previewDateImpact(d,fields),proposal=d.edge==='end'&&d.due.canAppend;
+ if(proposal||impact.names.length||impact.finishChanged||impact.uncertain){
+  showImpactDialog(d,fields,dateEditLabel(d),impact);return;
+ }
+ void persistScheduleFields(d.record,fields,'Fecha guardada · '+shortDate(date),d.host.id);
+}
+function openDatePicker(host,id,edge){
+ if(saveBusy||datePickerEdit||activeDateResize)return;
+ const record=resizeRecord(id,host.id==='critical-gantt');
+ if(!record||!Number.isInteger(record.revision))return;
+ const due=activityFocus.deadline(record.data);
+ if(!dateResizeAllowed(record.data,due))return;
+ const start=edge==='start',original=start?record.data.start:due.current;
+ const input=$('diagram-picker-date');
+ input.min=start?'':due.canAppend||due.revised?activityFocus.firstProposalDate():record.data.start;
+ input.max=start?due.original:'';
+ input.value=!start&&due.canAppend?activityFocus.firstProposalDate():original;
+ datePickerEdit={host,record,edge,due,base:resizeDay(original),target:resizeDay(input.value)};
+ $('diagram-picker-name').textContent=activityRef({...record.data,id});
+ $('diagram-picker-title').textContent=dateEditLabel(datePickerEdit);
+ $('diagram-picker-label').textContent=start?'Inicio propuesto':due.canAppend?'Nueva fecha posterior a hoy':'Fin vigente';
+ updateDatePicker();$('diagram-picker').showModal();
+}
+function updateDatePicker(){
+ const d=datePickerEdit,input=$('diagram-picker-date');
+ if(!d)return;
+ const valid=input.validity.valid&&activityFocus.validDate(input.value);
+ d.target=valid?resizeDay(input.value):d.base;
+ const active=valid&&d.target!==d.base;
+ $('diagram-picker-submit').disabled=!active;
+ $('diagram-picker-submit').textContent=d.edge==='end'&&d.due.canAppend?'Revisar nueva propuesta':'Aplicar ajuste';
+ $('diagram-picker-summary').textContent=active?resizeShiftLabel(d.base,d.target)+' · '+previewDateImpact(d,resizeFields(d.record.data,d.due,d.edge,input.value)).description:'';
 }
 function dateResizeRange(t,due,left,width,lane=''){
  const grips=['start','end'].map(edge=>{
@@ -56,6 +123,9 @@ function beginDateResize(button,event){
   left:box.left-range.parentElement.getBoundingClientRect().left,css:range.style.cssText,
   tip,pointer:event?.pointerId,x:event?.clientX??box.left,originX:event?.clientX??box.left,
   scroll:host.scrollLeft,overflow:0,raf:0,lastFrame:0,moved:false};
+ const ghost=document.createElement('span');
+ ghost.className=range.className+' date-original-shape';ghost.style.cssText=range.style.cssText;
+ ghost.hidden=true;ghost.setAttribute('aria-hidden','true');range.before(ghost);drag.ghost=ghost;
  activeDateResize=drag;
  range.classList.add('is-resizing');
  if(event)button.setPointerCapture(event.pointerId);
@@ -67,18 +137,15 @@ function showResize(d,delta){
  const shift=(d.target-d.base)*d.unit,start=d.edge==='start';
  d.range.style.left=(d.left+(start?shift:0))+'px';
  d.range.style.width=(d.width+(start?-shift:shift))+'px';
- const date=resizeISO(d.target).split('-').reverse().join('/');
- let label=start?'Inicio':'Fin';
- if(!start&&d.due.canAppend)label=d.target===d.base?'Fin vencido':'Nueva propuesta '+(d.due.proposals.length+2);
- else if(!start&&d.due.revised)label='Fin · propuesta '+(d.due.proposals.length+1);
- let text=label+' · '+date;
- if(d.host.id==='critical-gantt'&&d.target!==d.base){
-  if(!d.baseline)d.baseline=computeCriticalCPM(criticalActivities,criticalConfiguration);
+ d.ghost.hidden=d.target===d.base;
+ const label=d.target===d.base?(start?'Inicio':'Fin vigente'):dateEditLabel(d);
+ let text=label+' · '+shortDate(resizeISO(d.base));
+ if(d.target!==d.base){
   if(d.lastImpactTarget!==d.target){
    d.lastImpactTarget=d.target;
-   d.impact=scheduleImpact(criticalActivities,criticalConfiguration,d.record.id,resizeFields(d.record.data,d.due,d.edge,resizeISO(d.target)),d.baseline);
+   d.impact=previewDateImpact(d,resizeFields(d.record.data,d.due,d.edge,resizeISO(d.target)));
   }
-  text=label+' · '+shortDate(resizeISO(d.base))+' → '+date+' · '+d.impact.description;
+  text=label+' · '+resizeShiftLabel(d.base,d.target)+' · '+d.impact.description;
  }
  if(d.tip.textContent!==text)d.tip.textContent=text;
  const box=d.button.getBoundingClientRect(),x=d.pointer==null?box.left:d.x;
@@ -114,12 +181,9 @@ function finishDateResize(commit){
  if(!d)return;
  activeDateResize=null;cancelAnimationFrame(d.raf);
  if(d.pointer!=null&&d.button.hasPointerCapture(d.pointer))d.button.releasePointerCapture(d.pointer);
- d.range.style.cssText=d.css;d.range.classList.remove('is-resizing');d.tip.remove();
+ d.range.style.cssText=d.css;d.range.classList.remove('is-resizing');d.tip.remove();d.ghost.remove();
  if(commit&&d.target!==d.base&&d.range.isConnected){
-  const date=resizeISO(d.target),fields=resizeFields(d.record.data,d.due,d.edge,date);
-  const label=d.edge==='start'?'Inicio ajustado':d.due.canAppend?'Propuesta '+(d.due.proposals.length+2)+' registrada':'Fin ajustado';
-  if(d.host.id==='critical-gantt')showImpactDialog(d,fields,label);
-  else void persistScheduleFields(d.record,fields,label+' · '+date,d.host.id);
+  submitDateEdit(d);
  }else if(refreshQueued&&!saveBusy)void reloadActivities().catch(()=>syncState('Sincronización pendiente',true));
 }
 for(const host of [document.getElementById('timeline'),document.getElementById('critical-gantt')]){
@@ -139,13 +203,16 @@ for(const host of [document.getElementById('timeline'),document.getElementById('
  host.addEventListener('pointerup',event=>{
   const d=activeDateResize;
   if(!d||event.pointerId!==d.pointer)return;
-  d.x=event.clientX;moveDateResize(d);finishDateResize(true);
+  d.x=event.clientX;
+  if(d.moved){moveDateResize(d);finishDateResize(true)}
+  else{finishDateResize(false);openDatePicker(d.host,d.record.id,d.edge)}
  });
  for(const type of ['pointercancel','lostpointercapture'])host.addEventListener(type,event=>{
   if(activeDateResize?.pointer===event.pointerId)finishDateResize(false);
  });
  host.addEventListener('click',event=>{
-  if(event.target.closest('.date-grip'))event.stopImmediatePropagation();
+  const grip=event.target.closest('.date-grip');
+  if(grip){event.stopImmediatePropagation();if(event.detail===0&&!activeDateResize)openDatePicker(host,Number(grip.parentElement.dataset.resizeId),grip.dataset.dateEdge)}
  },true);
  host.addEventListener('keydown',event=>{
   const button=event.target.closest('.date-grip');
@@ -167,3 +234,29 @@ document.addEventListener('lostpointercapture',event=>{
  if(activeDateResize?.pointer===event.pointerId)finishDateResize(false);
 });
 window.addEventListener('blur',()=>finishDateResize(false));
+
+document.getElementById('timeline').addEventListener('click',event=>{
+ const pick=event.target.closest('[data-date-select]');
+ if(!pick)return;
+ timelineDateSelection=Number(pick.dataset.dateSelect);
+ const host=document.getElementById('timeline'),top=host.scrollTop,left=host.scrollLeft;
+ host.innerHTML=timelineHTML(false,compactTimeline,isMobileTimeline());host.scrollTop=top;host.scrollLeft=left;
+ if(event.detail===0)host.querySelector('.tl-card-link[data-date-select="'+timelineDateSelection+'"]')?.focus({preventScroll:true});
+});
+document.addEventListener('click',event=>{
+ const button=event.target.closest('[data-date-calendar]');
+ if(button)openDatePicker(document.getElementById(button.dataset.dateHost),Number(button.dataset.dateOwner),button.dataset.dateCalendar);
+});
+document.getElementById('diagram-picker-date').addEventListener('input',updateDatePicker);
+document.getElementById('diagram-picker-cancel').onclick=()=>document.getElementById('diagram-picker').close();
+document.getElementById('diagram-picker').addEventListener('close',()=>{if(!document.getElementById('diagram-picker').open)datePickerEdit=null});
+document.getElementById('diagram-picker-form').onsubmit=event=>{
+ event.preventDefault();
+ const d=datePickerEdit,input=$('diagram-picker-date');
+ if(!d||!input.reportValidity()||d.base===d.target||saveBusy)return;
+ const now=resizeRecord(d.record.id,d.host.id==='critical-gantt');
+ if(!now||now.revision!==d.record.revision||!dateResizeAllowed(now.data,activityFocus.deadline(now.data))||activityFocus.deadline(now.data).canAppend!==d.due.canAppend){
+  $('diagram-picker-summary').textContent='La actividad cambió. Cierra y vuelve a seleccionar la fecha.';return;
+ }
+ $('diagram-picker').close();datePickerEdit=null;submitDateEdit(d);
+};

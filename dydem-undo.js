@@ -3,10 +3,11 @@ const planningUndo=(()=>{
  const button=document.getElementById('undo-change'),notice=document.getElementById('undo-result');
  let receipt=null,owner=null,reads=0,writes=0,applying=false,checking=false,timer=null;
  const filesNotice='El último cambio fue de archivos adjuntos. Deshacer está desactivado.';
- const mutation=/\/rest\/v1\/(?:work_categories|activity_comments|rpc\/(?:create_category_activity|delete_activity|update_activity(?:_custom)?|dydem_set_critical_activity|dydem_save_plan_links|dydem_write_blocker|dydem_freeze_plan|dydem_put_plan_record|vote_activity_stage|set_activity_responsibles|import_initial_activities|(?:complete|attach|remove)_(?:activity|review|proposal)_(?:upload|file)))(?:[?]|$)/;
+ const mutation=/\/rest\/v1\/(?:work_categories|activity_comments|rpc\/(?:create_category_activity|delete_activity|update_activity(?:_custom)?|dydem_set_critical_activity|dydem_save_plan_links|dydem_write_blocker|dydem_save_field_update|dydem_freeze_plan|dydem_put_plan_record|vote_activity_stage|set_activity_responsibles|import_initial_activities|(?:complete|attach|remove)_(?:activity|review|proposal)_(?:upload|file)))(?:[?]|$)/;
  function paint(){
   const reason=receipt&&!receipt.available?'La última operación cambió archivos y no se puede deshacer.':'Aún no hay un cambio guardado que deshacer.';
   button.disabled=!receipt?.available||!!writes||applying||checking;
+  for(const inline of document.querySelectorAll('[data-inline-undo]')){inline.disabled=button.disabled;inline.title=receipt?.available?'Deshacer '+receipt.label:reason}
   button.textContent=applying?'Deshaciendo…':'↶ Deshacer';
   button.title=receipt?.available?'Deshacer '+receipt.label:reason;
   button.setAttribute('aria-label',receipt?.available?button.title:'Deshacer el último cambio');
@@ -43,7 +44,7 @@ const planningUndo=(()=>{
   try{return await fetch(input,options)}
   finally{if(owner===id){writes--;if(!writes)schedule()}}
  }
- button.addEventListener('click',async()=>{
+ async function apply(){
   if(!receipt?.available||writes||checking||applying||!owner)return;
   if(saveBusy||isDirty()||activeDateResize||attachmentUploadBusy||unconfirmedActivityWrites.size){
    result('Espera a que se guarden los cambios pendientes antes de deshacer.');return;
@@ -64,7 +65,8 @@ const planningUndo=(()=>{
    }catch{if(owner===id)result('Cambio deshecho. Pulsa Actualizar para volver a cargar la vista.')}
   }catch(error){if(owner===id)result(messageError(error))}
   finally{if(owner===id){await refresh();if(owner===id){applying=false;paint()}}}
- });
+ }
+ button.addEventListener('click',apply);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&owner)schedule()});
- return {account,refresh:schedule,fetch:fetchWithReceipt};
+ return {account,apply,refresh:schedule,fetch:fetchWithReceipt,get available(){return !!receipt?.available&&!writes&&!checking&&!applying}};
 })();

@@ -310,7 +310,7 @@ async function loadAccount(){const {data:sessionData,error:sessionError}=await c
  enterAccount({...profile,display_name:loginName||user.user_metadata?.display_name||profile.email});await loadCategories(true);
  {await reloadActivities(true);startRealtime()}
  if(isAdmin()&&!recoverMode)setTimeout(startup,150)}
-async function leaveAccount(signout=true){if(refreshTimer){clearInterval(refreshTimer);refreshTimer=null}if(subscription&&cloud){await cloud.removeChannel(subscription);subscription=null}if(signout&&cloud)await cloud.auth.signOut();currentAccount=null;clearObraRecords();closeSiteDrawing();if($('obra-dialog').open)$('obra-dialog').close();planningUndo.account();configuredLinks=null;dependencyIndex.clear();for(const id of ['plan-dialog','impact-dialog'])if($(id).open)$(id).close();activityListFilter='all';$('search').value='';loadSequence++;activeCategory='';workCategories=[];categoryRecords=[];allActivityIndex.clear();criticalMode=false;criticalActivities=[];criticalConfiguration.clear();criticalSelectedId=null;
+async function leaveAccount(signout=true){if(refreshTimer){clearInterval(refreshTimer);refreshTimer=null}if(subscription&&cloud){await cloud.removeChannel(subscription);subscription=null}if(signout&&cloud)await cloud.auth.signOut();currentAccount=null;window.dismissActivitySheet?.();clearObraRecords();closeSiteDrawing();if($('obra-dialog').open)$('obra-dialog').close();planningUndo.account();configuredLinks=null;dependencyIndex.clear();timelineDateSelection=null;for(const id of ['plan-dialog','impact-dialog','diagram-picker','cg-rel-dialog'])if($(id)?.open)$(id).close();activityListFilter='all';$('search').value='';loadSequence++;activeCategory='';workCategories=[];categoryRecords=[];allActivityIndex.clear();criticalMode=false;criticalActivities=[];criticalConfiguration.clear();criticalSelectedId=null;
  $('category-switcher').hidden=true;$('category-create-form').hidden=true;$('category-workspace').hidden=false;$('critical-path-panel').hidden=true;
  for(const entry of editFeedback.values())$('edit-note-'+entry.key)?.remove();
  editFeedback.clear();unconfirmedActivityWrites.clear();
@@ -408,6 +408,9 @@ function paintEditFeedback(entry){
  const detail=entry.state+'|'+entry.text+'|'+Boolean(entry.retry);
  if(output.dataset.detail===detail)return;
  output.dataset.detail=detail;output.dataset.state=entry.state;output.textContent=entry.text;
+ if(entry.state==='saved'){
+  const undo=document.createElement('button');undo.type='button';undo.className='btn secondary edit-retry';undo.dataset.inlineUndo='';undo.dataset.sheetUndo='';undo.disabled=!planningUndo.available;undo.textContent='Deshacer';output.append(' ',undo);
+ }
  if(entry.retry){
   const button=document.createElement('button');button.type='button';button.className='btn secondary edit-retry';
   button.dataset.retryEdit=entry.key;button.textContent='Reintentar';output.append(' ',button);
@@ -1019,6 +1022,20 @@ function activityNextAction(t){
  else text=(t.completedDate?'Confirmar finalización':'Registrar fecha de finalización')+' · Administrador o usuario con permiso';
  return {stage,text,mine:false};
 }
+function sheetStageAction(t,stage){
+ if(approvalStageKey(stage)){
+  const label=activityStageLabel(stage).toLowerCase();
+  if(isApprovalReady(t,stage)&&!t.steps[stage]&&canApproveStage(t,stage)&&!approvedPeople(t,stage).includes(currentAccount?.id))
+   return {action:'vote',label:'Confirmar '+label};
+  if(isAdmin()&&!stagePeople(t,stage).length)return {action:'assign',label:'Asignar responsable'};
+  return {action:'inspect',label:'Ver '+label};
+ }
+ if(stage===0&&isAdmin())return requiredDates(t)&&!t.steps[0]?{action:'confirm',label:'Confirmar propuesta'}:{action:'dates',label:requiredDates(t)?'Editar fechas':'Completar fechas'};
+ if(stage===3&&isAdmin())return {action:'progress',label:'Actualizar avance'};
+ if(stage===5&&canAddDocument())return {action:'evidence',label:'Subir evidencia'};
+ if(stage===6&&canEditStep(6)&&!t.steps[6])return {action:'finish',label:'Registrar finalización'};
+ return {action:'inspect',label:'Ver '+activityStageLabel(stage).toLowerCase()};
+}
 function activityFocusHTML(t){
  const next=activityNextAction(t),finished=activityFocus.finished(t),closure=activityFocus.closure(t),late=activityFocus.deadline(t).canAppend;
  const end=activityFocus.validDate(t.end)?t.end.split('-').reverse().join('/'):'Sin fecha';
@@ -1027,7 +1044,7 @@ function activityFocusHTML(t){
  return `<div class="activity-focus ${next.mine?'activity-focus-mine':''}">
   <div class="activity-focus-meta"><span>Obra: <b>${activityFocus.progress(t)}%</b></span><span>${finished?'Estado':'Etapa'}: <b>${esc(finished?'Finalizada':activityStageLabel(activityFocus.stage(t)))}</b></span></div>
   ${ready?'<div class="planning-ready">'+esc(ready)+'</div>':''}<div class="activity-focus-dates"><span>Fin original: ${esc(end)}</span>${deadlineNote(t,true)}${badge?`<span class="activity-focus-badge ${late?'is-overdue':closure?'is-closure':'is-finished'}">${esc(badge)}</span>`:''}</div>
-  ${!finished?`<div class="activity-next-action"><p>${esc(next.text)}</p><button type="button" class="btn secondary activity-open-stage" data-open-activity-stage="${next.stage}" data-id="${t.id}" aria-label="Abrir ${esc(activityStageLabel(next.stage))} de ${esc(t.annex||t.title)}">Abrir ${esc(activityStageLabel(next.stage))}</button></div>`:''}
+  ${!finished?`<div class="activity-next-action"><p>${esc(next.text)}</p><button type="button" class="btn secondary activity-open-stage" data-open-activity-stage="${next.stage}" data-id="${t.id}" aria-label="${esc(sheetStageAction(t,next.stage).label)} · ${esc(t.annex||t.title)}">${esc(sheetStageAction(t,next.stage).label)}</button></div>`:''}
  </div>`;
 }
 function activityMatchesFilter(t,today=activityFocus.todayISO()){
@@ -1096,6 +1113,7 @@ async function applyApprovalResponse(data){
  const id=Number(data.id||data.data.id),next=migrate({...data.data,id});
  const index=tasks.findIndex(t=>Number(t.id)===id);
  if(index>=0)tasks[index]=next;
+ allActivityIndex.set(id,next);
  revisions.set(id,Number(data.revision));lastSynced.set(id,JSON.stringify(next));
  render();
 }
@@ -1313,7 +1331,7 @@ function activityCardHeader(t,collapsed){
  const annex=t.annex||'#'+t.id;
  return `<div class="head"><span class="number">${esc(annex)}</span>
   <div class="activity-heading"><h3>${statusDot(t)}<span class="activity-name-text">${esc(t.title)}</span></h3>
-  <button type="button" class="activity-show-timeline" data-jump-timeline="${t.id}" aria-label="Ver en cronograma · ${esc(annex)} · ${esc(t.title)}">Ver en cronograma</button> <button type="button" class="obra-card-btn" data-obra="field" data-id="${t.id}">Planificación y campo</button>${openIssues(t).length?'<button type="button" class="obra-card-btn" data-obra="issues" data-id="'+t.id+'">'+openIssues(t).length+' bloqueo(s)</button>':''}</div>
+  <button type="button" class="obra-card-btn sheet-card-button" data-open-unified="${t.id}">Ficha</button> <button type="button" class="activity-show-timeline" data-jump-timeline="${t.id}" aria-label="Ver en cronograma · ${esc(annex)} · ${esc(t.title)}">Ver en cronograma</button> <button type="button" class="obra-card-btn" data-obra="field" data-id="${t.id}">Planificación y campo</button>${openIssues(t).length?'<button type="button" class="obra-card-btn" data-obra="issues" data-id="'+t.id+'">'+openIssues(t).length+' bloqueo(s)</button>':''}</div>
   <button type="button" class="btn collapse-btn" data-collapse="${t.id}" aria-expanded="${!collapsed}" aria-label="${collapsed?'Expandir':'Minimizar'} actividad ${esc(annex)}" title="Minimizar o expandir actividad">${collapsed?'+':'−'}</button></div>`;
 }
 function threadSection(t,thread='notes'){
@@ -1406,7 +1424,7 @@ function closeAttachmentPreview(){
  box.querySelectorAll('video,audio').forEach(el=>{try{el.pause();el.removeAttribute('src');el.load()}catch(_){}});
  $('attachment-preview-body').replaceChildren();
  revokeAttachmentPreviewUrls();
- box.hidden=true;
+ box.hidden=true;if(box.parentElement===$('activity-sheet'))document.body.append(box);
  if(attachmentPreviewOpener?.isConnected)attachmentPreviewOpener.focus({preventScroll:true});
  attachmentPreviewOpener=null;
 }
@@ -1415,6 +1433,7 @@ async function previewAttachment(t,meta){
  const request=++attachmentPreviewSequence;
  const modal=$('attachment-preview'),body=$('attachment-preview-body'),note=$('attachment-preview-note');
  if(modal.hidden)attachmentPreviewOpener=document.activeElement;
+ if($('activity-sheet')?.open)$('activity-sheet').append(modal);
  modal.hidden=false;modal.querySelector('.modal-box').scrollTop=0;
  $('attachment-preview-close').focus({preventScroll:true});
  $('attachment-preview-title').textContent=meta.name||'Archivo adjunto';
@@ -1534,6 +1553,7 @@ function viewerCard(t){
 function isMobileTimeline(){return typeof window!=='undefined' && window.matchMedia('(max-width: 760px)').matches}
 function timelineHTML(print=false,compact=false,mobile=isMobileTimeline()&&!print){
  const source=(print?tasks:calendarItems()).filter(t=>!scheduleIssue(t));
+ if(!print)renderDateSelection('timeline',source.find(t=>Number(t.id)===timelineDateSelection));
  if(!source.length)return '<p class="empty">Sin actividades programadas en esta vista.</p>';
  const plan=typeof computeCriticalCPM==='function'?allPlanNodes():null;
  const d=timelineData(source,plan),todayISO=activityFocus.todayISO(),todayDay=d.day(todayISO);
@@ -1555,16 +1575,16 @@ function timelineHTML(print=false,compact=false,mobile=isMobileTimeline()&&!prin
   const cardStart=start,cardEnd=end;
   const due=activityFocus.deadline(t,todayISO);
   const span=Math.max(1,cardEnd-cardStart+1);
-  const label=print?`<span class="tl-annex">${esc(t.annex)}</span><span class="tl-title-text">${esc(title)}</span>`:`<button class="tl-card-link" data-jump="${t.id}" title="Ir a la actividad: ${esc(t.title)}"><span class="tl-annex">${esc(t.annex)}</span><span class="tl-title-text">${esc(title)}</span></button>`;
-  const card=`<div ${print?'':`data-jump="${t.id}"`} class="tl-project-card ${!print&&needsMyApproval(t)?'needs-my-approval':''} ${status(t)==='Por empezar'?'tl-pending':status(t)==='Terminado'?'tl-finished':isBuilt(t)?'tl-built':'tl-active'}" style="left:${pos(cardStart)}%;width:${width(span)}%" title="Proyectado: ${esc(t.start||'Sin fecha')} a ${esc(t.end||'Sin fecha')} · Avance: ${progress}%${due.revised?' · '+esc(commitmentText(due)):''}"><div class="tl-card-top"><div class="tl-card-title">${statusDot(t)}${label}</div></div>${print?`<div class="tl-card-percent">Obra a: ${progress}%</div>`:''}<div class="tl-card-progress"><div style="width:${progress}%"></div></div></div>`;
+  const label=print?`<span class="tl-annex">${esc(t.annex)}</span><span class="tl-title-text">${esc(title)}</span>`:`<button class="tl-card-link" data-date-select="${t.id}" aria-pressed="${Number(t.id)===timelineDateSelection}" title="Seleccionar: ${esc(t.title)}"><span class="tl-annex">${esc(t.annex)}</span><span class="tl-title-text">${esc(title)}</span></button>`;
+  const card=`<div ${print?'':`data-date-select="${t.id}"`} class="tl-project-card ${!print&&needsMyApproval(t)?'needs-my-approval':''} ${status(t)==='Por empezar'?'tl-pending':status(t)==='Terminado'?'tl-finished':isBuilt(t)?'tl-built':'tl-active'}" style="left:${pos(cardStart)}%;width:${width(span)}%" title="Proyectado: ${esc(t.start||'Sin fecha')} a ${esc(t.end||'Sin fecha')} · Avance: ${progress}%${due.revised?' · '+esc(commitmentText(due)):''}"><div class="tl-card-top"><div class="tl-card-title">${statusDot(t)}${label}</div></div>${print?`<div class="tl-card-percent">Obra a: ${progress}%</div>`:''}<div class="tl-card-progress"><div style="width:${progress}%"></div></div></div>`;
   const delayLabel=due.days+' día'+(due.days===1?'':'s')+' desde el fin original';
   const red=due.days?`<div class="tl-delay tl-overrun" style="left:${pos(end+1)}%;width:${width(due.days)}%" title="${delayLabel} · ${due.original} a ${due.until}" aria-label="${delayLabel}"><span>${delayLabel}</span></div>`:'';
   const revised=proposalMarkers(due.proposals,'tl-revised',p=>pos(d.day(p.date)+.5)+'%');
   const actual=real!==null?`<span class="tl-actual-marker" style="left:${pos(real+.5)}%" title="Fin real de obra: ${t.workCompletedDate}">◆</span>`:'';
-  const editable=!print&&dateResizeAllowed(t,due);
+  const editable=!print&&Number(t.id)===timelineDateSelection&&dateResizeAllowed(t,due);
   const editRange=editable?dateResizeRange(t,due,pos(start)+'%',width(d.day(due.current)-start+1)+'%',due.revised?'proposal-lane':''):'';
   const cells=Array.from({length:d.total},(_,i)=>`<div class="tl-background-cell ${i%7===0?'week-start':''} ${Math.floor(i/7)%2===0?'week-blue':'week-white'} ${mobile&&d.lo+i===todayDay?'is-today':''}"></div>`).join('');
-  return `<div class="planning-line"><button class="planning-annex ${plan?.byId.get(Number(t.id))?.crewConflicts.length?'obra-conflict':''}" type="button" data-jump="${t.id}" title="${esc(activityRef(t))}${plan?.byId.get(Number(t.id))?.crewConflicts.length?' · Traslape de cuadrilla':''}" aria-label="${esc(activityRef(t))}">${esc(t.annex||t.id)}</button><div class="tl-row-ref${red?' has-overrun':''}" data-timeline-activity="${t.id}" ${editable&&due.revised?'data-edit-lane="true"':''}><div class="tl-row-cells">${cells}</div>${card}${red}${revised}${actual}${editRange}${planTimelineLayers(plan?.byId.get(Number(t.id)),pos,width)}${todayVisible?`<span class="planning-today" style="left:${pos(todayDay+.5)}%"></span>`:''}</div></div>`;
+  return `<div class="planning-line"><button class="planning-annex ${plan?.byId.get(Number(t.id))?.crewConflicts.length?'obra-conflict':''}" type="button" data-jump="${t.id}" title="${esc(activityRef(t))}${plan?.byId.get(Number(t.id))?.crewConflicts.length?' · Traslape de cuadrilla':''}" aria-label="${esc(activityRef(t))}">${esc(t.annex||t.id)}</button><div class="tl-row-ref${red?' has-overrun':''}" data-timeline-activity="${t.id}" ${!print&&Number(t.id)===timelineDateSelection?'data-date-selected="true"':''} ${editable&&due.revised?'data-edit-lane="true"':''}><div class="tl-row-cells">${cells}</div>${card}${red}${revised}${actual}${editRange}${planTimelineLayers(plan?.byId.get(Number(t.id)),pos,width)}${todayVisible?`<span class="planning-today" style="left:${pos(todayDay+.5)}%"></span>`:''}</div></div>`;
  }).join('');
  return `<div class="tl-reference-grid ${compact?'tl-compact':''} ${mobile?'tl-mobile-view':''}" style="--day-count:${d.total}"><div class="planning-line planning-header"><span class="planning-annex">Anexo</span>${head}</div>${rows}</div>`;
 }
@@ -1744,8 +1764,8 @@ if(i===3)detail+=`<div class="field" style="margin-top:9px"><label>Fecha en que 
 if(approvalStageKey(i)!==null)detail=approvalStageSummary(t,i,true)+(i===1?reviewFilesSection(t)+dudasSection(t):'');
 if(i===6)detail=`<div class="row" style="margin-top:6px"><div class="field"><label>Fecha de compleción</label><input type="date" data-id="${t.id}" data-field="completedDate" ${canEdit?'':'disabled'} value="${esc(t.completedDate)}"></div></div>`;
 return `<div class="step" data-focus-stage="${i}"><label><input type="checkbox" data-step="${i}" data-id="${t.id}" ${[1,2,4,5].includes(i)||!canEdit?'disabled':''} ${t.steps[i]?'checked':''}>${i+1}. ${n}</label><details data-stage-activity="${t.id}" data-stage-index="${i}" ${openStageByActivity.get(String(t.id))===i?'open':''}><summary>Ver / editar datos</summary>${detail}${i===5&&canEdit?`<button class="btn secondary" style="margin:7px 0 0 24px" data-edit="${i}" data-id="${t.id}">Gestionar Archivos</button>`:''}</details></div>`}).join('');return `<article class="task ${isCustom()?'task-hybrid':''} ${status(t)==='Por empezar'?'status-pending':status(t)==='Terminado'?'status-finished':'status-active'} ${isBuilt(t)?'status-built':''} ${needsMyApproval(t)?'needs-my-approval':''} ${collapsedActivities.has(String(t.id))?'is-collapsed':''}" id="activity-${t.id}">${activityCardHeader(t,collapsedActivities.has(String(t.id)))}${activityFocusHTML(t)}<div class="task-details"><div class="field"><label for="work-category-${t.id}">Rubro de obra</label>${canEditStep(0)?`<select id="work-category-${t.id}" data-id="${t.id}" data-field="workCategory">${workCategoryOptions(t.workCategory)}</select>`:esc(t.workCategory||"Sin rubro asignado")}</div><div class="muted" style="margin-top:7px">Anexo ${esc(t.annex)} · ID ${t.id} · Semana de alta: ${esc(t.weekStart)} al ${esc(t.weekEnd)}</div>${isCustom()?`<details class="viewer-section viewer-stages hybrid-stages" data-activity-section="${t.id}" data-section-kind="stages" ${sectionIsOpen(t.id,'stages')?'open':''}><summary>7 etapas · ${t.steps.filter(Boolean).length}/7 completadas</summary><div class="viewer-section-inner hybrid-steps">${steps}</div></details>`:`<div class="section-title">7 ETAPAS · ${t.steps.filter(Boolean).length}/7 completadas</div><div class="steps">${steps}</div>`}${canEditStep(0)?`<button class="btn secondary" style="margin-top:10px" data-rename="${t.id}">Editar descripción</button>`:''} ${canDeleteActivity()?`<button type="button" class="btn secondary" style="margin-top:10px;border-color:#c93434;color:#a52121" data-delete="${t.id}">Eliminar actividad</button>`:''}${commentsSection(t)}</div></article>`}
-let active=null;function modal(title,help,fields,action){if(!isAdmin()&&!(action?.type==='files'&&canEditStep(5))&&!(action?.type==='review-files'&&canManageReviewFiles(task(action.id))))return;active=action;$('modal-title').textContent=title;$('modal-help').textContent=help;$('modal-fields').innerHTML=fields;$('modal-error').textContent='';const submit=$('modal-form').querySelector('button[type="submit"]');if(submit)submit.textContent=['files','review-files'].includes(action?.type)?'Subir archivos':'Guardar';if(submit)submit.style.display=(action?.type==='files'&&!canAddDocument()||action?.type==='review-files'&&!canAddReviewFile(task(action.id)))?'none':'';$('modal').hidden=false;if(submit)submit.disabled=false;if(['files','review-files'].includes(action?.type))renderUploadQueue();}
-function close(){if(attachmentUploadBusy){alert('La carga de archivos sigue en curso. Espera a que termine.');return}if(active?.type==='proposal-date')editFeedback.delete('schedule-proposal-date-'+active.id);active=null;$('modal').hidden=true;render()}
+let active=null;function modal(title,help,fields,action){if(!isAdmin()&&!(action?.type==='files'&&canEditStep(5))&&!(action?.type==='review-files'&&canManageReviewFiles(task(action.id))))return;active=action;$('modal-title').textContent=title;$('modal-help').textContent=help;$('modal-fields').innerHTML=fields;$('modal-error').textContent='';const submit=$('modal-form').querySelector('button[type="submit"]');if(submit)submit.textContent=['files','review-files'].includes(action?.type)?'Subir archivos':'Guardar';if($('activity-sheet')?.open)$('activity-sheet').append($('modal'));if(submit)submit.style.display=(action?.type==='files'&&!canAddDocument()||action?.type==='review-files'&&!canAddReviewFile(task(action.id)))?'none':'';$('modal').hidden=false;if(submit)submit.disabled=false;if(['files','review-files'].includes(action?.type))renderUploadQueue();}
+function close(){if(attachmentUploadBusy){alert('La carga de archivos sigue en curso. Espera a que termine.');return}if(active?.type==='proposal-date')editFeedback.delete('schedule-proposal-date-'+active.id);active=null;$('modal').hidden=true;if($('modal').parentElement===$('activity-sheet')){document.body.append($('modal'));void refreshActivitySheet()}render()}
 $('modal-cancel').onclick=close;
 function requiredDates(t){return !!t.start&&!!t.end&&t.end>=t.start}
 function missing(){return tasks.filter(t=>!requiredDates(t)||t.steps[6]&&!t.completedDate)}
@@ -1968,6 +1988,7 @@ function applyAttachmentServerData(activityId,data,revision){
  const id=Number(activityId),next=migrate({...data,id});
  const index=tasks.findIndex(a=>Number(a.id)===id);
  if(index>=0)tasks[index]=next;
+ allActivityIndex.set(id,next);
  revisions.set(id,Number(revision));
  lastSynced.set(id,JSON.stringify(next));
  const list=$('attachment-list');
@@ -2012,7 +2033,7 @@ async function deleteFile(meta,section='evidence'){const activity=task(active?.i
 $('board').addEventListener('click',proposalHistoryClick);
 $('board').addEventListener('click',async e=>{
  const shortcut=e.target.closest('button[data-open-activity-stage]');
- if(shortcut){openActivityStage(shortcut.dataset.id,Number(shortcut.dataset.openActivityStage));return}
+ if(shortcut){void openActivitySheet(shortcut.dataset.id,'next',shortcut);return}
  const target=e.target.closest('button[data-jump-timeline]');
  if(target){jumpToTimeline(target.dataset.jumpTimeline);return}
  const b=e.target.closest('button');if(!b)return;
@@ -2308,7 +2329,7 @@ $('new-activity-form').onsubmit=async event=>{
   if(error)throw error;
   newActivityDialog.close();
   collapsedActivities.add(String(data.id));persistCollapsed();
-  try{await selectCategory($('new-activity-category').value,true);if(isAdmin())startup()}
+  try{await openActivitySheet(data.id,isAdmin()?'dates':'summary',$('add'));scheduleCloudRefresh()}
   catch(error){syncState('Actividad creada. Actualiza la lista.',true)}
  }catch(error){$('new-activity-error').textContent=messageError(error)}
  finally{button.disabled=cancel.disabled=false}
