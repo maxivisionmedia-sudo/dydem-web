@@ -293,7 +293,7 @@ function enterAccount(profile){
  const name=String(profile.display_name||profile.email||'Usuario').trim();
  const switched=currentAccount?.id!==profile.id;
  currentAccount={...profile,name};planningUndo.account();
- if(switched){compactActivityList=storeGet('dydem-lista:'+profile.id)==='compact';compactOrder='end';compactDescending=false;timelineFiltered=false;agendaWeekOffset=0;configuredLinks=null;pinnedActivityId=null;viewScroll={activities:null,timeline:null,agenda:null};const savedView=storeGet(rubroViewKey());rubroView=['timeline','agenda'].includes(savedView)?savedView:'activities'}
+ if(switched){clearObraRecords();compactActivityList=storeGet('dydem-lista:'+profile.id)==='compact';compactOrder='end';compactDescending=false;timelineFiltered=false;agendaWeekOffset=0;configuredLinks=null;pinnedActivityId=null;viewScroll={activities:null,timeline:null,agenda:null};const savedView=storeGet(rubroViewKey());rubroView=['timeline','agenda'].includes(savedView)?savedView:'activities'}
  displayRubroView();
  $('add').hidden=!canAddActivity();$('save').hidden=!canEditAnyStep();document.body.classList.add('signed-in');document.body.classList.toggle('viewer-mode',!isAdmin()&&!isCustom());document.body.classList.toggle('custom-mode',isCustom());if(recoverMode)showRecoveryForm();else {$('access-gate').hidden=true;$('reset-container').hidden=true;}$('session-label').textContent='Conectado: '+currentAccount.name+' · '+roleLabel(currentAccount.role);$('manage-users').hidden=!isAdmin();$('user-management').hidden=true;$('category-switcher').hidden=false;renderCategoryPicker();render();}
 async function loadAccount(){const {data:sessionData,error:sessionError}=await cloud.auth.getSession();if(sessionError)throw sessionError;const user=sessionData.session?.user;if(!user){await leaveAccount(false);return}const {data:profile,error}=await cloud.from('profiles').select('id,email,display_name,role,permissions,active').eq('id',user.id).single();if(error||!profile||!profile.active){await cloud.auth.signOut();throw Error('Esta cuenta no tiene acceso activo a DYDEM. Consulta a un administrador.')}
@@ -310,7 +310,7 @@ async function loadAccount(){const {data:sessionData,error:sessionError}=await c
  enterAccount({...profile,display_name:loginName||user.user_metadata?.display_name||profile.email});await loadCategories(true);
  {await reloadActivities(true);startRealtime()}
  if(isAdmin()&&!recoverMode)setTimeout(startup,150)}
-async function leaveAccount(signout=true){if(refreshTimer){clearInterval(refreshTimer);refreshTimer=null}if(subscription&&cloud){await cloud.removeChannel(subscription);subscription=null}if(signout&&cloud)await cloud.auth.signOut();currentAccount=null;planningUndo.account();configuredLinks=null;dependencyIndex.clear();for(const id of ['plan-dialog','impact-dialog'])if($(id).open)$(id).close();activityListFilter='all';$('search').value='';loadSequence++;activeCategory='';workCategories=[];categoryRecords=[];allActivityIndex.clear();criticalMode=false;criticalActivities=[];criticalConfiguration.clear();criticalSelectedId=null;
+async function leaveAccount(signout=true){if(refreshTimer){clearInterval(refreshTimer);refreshTimer=null}if(subscription&&cloud){await cloud.removeChannel(subscription);subscription=null}if(signout&&cloud)await cloud.auth.signOut();currentAccount=null;clearObraRecords();closeSiteDrawing();if($('obra-dialog').open)$('obra-dialog').close();planningUndo.account();configuredLinks=null;dependencyIndex.clear();for(const id of ['plan-dialog','impact-dialog'])if($(id).open)$(id).close();activityListFilter='all';$('search').value='';loadSequence++;activeCategory='';workCategories=[];categoryRecords=[];allActivityIndex.clear();criticalMode=false;criticalActivities=[];criticalConfiguration.clear();criticalSelectedId=null;
  $('category-switcher').hidden=true;$('category-create-form').hidden=true;$('category-workspace').hidden=false;$('critical-path-panel').hidden=true;
  for(const entry of editFeedback.values())$('edit-note-'+entry.key)?.remove();
  editFeedback.clear();unconfirmedActivityWrites.clear();
@@ -352,15 +352,18 @@ async function reloadActivities(force=false){
   records.push(...data);
   if(data.length<500)break;
  }
- const linkResult=await cloud.rpc('dydem_activity_predecessor_links');
+ const [linkResult,planChanged]=await Promise.all([cloud.rpc('dydem_activity_predecessor_links'),loadObraRecords()]);
  await reloadComments();
  try{await loadResponsibleUsers()}catch(err){console.warn(messageError(err))}
  if(token!==loadSequence||!isSignedIn())return;
  if(saveBusy||activeDateResize||(!force&&isDirty())){refreshQueued=true;return}
  if(criticalMode&&criticalActivities.length){
   const prior=new Map(criticalActivities.map(r=>[r.id,r.revision]));
-  const changed=prior.size!==records.length||records.some(r=>prior.get(Number(r.id))!==r.revision);
-  if(changed){criticalActivities=records.map(r=>({...r,id:Number(r.id)}));renderCriticalGantt()}
+  const nextLinks=linkResult.data||{};
+  const configChanged=!linkResult.error&&JSON.stringify(Object.fromEntries([...criticalConfiguration].sort((a,b)=>a[0]-b[0]).map(([id,c])=>[id,[c.included,c.predecessors]])))!==JSON.stringify(Object.fromEntries(Object.entries(nextLinks).map(([id,c])=>[id,[c.included!==false,c.ids]])));
+  if(configChanged)criticalConfiguration=new Map(Object.entries(nextLinks).map(([id,c])=>[Number(id),{included:c.included!==false,predecessors:c.ids}]));
+  const changed=configChanged||prior.size!==records.length||records.some(r=>prior.get(Number(r.id))!==r.revision);
+  if(changed||planChanged){criticalActivities=records.map(r=>({...r,id:Number(r.id)}));renderCriticalGantt()}
  }
  if(force){
   unconfirmedActivityWrites.clear();
@@ -1269,12 +1272,14 @@ async function persistScheduleFields(record,fields,success,place='proposal'){
   }
  }
 }
-function timelineData(items=tasks){
+function timelineData(items=tasks,plan=null){
  const valid=x=>/^\d{4}-\d{2}-\d{2}$/.test(x||'')&&!isNaN(Date.parse(x+'T00:00:00Z'));
  const day=x=>Math.round(Date.parse(x+'T00:00:00Z')/86400000);
  const wi=weekInfo(),today=activityFocus.todayISO(),values=items.flatMap(t=>{
   const due=activityFocus.deadline(t,today);
-  return [t.start,t.end,...due.proposals.map(p=>p.date),t.workCompletedDate,due.until];
+  const node=plan?.byId.get(Number(t.id));
+  const edges=node?[node.forecastStart,node.forecastEnd,node.target,...(planShowBaseline()?[node.baseline?.start,node.baseline?.end]:[])].filter(Number.isFinite).map(cgISO):[];
+  return [t.start,t.end,...due.proposals.map(p=>p.date),t.workCompletedDate,due.until,...edges];
  }).filter(valid).concat([wi.start,wi.end,today]).map(day);
  let lo=Math.min(...values),hi=Math.max(...values);
  lo-=(new Date(lo*86400000).getUTCDay()+6)%7;
@@ -1308,7 +1313,7 @@ function activityCardHeader(t,collapsed){
  const annex=t.annex||'#'+t.id;
  return `<div class="head"><span class="number">${esc(annex)}</span>
   <div class="activity-heading"><h3>${statusDot(t)}<span class="activity-name-text">${esc(t.title)}</span></h3>
-  <button type="button" class="activity-show-timeline" data-jump-timeline="${t.id}" aria-label="Ver en cronograma · ${esc(annex)} · ${esc(t.title)}">Ver en cronograma</button></div>
+  <button type="button" class="activity-show-timeline" data-jump-timeline="${t.id}" aria-label="Ver en cronograma · ${esc(annex)} · ${esc(t.title)}">Ver en cronograma</button> <button type="button" class="obra-card-btn" data-obra="field" data-id="${t.id}">Planificación y campo</button>${openIssues(t).length?'<button type="button" class="obra-card-btn" data-obra="issues" data-id="'+t.id+'">'+openIssues(t).length+' bloqueo(s)</button>':''}</div>
   <button type="button" class="btn collapse-btn" data-collapse="${t.id}" aria-expanded="${!collapsed}" aria-label="${collapsed?'Expandir':'Minimizar'} actividad ${esc(annex)}" title="Minimizar o expandir actividad">${collapsed?'+':'−'}</button></div>`;
 }
 function threadSection(t,thread='notes'){
@@ -1530,7 +1535,8 @@ function isMobileTimeline(){return typeof window!=='undefined' && window.matchMe
 function timelineHTML(print=false,compact=false,mobile=isMobileTimeline()&&!print){
  const source=(print?tasks:calendarItems()).filter(t=>!scheduleIssue(t));
  if(!source.length)return '<p class="empty">Sin actividades programadas en esta vista.</p>';
- const d=timelineData(source),todayISO=activityFocus.todayISO(),todayDay=d.day(todayISO);
+ const plan=typeof computeCriticalCPM==='function'?allPlanNodes():null;
+ const d=timelineData(source,plan),todayISO=activityFocus.todayISO(),todayDay=d.day(todayISO);
  const dayISO=n=>new Date(n*86400000).toISOString().slice(0,10);
  const dayNames=['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
  const pos=n=>(100*(n-d.lo)/d.total).toFixed(5),width=n=>(100*n/d.total).toFixed(5);
@@ -1539,7 +1545,7 @@ function timelineHTML(print=false,compact=false,mobile=isMobileTimeline()&&!prin
  const days=Array.from({length:d.total},(_,i)=>{
   const n=d.lo+i,dt=new Date(n*86400000),dayNumber=String(dt.getUTCDate()).padStart(2,'0');
   const label=compact&&!print?(mobile?dayNumber:dayNames[i%7].slice(0,2)+' '+dayNumber):dayNames[i%7]+' '+dayNumber;
-  return `<div class="tl-day-ref ${Math.floor(i/7)%2===0?'week-blue':'week-white'} ${n===todayDay?'is-today':''}" title="${dayISO(n)} · ${dayNames[i%7]}">${label}</div>`;
+  return `<div class="tl-day-ref ${planIsWorkDay(n)?'':'obra-closed'} ${Math.floor(i/7)%2===0?'week-blue':'week-white'} ${n===todayDay?'is-today':''}" title="${dayISO(n)} · ${dayNames[i%7]}">${label}</div>`;
  }).join('');
  const head=`<div class="tl-head-ref"><div class="tl-weeks-ref">${weeks}</div><div class="tl-days-ref">${days}</div>${todayVisible?`<span class="tl-today-tag" style="left:${pos(todayDay+.5)}%">HOY</span>`:''}</div>`;
  const rows=source.map(t=>{
@@ -1558,7 +1564,7 @@ function timelineHTML(print=false,compact=false,mobile=isMobileTimeline()&&!prin
   const editable=!print&&dateResizeAllowed(t,due);
   const editRange=editable?dateResizeRange(t,due,pos(start)+'%',width(d.day(due.current)-start+1)+'%',due.revised?'proposal-lane':''):'';
   const cells=Array.from({length:d.total},(_,i)=>`<div class="tl-background-cell ${i%7===0?'week-start':''} ${Math.floor(i/7)%2===0?'week-blue':'week-white'} ${mobile&&d.lo+i===todayDay?'is-today':''}"></div>`).join('');
-  return `<div class="planning-line"><button class="planning-annex" type="button" data-jump="${t.id}" title="${esc(activityRef(t))}" aria-label="${esc(activityRef(t))}">${esc(t.annex||t.id)}</button><div class="tl-row-ref${red?' has-overrun':''}" data-timeline-activity="${t.id}" ${editable&&due.revised?'data-edit-lane="true"':''}><div class="tl-row-cells">${cells}</div>${card}${red}${revised}${actual}${editRange}${todayVisible?`<span class="planning-today" style="left:${pos(todayDay+.5)}%"></span>`:''}</div></div>`;
+  return `<div class="planning-line"><button class="planning-annex ${plan?.byId.get(Number(t.id))?.crewConflicts.length?'obra-conflict':''}" type="button" data-jump="${t.id}" title="${esc(activityRef(t))}${plan?.byId.get(Number(t.id))?.crewConflicts.length?' · Traslape de cuadrilla':''}" aria-label="${esc(activityRef(t))}">${esc(t.annex||t.id)}</button><div class="tl-row-ref${red?' has-overrun':''}" data-timeline-activity="${t.id}" ${editable&&due.revised?'data-edit-lane="true"':''}><div class="tl-row-cells">${cells}</div>${card}${red}${revised}${actual}${editRange}${planTimelineLayers(plan?.byId.get(Number(t.id)),pos,width)}${todayVisible?`<span class="planning-today" style="left:${pos(todayDay+.5)}%"></span>`:''}</div></div>`;
  }).join('');
  return `<div class="tl-reference-grid ${compact?'tl-compact':''} ${mobile?'tl-mobile-view':''}" style="--day-count:${d.total}"><div class="planning-line planning-header"><span class="planning-annex">Anexo</span>${head}</div>${rows}</div>`;
 }
@@ -2547,5 +2553,5 @@ function pdfTimeline(){
 }
 $('pdf').onclick=pdf;$('pdf-timeline').onclick=pdfTimeline;
 // Arranque sin datos de ejemplo: la base de datos es la fuente única de verdad.
-initPlanningUI();initImpactUI();render();
+initPlanningUI();initImpactUI();initObraUI();render();
 initializeOnline();

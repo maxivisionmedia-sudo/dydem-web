@@ -30,7 +30,15 @@ function readinessText(t){
  for(const id of ids){
   const predecessor=task(id);
   if(!predecessor)missing=true;
-  else if(!activityFocus.finished(predecessor))waiting.push(activityRef(predecessor));
+  else{
+   const rule=t.fieldPlan?.rules?.[id]||defaultPlanRule;
+   if(rule.type==='FF'||rule.type==='SF')continue;
+   const done=activityFocus.finished(predecessor)||activityFocus.workDone(predecessor)||!!activityFocus.deadline(predecessor).actual;
+   const started=done||activityFocus.progress(predecessor)>0;
+   if(rule.lag<0){waiting.push(activityRef(predecessor)+' · traslape previsto');continue}
+   if(rule.type==='SS'?!started:!done)waiting.push(activityRef(predecessor));
+   else if(rule.lag>0)waiting.push(activityRef(predecessor)+' · verificar desfase de '+rule.lag+' días');
+  }
  }
  if(waiting.length)return 'Espera a '+waiting.join(' / ')+(missing?' · Hay otro vínculo por verificar':'');
  if(missing)return 'Hay una predecesora por verificar';
@@ -106,7 +114,7 @@ function renderWeeklyAgenda(){
    const note=key==='start'?'Inicio previsto '+shortDate(t.start):key==='end'?'Fin vigente '+shortDate(due.current)+(due.revised?' · Propuesta '+(due.proposals.length+1):''):activityFocus.finished(t)||activityFocus.workDone(t)?'Obra terminada':active?'Avance registrado '+progress+'%':'Continuidad prevista · Sin avance registrado';
    return '<li><button class="planning-link" data-jump="'+t.id+'">'+esc(activityRef(t))+'</button><small>'+esc(note)+'</small></li>';
   }).join('')+'</ul>':'<p class="muted">Sin actividades en esta semana.</p>')+'</section>';
- }).join('');
+ }).join('');renderFieldAgenda();
 }
 let pendingScheduleEdit=null;
 function openMissingDates(id){

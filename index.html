@@ -1039,7 +1039,7 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
 .critical-rail.with-edit-lane.has-forecast .critical-revised{bottom:auto;top:47px}
 @media print{.date-edit-help,.date-resize-range,.date-resize-tip{display:none!important}}
 </style><link rel="stylesheet" href="./ux-save.css?v=ux1"><link rel="stylesheet" href="./dydem-ui.css?v=deshacer-1-interfaz-20261201">
-</head><body><div id="access-gate"><div class="access-box"><h2 id="access-title">Acceso a DYDEM en línea</h2><p id="access-help">Inicia sesión con el correo electrónico de tu cuenta.</p><form id="access-form"><label>Correo electrónico<input id="access-user" type="email" required autocomplete="username" placeholder="usuario@empresa.com"></label><label>Contraseña<input id="access-pass" type="password" required autocomplete="current-password"></label><button class="btn" type="submit" id="access-submit">Iniciar sesión</button></form><form id="invite-activation" hidden>
+<link rel="stylesheet" href="./dydem-obra.css?v=obra-1"><link rel="stylesheet" href="./plano-visual.css?v=obra-1"></head><body><div id="access-gate"><div class="access-box"><h2 id="access-title">Acceso a DYDEM en línea</h2><p id="access-help">Inicia sesión con el correo electrónico de tu cuenta.</p><form id="access-form"><label>Correo electrónico<input id="access-user" type="email" required autocomplete="username" placeholder="usuario@empresa.com"></label><label>Contraseña<input id="access-pass" type="password" required autocomplete="current-password"></label><button class="btn" type="submit" id="access-submit">Iniciar sesión</button></form><form id="invite-activation" hidden>
  <h3>Registro de usuario DYDEM</h3>
  <p id="invite-registration-description" class="invite-activation-description">Regístrate únicamente con el enlace de invitación autorizado por el Administrador. Se puede utilizar una sola vez.</p>
  <label id="invite-registration-email-wrap">Correo electrónico
@@ -1101,7 +1101,7 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
   <select id="category-select" aria-label="Seleccionar rubro de DYDEM"></select>
   <small id="category-description" class="muted"></small>
  </div>
- <div class="category-switch-actions">
+ <div class="category-switch-actions"><button class="btn secondary" data-obra="calendar" type="button">Control de obra</button>
   <button type="button" id="critical-show" class="btn secondary admin-only" hidden>Ruta crítica · Gantt general</button>
   <details class="ux-menu admin-only" id="category-admin-actions" hidden><summary>Administrar rubro</summary><div>  <button type="button" id="category-new" class="btn secondary admin-only" hidden>+ Nuevo rubro</button>
 <button class="btn secondary admin-only" id="backup" aria-describedby="backup-help">Exportar respaldo JSON</button>
@@ -1128,7 +1128,7 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
 <button type="button" class="btn secondary" id="agenda-prev" aria-label="Semana anterior">← Anterior</button>
 <button type="button" class="btn secondary" id="agenda-now">Semana actual</button>
 <button type="button" class="btn secondary" id="agenda-next" aria-label="Semana siguiente">Siguiente →</button></div>
-<div id="agenda-content"></div></section>
+<label class="obra-check"><input type="checkbox" id="obra-only-blocked"> Ver solo bloqueos abiertos</label><div id="obra-agenda"></div><div id="agenda-content"></div></section>
 <section class="timeline-panel" id="panel-timeline" role="tabpanel" aria-labelledby="tab-timeline" hidden><h2>Línea de tiempo · Cronograma semanal</h2><div id="timeline-key"></div><div class="ux-diagram-tools"><button class="btn secondary" id="timeline-today" type="button">Ir a hoy</button><button class="btn secondary" id="timeline-mode" type="button">Vista compacta</button></div><p class="muted">Selecciona una barra para abrir su actividad.</p><p class="muted admin-only date-edit-help">Arrastra un extremo para ajustar el inicio o el fin. Con teclado, usa ← → y pulsa Enter para guardar.</p><div class="planning-controls"><span id="calendar-scope" role="status"></span><button type="button" class="btn secondary" id="calendar-reset" hidden>Ver todo el rubro</button></div>
 <div class="timeline-scroll" id="timeline" tabindex="0" role="region" aria-label="Calendario del rubro"></div><div id="calendar-backlog"></div></section><div role="tabpanel" id="panel-activities" aria-labelledby="tab-activities"><section class="activity-list-tools" aria-labelledby="activity-list-heading">
  <div class="activity-list-heading"><h2 id="activity-list-heading">Actividades del rubro</h2>
@@ -1154,11 +1154,11 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
 <details id="impact-affected"><summary>Sucesoras afectadas</summary><ul id="impact-list"></ul></details>
 <p role="status" id="impact-note"></p><div class="planning-controls"><button class="btn secondary" type="button" id="impact-cancel" autofocus>Cancelar</button>
 <button class="btn" type="button" id="impact-accept">Confirmar ajuste</button></div></dialog>
-<section id="critical-path-panel" class="critical-path-panel" hidden aria-label="Ruta crítica de todos los rubros">
+<dialog id="obra-dialog" class="obra-dialog" aria-labelledby="obra-title"><header><h2 id="obra-title">Control de obra</h2><button class="btn secondary" id="obra-close" type="button">Cerrar</button></header><nav id="obra-nav" aria-label="Secciones de control de obra"></nav><div id="obra-body"></div><p id="obra-status" role="status"></p></dialog><section id="critical-path-panel" class="critical-path-panel" hidden aria-label="Ruta crítica de todos los rubros">
  <div class="critical-heading"><div><h2>Ruta crítica · Gantt general de obra</h2>
   <p class="muted">Vista exclusiva para el Administrador. Incluye o excluye actividades de cualquier rubro y define las dependencias que determinan la ruta crítica.</p></div>
   <button class="btn secondary" type="button" id="critical-close">Volver al rubro</button></div>
- <div id="critical-summary" class="critical-summary"></div>
+ <div class="obra-actions"><button class="btn secondary" type="button" data-obra="baseline">Líneas base</button><label><input id="obra-show-baseline" type="checkbox" checked> Mostrar línea base en Gantt y PDF</label><button class="btn secondary" type="button" data-obra="crew">Carga de cuadrillas</button></div><div id="critical-summary" class="critical-summary"></div>
  <div class="critical-filterbar"><input id="critical-search" type="search" placeholder="Buscar rubro, anexo o actividad" aria-label="Buscar actividades del Gantt">
  <label><input id="critical-only-included" type="checkbox"> Solo incluidas</label>
  <label><input id="critical-only-critical" type="checkbox"> Solo críticas</label>
@@ -1173,7 +1173,7 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
   <p id="critical-print-summary" role="status" aria-live="polite" aria-atomic="true">Cargando actividades…</p>
  </fieldset>
  <p class="muted date-edit-help">Arrastra los extremos de la propuesta para ajustar sus fechas. Si las dependencias desplazan la actividad, la barra CPM muestra el periodo calculado.</p>
- <div id="gantt-key"></div><div class="ux-diagram-tools"><button class="btn secondary" type="button" id="critical-today">Ir a hoy</button><span role="status" id="critical-mobile-selection"></span><button id="critical-open-activity" type="button" class="btn secondary" hidden>Abrir en la lista del rubro</button></div>
+ <div id="gantt-key"></div><div class="cg-plan-key" aria-label="Referencias de planificación"><span><i class="cg-key-baseline"></i>Línea base</span><span><i class="cg-key-forecast"></i>Pronóstico</span><span><b class="cg-key-goal">▾</b>Fecha objetivo</span><span><b>◆</b>Hito</span></div><div class="ux-diagram-tools"><button class="btn secondary" type="button" id="critical-today">Ir a hoy</button><span role="status" id="critical-mobile-selection"></span><button id="critical-open-activity" type="button" class="btn secondary" hidden>Abrir en la lista del rubro</button></div>
  <div id="critical-gantt" class="critical-gantt-scroll"><p>Cargando actividades de todos los rubros…</p></div>
  <div class="critical-config-panel" id="critical-config-panel"><h3>Dependencias y selección</h3>
   <p class="muted">Selecciona una actividad del Gantt para configurar qué actividades deben terminar antes de que comience. Las dependencias pueden enlazar rubros distintos.</p></div>
@@ -1187,4 +1187,4 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
   <div class="attachment-preview-actions"><button type="button" class="btn" id="attachment-preview-download" data-download="" data-id="">Descargar archivo</button></div>
  </div>
 </div>
-<script src="./config.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script><script src="./dydem-activity-focus.js?v=seguimiento-1"></script><script src="./dydem-date-resize.js?v=seguimiento-1"></script><script src="./dydem-seguimiento.js?v=seguimiento-1"></script><script src="./dydem-undo.js?v=1"></script><script src="./dydem.js?v=deshacer-1"></script><script src="./dydem-critical.js?v=deshacer-1"></script></body></html>
+<script src="./config.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script><script src="./dydem-activity-focus.js?v=seguimiento-1"></script><script src="./dydem-date-resize.js?v=seguimiento-1"></script><script src="./dydem-seguimiento.js?v=obra-1"></script><script src="./dydem-obraplan.js?v=obra-1"></script><script src="./dydem-campo.js?v=obra-1"></script><script src="./plano-visual.js?v=obra-1"></script><script src="./dydem-undo.js?v=obra-1"></script><script src="./dydem.js?v=obra-1"></script><script src="./dydem-critical.js?v=obra-1"></script></body></html>

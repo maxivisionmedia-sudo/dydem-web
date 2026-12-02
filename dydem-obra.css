@@ -1,0 +1,39 @@
+.obra-dialog{border:1px solid #b9cbd9;border-radius:14px;width:min(800px,94vw);max-height:88dvh;padding:0;color:#233b53;background:white;box-shadow:0 16px 55px #19354b33}
+.obra-dialog::backdrop{background:#142a3f80}
+.obra-dialog>header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;background:#f1f6fa;color:#183853;border-bottom:1px solid #d7e1ea}
+.obra-dialog h2{font-size:1.18rem;margin:0}.obra-dialog h3{font-size:1.04rem;color:#244865;margin:2px 0 12px}
+#obra-nav{display:flex;flex-wrap:wrap;gap:4px;padding:9px 18px;border-bottom:1px solid #d7e1ea}
+#obra-nav button{font:600 .9rem system-ui;padding:7px 10px;color:#3c5970;border:1px solid transparent;background:transparent;border-radius:6px;cursor:pointer}
+#obra-nav button[aria-pressed=true]{background:#e3eff6;color:#1b4b70;border-color:#b5cbdc}
+#obra-body{padding:16px 20px}#obra-status{margin:0 20px 14px;color:#23624a}#obra-status.error{color:#963d38}
+.obra-dialog label,.obra-rule label{display:grid;gap:4px;font-size:.88rem;font-weight:600;color:#38556d}
+.obra-dialog input,.obra-dialog select,.obra-dialog textarea,.obra-rule select,.obra-rule input{font:inherit;min-width:0}
+.obra-dialog fieldset{border:1px solid #d2dee6;border-radius:8px;padding:12px;margin:8px 0}
+.obra-dialog legend{font-weight:650}.obra-grid,.obra-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px}
+.obra-dialog .obra-check,.obra-week label{display:flex;align-items:center;gap:6px}.obra-week,.obra-actions{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.obra-metrics div{padding:9px 12px;border-left:3px solid #7ca0b3;background:#f4f8fa}.obra-metrics dt{font-size:.82rem}.obra-metrics dd{margin:3px 0;font-weight:700}
+.obra-dialog form>.btn{margin-top:10px}.obra-empty{color:#486476;background:#f4f8fa;padding:12px;border-radius:8px}
+.obra-issues,#obra-agenda ul{list-style:none;padding:0}.obra-issues li,#obra-agenda li{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:7px 0;border-bottom:1px solid #dae3e9}.obra-issues small{display:block}
+.obra-scroll{overflow:auto}.obra-scroll table{width:100%;border-collapse:collapse}.obra-scroll th,.obra-scroll td{padding:6px;border:1px solid #d7e0e7}.obra-scroll td{vertical-align:top}.obra-conflict{background:#fff0d7}.obra-conflict strong{display:block;font-size:.75rem}
+.obra-rule{display:grid;gap:6px;grid-template-columns:minmax(120px,1fr) minmax(95px,.7fr) 75px;align-items:end;padding:5px 0}.obra-rule b{font-size:.82rem}
+.obra-card-btn{border:0;background:transparent;color:#235c80;padding:4px 5px;text-decoration:underline;cursor:pointer;font:600 .78rem system-ui}
+.tl-day-ref.obra-closed{background:repeating-linear-gradient(135deg,#e7edf0,#e7edf0 4px,#f4f6f7 4px,#f4f6f7 8px)}.obra-tl-layer{position:absolute;height:3px;pointer-events:none;z-index:2}.obra-tl-layer.base{bottom:2px;background:#89939c}.obra-tl-layer.forecast{bottom:6px;border-top:2px dashed #268169}
+@media(max-width:600px){#obra-body{padding:12px}.obra-grid{grid-template-columns:1fr}.obra-rule{grid-template-columns:1fr 70px}.obra-rule b{grid-column:1 / -1}}
+.cg-plan-key{display:flex;gap:6px 16px;flex-wrap:wrap;align-items:center;margin:4px 0 10px;color:#3e5267;font-size:.85rem}
+.cg-plan-key span{display:inline-flex;gap:6px;align-items:center}
+.cg-key-baseline,.cg-key-forecast{display:inline-block;width:21px;border-bottom:3px solid #687588}
+.cg-key-forecast{border-bottom:2px dashed #13705a}.cg-key-goal{color:#875b1b}
+.critical-day.cg-nonwork:not(.cg-today){background:#e5e6e9;color:#53616e}
+.critical-rail.cg-has-layers{min-height:61px}
+.critical-rail.cg-has-layers.has-forecast{min-height:77px}
+.critical-rail.cg-has-layers.with-edit-lane{min-height:82px}
+.critical-rail.cg-has-layers.has-forecast.with-edit-lane{min-height:106px}
+.critical-rail.cg-has-layers .critical-revised{bottom:13px}
+.cg-layer{position:absolute;box-sizing:border-box;z-index:2}
+.cg-layer-baseline{bottom:3px;height:3px;background:#687588}
+.cg-layer-forecast{bottom:8px;height:3px;border-bottom:2px dashed #13705a}
+.cg-layer-target{top:0;width:0;height:13px;border-left:2px solid #875b1b}
+.cg-layer-target::before{content:'';position:absolute;left:-5px;top:0;border:4px solid transparent;border-top:6px solid #875b1b}
+.critical-rail .critical-bar.cg-milestone{background:transparent;color:#255375;border:0;box-shadow:none;padding:0;text-align:center;font-size:18px;line-height:1}
+.critical-rail .critical-bar.cg-milestone.is-critical{color:#963f37}
+.obra-warning,.planning-annex.obra-conflict{background:#fff0d7;color:#6a481a}

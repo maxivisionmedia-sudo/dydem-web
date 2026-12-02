@@ -10,7 +10,7 @@ const slice=source.slice(source.indexOf('const approvalStageKey='),source.indexO
 function context(role='viewer'){
  const env={activityFocus:focus,names:['Propuesta','Revisión','Autorizado','Avance de Obra','Verificación','Evidencia','Finalizado'],
   currentAccount:{id:'self',role,active:true},availableResponsibles:[{id:'self',display_name:'Yo'},{id:'other',display_name:'Ana'}],
-  isSignedIn:()=>true,isAdmin:()=>role==='admin',
+  deadlineNote:()=>'',readinessText:()=>'',isSignedIn:()=>true,isAdmin:()=>role==='admin',
   requiredDates:t=>!!t.start&&!!t.end&&t.end>=t.start,
   esc:s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))};
  vm.createContext(env);vm.runInContext(slice,env);return env;

@@ -1,0 +1,163 @@
+// Civil-day scheduling. Integer days are UTC midnights; "today" comes from Mexico City.
+let obraRecords=[],obraRecordOwner=null,obraReadGeneration=0,obraReady=false;
+let chosenBaseline='',displayBaseline=true;
+const planRecords=kind=>obraRecords.filter(r=>r.kind===kind);
+const planShowBaseline=()=>displayBaseline;
+const calendarDefaults={week:[1,2,3,4,5,6,0],closed:[]};
+let obraCalendar=calendarDefaults;
+function clearObraRecords(){
+ obraReadGeneration++;obraRecords=[];obraRecordOwner=null;obraReady=false;obraCalendar=calendarDefaults;chosenBaseline='';
+}
+async function loadObraRecords(){
+ const account=currentAccount,seq=++obraReadGeneration;
+ if(!account)return;
+ const records=[];
+ for(let offset=0;;offset+=250){
+  const {data,error}=await cloud.from('dydem_plan_records').select('kind,key,payload,version,changed_at').order('kind').order('key').range(offset,offset+249);
+  if(error)throw error;
+  if(currentAccount!==account||seq!==obraReadGeneration)return false;
+  records.push(...data);if(data.length<250)break;
+ }
+ const changed=JSON.stringify(records)!==JSON.stringify(obraRecords);
+ obraRecords=records;obraRecordOwner=account.id;obraReady=true;
+ obraCalendar=planRecords('calendar')[0]?.payload||calendarDefaults;
+ if(!planRecords('baseline').some(r=>r.key===chosenBaseline))chosenBaseline=planRecords('baseline').sort((a,b)=>b.changed_at.localeCompare(a.changed_at))[0]?.key||'';
+ return changed;
+}
+function currentPlanBaseline(){return planRecords('baseline').find(r=>r.key===chosenBaseline)?.payload}
+function planIsWorkDay(day,cal=obraCalendar){return cal.week.includes(new Date(day*86400000).getUTCDay())&&!cal.closed.includes(cgISO(day))}
+function workCount(a,b,natural=false,cal=obraCalendar){
+ if(b<a)return 0;
+ const len=b-a+1;
+ if(natural||cal.week.length===7&&!cal.closed.length)return len;
+ let count=Math.floor(len/7)*cal.week.length;
+ for(let d=b-len%7+1;d<=b;d++)if(cal.week.includes(new Date(d*86400000).getUTCDay()))count++;
+ const first=cgISO(a),last=cgISO(b);
+ for(const iso of cal.closed)if(iso>=first&&iso<=last&&cal.week.includes(new Date(iso+'T00:00:00Z').getUTCDay()))count--;
+ return count;
+}
+function alignWork(day,dir,natural){
+ if(natural)return day;
+ while(!planIsWorkDay(day))day+=dir;
+ return day;
+}
+function moveWork(day,amount,natural=false){
+ if(!amount)return day;
+ if(natural||obraCalendar.week.length===7&&!obraCalendar.closed.length)return day+amount;
+ const sign=Math.sign(amount),target=Math.abs(amount);
+ let lo=1,hi=Math.ceil(target/obraCalendar.week.length+1)*7+7*obraCalendar.closed.length;
+ while(lo<hi){
+  const mid=Math.floor((lo+hi)/2);
+  const count=sign>0?workCount(day+1,day+mid):workCount(day-mid,day-1);
+  if(count>=target)hi=mid;else lo=mid+1;
+ }
+ return day+sign*lo;
+}
+function scheduledEnd(n,start,duration=n.duration){return moveWork(start,Math.max(0,duration-1),n.natural)}
+function scheduledStart(n,end,duration=n.duration){return moveWork(alignWork(end,-1,n.natural),-Math.max(0,duration-1),n.natural)}
+const defaultPlanRule=Object.freeze({type:'FS',lag:0});
+function planEdgeStart(node,predId,pStart,pEnd,duration=node.duration){
+ const rule=node.rules[predId]||defaultPlanRule;
+ let anchor=rule.type[0]==='F'?pEnd:pStart;
+ if(rule.type==='FS')anchor=moveWork(anchor,1,node.natural);
+ anchor=alignWork(anchor,1,node.natural);
+ anchor=moveWork(anchor,rule.lag,node.natural);
+ return rule.type[1]==='F'?scheduledStart(node,anchor,duration):anchor;
+}
+function latestAllowed(parent,child,upper){
+ // The forward constraint is monotone, including mixed calendars and FF/SF relationships.
+ let lo=parent.earlyStart,hi=upper;
+ while(lo<hi){
+  const mid=Math.ceil((lo+hi)/2),start=alignWork(mid,-1,parent.natural);
+  if(planEdgeStart(child,parent.id,start,scheduledEnd(parent,start))<=child.lateStart)lo=mid;else hi=mid-1;
+ }
+ return alignWork(lo,-1,parent.natural);
+}
+function computeObraSchedule(rows,configuration){
+ const todayISO=activityFocus.todayISO(),today=cgDateDay(todayISO),base=currentPlanBaseline()?.rows||{};
+ const all=rows.map(r=>{
+  const t=r.data||r,id=Number(r.id),conf=configuration.get(id)||{},f=t.fieldPlan||{};
+  const due=activityFocus.deadline(t,todayISO),original=cgDateDay(due.original),revised=cgDateDay(due.revised);
+  const milestone=!!f.milestone,natural=!!f.natural,target=cgDateDay(f.target);
+  const start=milestone?(cgDateDay(t.start)??target??original):cgDateDay(t.start);
+  const end=milestone?start:(revised??original);
+  const duration=start===null||end===null||end<start?null:milestone?0:!revised&&Number.isInteger(f.plannedDays)&&f.plannedDays>0?f.plannedDays:Math.max(1,workCount(start,end,natural));
+  const snapshot=base[id],baseline=snapshot&&Number.isFinite(snapshot.start)&&Number.isFinite(snapshot.end)?snapshot:null;
+  return {id,t,conf,due,original,revised,start,end,natural,duration,milestone,target,baseline,rules:f.rules||{},
+   delayStart:due.days?original+1:null,delayEnd:cgDateDay(due.until),proposals:due.proposals.map(p=>({...p,day:cgDateDay(p.date)})),
+   included:conf.included!==false,predecessors:[...(conf.predecessors||[])].map(Number),successors:[],effectiveDependencies:[],
+   earlyStart:null,earlyEnd:null,lateStart:null,lateEnd:null,slack:null,critical:false,forecastStart:null,forecastEnd:null};
+ });
+ const byId=new Map(all.map(n=>[n.id,n]));
+ for(const p of all){
+  if(!configuration.has(p.id)&&byId.has(Number(p.t.after))&&Number(p.t.after)!==p.id)p.predecessors.push(Number(p.t.after));
+  const child=byId.get(Number(p.t.before));
+  if(child&&child!==p&&!configuration.has(child.id))child.predecessors.push(p.id);
+ }
+ const selected=all.filter(n=>n.included),scheduled=selected.filter(n=>n.duration!==null);
+ const nodes=new Map(scheduled.map(n=>[n.id,n]));
+ let missingLinks=0,links=0;
+ for(const n of scheduled){
+  n.predecessors=[...new Set(n.predecessors)];
+  for(const id of n.predecessors){
+   if(!nodes.has(id)){missingLinks++;continue}
+   n.effectiveDependencies.push(id);nodes.get(id).successors.push(n.id);links++;
+  }
+ }
+ const degrees=new Map(scheduled.map(n=>[n.id,n.effectiveDependencies.length]));
+ const ready=scheduled.filter(n=>degrees.get(n.id)===0).sort((a,b)=>a.start-b.start||a.id-b.id);
+ const ordered=[];
+ for(let i=0;i<ready.length;i++){
+  const n=ready[i],done=!!n.due.actual||activityFocus.workDone(n.t)||activityFocus.finished(n.t);
+  n.earlyStart=alignWork(n.start,1,n.natural);
+  for(const id of n.effectiveDependencies){
+   const p=nodes.get(id);
+   n.earlyStart=Math.max(n.earlyStart,planEdgeStart(n,id,p.earlyStart,p.earlyEnd));
+  }
+  n.earlyEnd=scheduledEnd(n,n.earlyStart);
+  // Actual completion controls the forecast. The approved schedule remains comparable.
+  if(done){
+   n.forecastStart=n.start;n.forecastEnd=cgDateDay(n.due.actual)??Math.min(n.earlyEnd,today);
+   n.forecastStart=Math.min(n.forecastStart,n.forecastEnd);
+  }else{
+   const pct=activityFocus.progress(n.t),estimate=n.t.fieldPlan?.remaining;
+   const remaining=n.milestone?0:Number.isInteger(estimate)&&estimate>0?estimate:Math.max(1,Math.ceil(n.duration*(1-pct/100)));
+   let resume=alignWork(Math.max(today,n.start),1,n.natural);
+   for(const id of n.effectiveDependencies){
+    const p=nodes.get(id);
+    resume=Math.max(resume,planEdgeStart(n,id,p.forecastStart,p.forecastEnd,remaining));
+   }
+   n.forecastStart=pct>0&&n.start<today?n.start:resume;n.forecastEnd=scheduledEnd(n,resume,remaining);
+  }
+  ordered.push(n);
+  for(const id of n.successors){degrees.set(id,degrees.get(id)-1);if(!degrees.get(id))ready.push(nodes.get(id))}
+ }
+ const cyclic=ordered.length!==scheduled.length;
+ const finish=ordered.length?Math.max(...ordered.map(n=>n.earlyEnd)):null;
+ if(!cyclic&&finish!==null){
+  for(const n of ordered.slice().reverse()){
+   n.lateStart=scheduledStart(n,finish);
+   for(const id of n.successors)n.lateStart=Math.min(n.lateStart,latestAllowed(n,nodes.get(id),n.lateStart));
+   n.lateEnd=scheduledEnd(n,n.lateStart);n.slack=workCount(n.earlyStart+1,n.lateStart,n.natural);n.critical=n.slack===0;
+  }
+ }
+ // A crew is one execution team. Only intersecting shifts count as a double booking.
+ const crews=new Map();
+ for(const n of all){
+  n.crewConflicts=[];
+  const crew=String(n.t.fieldPlan?.crew||'').trim().normalize('NFKC').toLocaleLowerCase('es-MX');
+  if(!crew||n.milestone||n.due.actual||activityFocus.workDone(n.t)||activityFocus.finished(n.t))continue;
+  const start=Math.max(today,n.forecastStart??n.start??Infinity),end=n.forecastEnd??n.end;
+  if(end===null||start>end)continue;
+  const group=crews.get(crew)||[];crews.set(crew,group);
+  for(const other of group){
+   const from=Math.max(start,other.start),to=Math.min(end,other.end);
+   if(workCount(from,to,n.natural&&other.n.natural)>0){n.crewConflicts.push(other.n.id);other.n.crewConflicts.push(n.id)}
+  }
+  group.push({n,start,end});
+ }
+ const span=all.flatMap(n=>[n.start,n.end,n.earlyStart,n.earlyEnd,n.forecastStart,n.forecastEnd,n.target,n.delayStart,n.delayEnd,...(planShowBaseline()?[n.baseline?.start,n.baseline?.end]:[]),...n.proposals.map(p=>p.day)]).filter(Number.isFinite);
+ const start=span.length?Math.min(...span):today;
+ return {all,byId,selected,scheduled,ordered,cyclic,links,missingLinks,criticalCount:scheduled.filter(n=>n.critical).length,
+  omittedDates:selected.length-scheduled.length,finish,start,last:Math.max(start+27,...span),provisional:!links||!!missingLinks||scheduled.length!==selected.length||cyclic};
+}
