@@ -91,7 +91,7 @@ function weekStartDay(today,offset){
  return day-(new Date(day*86400000).getUTCDay()+6)%7+offset*7;
 }
 function weeklyItems(t,first,last,today){
- const due=activityFocus.deadline(t,today),start=activityFocus.validDate(t.start)?t.start:'',end=due.current;
+ const due=activityFocus.deadline(t,today),start=due.currentStart,end=due.current;
  const inWeek=date=>!!date&&first<=date&&date<=last;
  const finished=activityFocus.workDone(t)||activityFocus.finished(t)||!!due.actual;
  const currentWeek=first<=today&&today<=last;
@@ -108,10 +108,10 @@ function renderWeeklyAgenda(){
  const sections=[['start','Empiezan'],['ongoing','Siguen en ejecución'],['end','Vencen']];
  const entries=tasks.filter(t=>!scheduleIssue(t)).map(t=>({t,flags:weeklyItems(t,start,end,today),due:activityFocus.deadline(t,today)}));
  $('agenda-content').innerHTML=sections.map(([key,label])=>{
-  const rows=entries.filter(e=>e.flags[key]).sort((a,b)=>String(key==='end'?a.due.current:a.t.start).localeCompare(String(key==='end'?b.due.current:b.t.start))||a.t.id-b.t.id);
+  const rows=entries.filter(e=>e.flags[key]).sort((a,b)=>String(key==='end'?a.due.current:a.due.currentStart).localeCompare(String(key==='end'?b.due.current:b.due.currentStart))||a.t.id-b.t.id);
   return '<section><h3>'+label+' <small>('+rows.length+')</small></h3>'+(rows.length?'<ul>'+rows.map(({t,due})=>{
    const progress=activityFocus.progress(t),active=progress>0&&!activityFocus.workDone(t);
-   const note=key==='start'?'Inicio previsto '+shortDate(t.start):key==='end'?'Fin vigente '+shortDate(due.current)+(due.revised?' · Propuesta '+(due.proposals.length+1):''):activityFocus.finished(t)||activityFocus.workDone(t)?'Obra terminada':active?'Avance registrado '+progress+'%':'Continuidad prevista · Sin avance registrado';
+   const note=key==='start'?'Inicio previsto '+shortDate(due.currentStart):key==='end'?'Fin vigente '+shortDate(due.current)+(due.revised?' · Propuesta '+(due.proposals.length+1):''):activityFocus.finished(t)||activityFocus.workDone(t)?'Obra terminada':active?'Avance registrado '+progress+'%':'Continuidad prevista · Sin avance registrado';
    return '<li><button class="planning-link" data-open-unified="'+t.id+'">'+esc(activityRef(t))+'</button><small>'+esc(note)+'</small></li>';
   }).join('')+'</ul>':'<p class="muted">Sin actividades en esta semana.</p>')+'</section>';
  }).join('');renderFieldAgenda();
@@ -192,10 +192,19 @@ function refreshImpactDialog(p){
 }
 function showImpactDialog(d,fields,label,impact){
  pendingImpact={host:d.host,edge:d.edge,proposal:d.edge==='end'&&d.due.canAppend,record:d.record,fields,label,before:resizeISO(d.base),after:resizeISO(d.target),impact,account:currentAccount};
+ const input=$('impact-start');$('impact-start-field').hidden=!pendingImpact.proposal;
+ if(pendingImpact.proposal){input.min=activityFocus.firstProposalDate();input.max=pendingImpact.after;input.value=fields.proposalStarts.at(-1)}
  refreshImpactDialog(pendingImpact);$('impact-affected').open=false;$('impact-accept').textContent=pendingImpact.proposal?label+' para el '+shortDate(pendingImpact.after):'Guardar ajuste';$('impact-note').textContent='';$('impact-accept').disabled=false;$('impact-dialog').showModal();
 }
 function initImpactUI(){
  const dialog=$('impact-dialog'),accept=$('impact-accept');
+ $('impact-start').oninput=()=>{
+  const p=pendingImpact,input=$('impact-start');if(!p?.proposal)return;
+  const period={start:input.value,date:p.after},error=activityFocus.validatePeriod(period);
+  accept.disabled=!!error;$('impact-note').textContent=error;if(error)return;
+  p.fields=activityFocus.historyFields([...activityFocus.deadline(p.record.data).proposals,period]);
+  p.impact=previewDateImpact({host:p.host,record:p.record},p.fields);refreshImpactDialog(p);
+ };
  $('impact-cancel').onclick=()=>dialog.close();
  dialog.addEventListener('close',()=>{if(!dialog.open)pendingImpact=null});
  accept.onclick=async()=>{

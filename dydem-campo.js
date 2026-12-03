@@ -125,7 +125,7 @@ function paintObra(){
    planEntryField('Fecha objetivo','<input name="target" type="date" value="'+esc(f.target||'')+'">')+
    '<label class="obra-check"><input type="checkbox" name="milestone" '+(f.milestone?'checked':'')+'>Hito de entrega (duración cero)</label></div></fieldset>'+
    '<p class="muted">La estimación restante se cuenta desde hoy. Si la dejas vacía, se estima con el porcentaje de avance.</p>'+obraSubmit('Guardar programación')+'</form>'+
-   (isAdmin()&&due.canAppend&&date>=activityFocus.firstProposalDate()?obraButton('adopt','Registrar '+shortDate(date)+' como propuesta '+(due.proposals.length+2)):'');
+   (isAdmin()&&due.canAppend&&date>=activityFocus.firstProposalDate()?planEntryField('Inicio de la nueva propuesta','<input id="obra-adopt-start" type="date" required min="'+activityFocus.firstProposalDate()+'" max="'+date+'" value="'+[activityFocus.firstProposalDate(),cgISO(n.forecastResume??n.forecastStart)].sort().at(-1)+'">')+obraButton('adopt','Registrar propuesta '+(due.proposals.length+2)+' con fin el '+shortDate(date)):'');
  }else if(tab==='issues'&&t){html=issuePanel(t)}
  $('obra-body').innerHTML=html;
 }
@@ -202,7 +202,8 @@ function initObraUI(){
    const row=obraUI.row,n=allPlanNodes().byId.get(Number(row.id)),due=activityFocus.deadline(row.data);
    if(!due.canAppend||!Number.isFinite(n?.forecastEnd)||cgISO(n.forecastEnd)<activityFocus.firstProposalDate())throw Error('El pronóstico o el plazo vigente cambió.');
    const date=cgISO(n.forecastEnd);
-   if(!await persistScheduleFields(row,resizeFields(row.data,due,'end',date),'Nueva propuesta guardada','proposal-date'))throw Error('No se confirmó la nueva propuesta.');
+   const period={start:$('obra-adopt-start').value,date},error=activityFocus.validatePeriod(period);if(error)throw Error(error);
+   if(!await persistScheduleFields(row,activityFocus.historyFields([...due.proposals,period]),'Nueva propuesta guardada','proposal-date'))throw Error('No se confirmó la nueva propuesta.');
   },'Pronóstico registrado como propuesta.');
  });
  dialog.addEventListener('change',e=>{

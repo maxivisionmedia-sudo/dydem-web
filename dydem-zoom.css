@@ -53,3 +53,6 @@
  #critical-gantt [data-zoom-density="detail"] .critical-row-label .cg-annex{display:none}
 }
 @media print{.diagram-zoom{display:none!important}}
+
+.proposal-span{position:absolute;bottom:3px;height:5px;box-sizing:border-box;border:1px solid #866a9f;border-top:0;z-index:2;pointer-events:none}
+#timeline [data-edit-lane] .proposal-span{bottom:25px}.critical-rail.with-edit-lane.has-forecast .proposal-span{bottom:auto;top:56px}

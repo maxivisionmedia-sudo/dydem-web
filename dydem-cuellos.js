@@ -27,7 +27,7 @@ function bottleneckDiagnosis(result,id){
  for(let i=0;i<trace.length;i++){
   const item=trace[i],node=result.byId.get(item.id);
   if(!node||expanded.has(node.id)||!Number.isFinite(node.forecastResume))continue;
-  if(item.anchor==='S'&&activityFocus.progress(node.t)>0&&node.start<cgDateDay(activityFocus.todayISO()))continue;
+  if(item.anchor==='S'&&activityFocus.progress(node.t)>0&&node.originalStart!==null&&node.originalStart<cgDateDay(activityFocus.todayISO()))continue;
   expanded.add(node.id);
   for(const r of bottleneckInputs(result,node)){
    if(r.release!==node.forecastResume)continue;
@@ -78,9 +78,12 @@ function bottleneckChange(source,subject,operation){
  }else if(mode==='start'||mode==='end'){
   if(!dateResizeAllowed(n.t,n.due))throw Error('Esta actividad requiere fechas válidas para ajustar su intervalo.');
   if(!activityFocus.validDate(value))throw Error('Elige una fecha válida.');
-  if(mode==='start'&&value>n.due.original||mode==='end'&&value<n.t.start)throw Error('El inicio debe ser anterior o igual al fin original.');
+  if(mode==='start'&&(n.due.canAppend||value>n.due.current||n.due.revised&&value<activityFocus.firstProposalDate())||mode==='end'&&value<n.due.currentStart)throw Error('Revisa el inicio y el fin de la propuesta vigente. Si ya venció, registra otra propuesta.');
   if(mode==='end'&&(n.due.canAppend||n.due.revised)&&value<activityFocus.firstProposalDate())throw Error('La fecha de propuesta debe ser posterior a hoy.');
-  fields=resizeFields(n.t,n.due,mode,value);
+  if(mode==='end'&&n.due.canAppend&&operation.start){
+   const period={start:operation.start,date:value},error=activityFocus.validatePeriod(period);if(error)throw Error(error);
+   fields=activityFocus.historyFields([...n.due.proposals,period]);
+  }else fields=resizeFields(n.t,n.due,mode,value);
  }else if(mode==='relation'){
   const peerId=operation.peer,peer=source.result.byId.get(peerId);
   if(!Number.isSafeInteger(peerId)||peerId<=0||peerId===subject)throw Error('Elige otra actividad como predecesora.');

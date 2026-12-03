@@ -320,3 +320,19 @@ test('Las alertas respetan los cierres del calendario y señalan un pronóstico 
  assert.equal(r.bottleneckCount,1);
  assert.equal(schedule(rows,configs({1:[2],2:[1]})).bottleneckCount,0);
 });
+
+test('La reprogramación usa su propio intervalo y conserva el origen y los inicios desconocidos',()=>{
+ const t=activity(1,'2026-11-10','2026-11-14',{},{
+  revisedEnd:'2026-11-24',additionalEnds:[date(12)],proposalStarts:[null,date(10)]});
+ const r=schedule([t,activity(2,3,3)],configs({2:[1]}));
+ const n=r.byId.get(1);
+ assert.equal(iso(n.originalStart),'2026-11-10');
+ assert.equal(iso(n.start),date(10));assert.equal(n.duration,3);
+ forecast(r,1,10,12);forecast(r,2,13,13);
+ assert.deepEqual(n.periods.map(p=>[p.number,p.start||null,p.date]),[
+  [1,'2026-11-10','2026-11-14'],[2,null,'2026-11-24'],[3,date(10),date(12)]
+ ]);
+ const kept=focus.historyFields(n.due.proposals.slice(1));
+ assert.deepEqual(kept.proposalStarts,[date(10)]);assert.equal(kept.revisedEnd,date(12));
+ assert.equal(focus.deadline({...t.data,...focus.historyFields([])},today).currentStart,'2026-11-10');
+});

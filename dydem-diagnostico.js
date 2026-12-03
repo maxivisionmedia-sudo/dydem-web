@@ -93,7 +93,10 @@ function bnModes(){
   modes.push(['remaining','Duración restante']);
   if(!n.due.revised)modes.push(['plannedDays','Duración programada']);
  }
- if(dateResizeAllowed(n.t,n.due))modes.push(['start','Fecha de inicio'],['end',n.due.canAppend?'Nueva propuesta de fin por retraso':'Fin vigente']);
+ if(dateResizeAllowed(n.t,n.due)){
+  if(!n.due.canAppend)modes.push(['start','Inicio vigente']);
+  modes.push(['end',n.due.canAppend?'Nueva propuesta por retraso':'Fin vigente']);
+ }
  modes.push(['relation','Dependencia']);
  $('bn-mode').innerHTML=modes.map(([v,l])=>planOpt(v,l)).join('');bnFields();
 }
@@ -108,10 +111,11 @@ function bnFields(){
    '<label class="bn-check" hidden id="bn-remove-label"><input id="bn-remove" type="checkbox"> Probar sin esta dependencia</label>';return;
  }
  const isDate=kind==='start'||kind==='end',amount=kind==='remaining'?n.remaining:n.duration;
- const value=isDate?(kind==='start'?n.t.start:n.due.canAppend?activityFocus.firstProposalDate():n.due.current):amount??'';
- const limits=isDate?(kind==='start'?'max="'+n.due.original+'"':'min="'+(n.due.canAppend||n.due.revised?activityFocus.firstProposalDate():n.t.start)+'"'):'min="1" max="3650" step="1"';
+ const value=isDate?(kind==='start'?n.due.currentStart:n.due.canAppend?activityFocus.firstProposalDate():n.due.current):amount??'';
+ const limits=isDate?(kind==='start'?'max="'+n.due.current+'"'+(n.due.revised?' min="'+activityFocus.firstProposalDate()+'"':''):'min="'+(n.due.canAppend||n.due.revised?activityFocus.firstProposalDate():n.due.currentStart)+'"'):'min="1" max="3650" step="1"';
  const label=isDate?(kind==='start'?'Inicio propuesto':'Terminación propuesta'):(n.natural?'Días naturales':'Jornadas de trabajo');
- $('bn-fields').innerHTML='<label>'+label+'<input id="bn-value" type="'+(isDate?'date':'number')+'" '+limits+' required value="'+esc(value)+'"></label>';
+ const newStart=kind==='end'&&n.due.canAppend?'<label>Nuevo inicio propuesto<input id="bn-new-start" type="date" required min="'+activityFocus.firstProposalDate()+'" value="'+activityFocus.firstProposalDate()+'"></label>':'';
+ $('bn-fields').innerHTML=newStart+'<label>'+label+'<input id="bn-value" type="'+(isDate?'date':'number')+'" '+limits+' required value="'+esc(value)+'"></label>';
 }
 function bnPeer(){
  const n=bnSubject(),id=Number($('bn-peer').value),exists=n.predecessors.includes(id),rule=n.rules[id]||defaultPlanRule;
@@ -122,7 +126,7 @@ function bnPeer(){
 function bnOperation(){
  const kind=$('bn-mode').value;
  if(kind==='relation')return {kind,peer:Number($('bn-peer').value),remove:$('bn-remove').checked,type:$('bn-type').value,lag:$('bn-lag').valueAsNumber};
- return {kind,value:['start','end'].includes(kind)?$('bn-value').value:$('bn-value').valueAsNumber};
+ return {kind,...($('bn-new-start')?{start:$('bn-new-start').value}:{}),value:['start','end'].includes(kind)?$('bn-value').value:$('bn-value').valueAsNumber};
 }
 function bnInvalidate(){
  if(!bottleneckSession)return;
@@ -142,7 +146,7 @@ function bnPreview(){
    detail=op.remove?'Quitar la relación con '+(peer?bnName(peer):'la referencia ausente #'+op.peer)+'.':cgRelationText(peer,p,{type:op.type,lag:op.lag});
   }
   else if(op.kind==='remaining'||op.kind==='plannedDays')detail=(op.kind==='remaining'?'Duración restante':'Duración programada')+' · '+bnUnit(ref,op.value);
-  else detail=(op.kind==='start'?'Inicio':'Fin propuesto')+' · '+shortDate(op.value);
+  else detail=op.start?'Nueva propuesta · '+activityFocus.periodText({start:op.start,date:op.value}):(op.kind==='start'?'Inicio':'Fin propuesto')+' · '+shortDate(op.value);
   $('bn-comparison').innerHTML='<p><strong>'+esc(bnName(ref))+'</strong><br>'+esc(detail)+'</p><dl class="bn-metrics"><div><dt>Fin actual de la entrega</dt><dd>'+planFmt(n.forecastEnd)+'</dd></div><div><dt>Fin en el escenario</dt><dd>'+planFmt(after.forecastEnd)+'</dd></div></dl>'+
    '<p class="bn-cause">'+esc(bottleneckShift(n.forecastEnd,after.forecastEnd,n.natural))+'</p><p>'+esc(bnDrivers(later,trial.result))+'</p>'+
    (later.missing.length?'<p class="bn-warning">Pronóstico parcial por vínculos sin fecha o excluidos.</p>':'')+

@@ -14,8 +14,8 @@ function renderDateSelection(host,t){
  box.hidden=!t;
  if(!t){box.replaceChildren();return}
  const due=activityFocus.deadline(t),editable=dateResizeAllowed(t,due);
- const buttons=editable?['start','end'].map(edge=>{
-  const date=shortDate(edge==='start'?t.start:due.current);
+ const buttons=editable?['start','end'].filter(edge=>edge!=='start'||!due.canAppend).map(edge=>{
+  const date=shortDate(edge==='start'?due.currentStart:due.current);
   return '<button type="button" class="btn secondary selected-date" data-date-calendar="'+edge+'" data-date-owner="'+Number(t.id)+'" data-date-host="'+host+'">'+(edge==='start'?'Inicio':'Fin vigente')+' · '+esc(date)+'</button>';
  }).join(''):'';
  box.innerHTML='<strong>'+esc(activityRef(t))+'</strong>'+buttons+(host==='timeline'?'<button type="button" class="btn secondary" data-open-unified="'+Number(t.id)+'">Ficha</button>':'');
@@ -54,10 +54,12 @@ function openDatePicker(host,id,edge){
  if(!record||!Number.isInteger(record.revision))return;
  const due=activityFocus.deadline(record.data);
  if(!dateResizeAllowed(record.data,due))return;
- const start=edge==='start',original=start?record.data.start:due.current;
+ const start=edge==='start',original=start?due.currentStart:due.current;
+ if(start&&due.canAppend)return;
  const input=$('diagram-picker-date');
- input.min=start?'':due.canAppend||due.revised?activityFocus.firstProposalDate():record.data.start;
- input.max=start?due.original:'';
+ const earliest=activityFocus.firstProposalDate();
+ input.min=start?(due.revised?earliest:''):due.canAppend?earliest:due.revised?[earliest,due.currentStart].sort().at(-1):due.currentStart;
+ input.max=start?due.current:'';
  input.value=!start&&due.canAppend?activityFocus.firstProposalDate():original;
  datePickerEdit={host,record,edge,due,base:resizeDay(original),target:resizeDay(input.value)};
  $('diagram-picker-name').textContent=activityRef({...record.data,id});
@@ -76,32 +78,38 @@ function updateDatePicker(){
  $('diagram-picker-summary').textContent=active?resizeShiftLabel(d.base,d.target)+' · '+previewDateImpact(d,resizeFields(d.record.data,d.due,d.edge,input.value)).description:'';
 }
 function dateResizeRange(t,due,left,width,lane=''){
- const grips=['start','end'].map(edge=>{
+ const grips=['start','end'].filter(edge=>edge!=='start'||!due.canAppend).map(edge=>{
   const label=(edge==='start'?'Ajustar inicio':'Ajustar fin')+' · '+(t.annex||t.title);
   return `<button type="button" class="date-grip grip-${edge}" data-date-edge="${edge}" aria-label="${esc(label)}" title="${esc(label)} · Arrastra o usa ← →"></button>`;
  }).join('');
- return `<div class="date-resize-range ${lane}" data-resize-id="${t.id}" data-plan-start="${t.start}" data-plan-end="${due.current}" style="left:${left};width:${width}">${lane==='proposal-lane'?'<span class="date-plan-name">Propuesta '+(due.proposals.length+1)+'</span>':''}${grips}</div>`;
+ return `<div class="date-resize-range ${lane}" data-resize-id="${t.id}" data-plan-start="${due.currentStart}" data-plan-end="${due.current}" style="left:${left};width:${width}">${lane==='proposal-lane'?'<span class="date-plan-name">Propuesta '+(due.proposals.length+1)+'</span>':''}${grips}</div>`;
 }
 function resizeRecord(id,gantt){
  if(gantt)return criticalActivities.find(r=>r.id===id);
  const cached=lastSynced.get(id);
  return cached?{id,data:JSON.parse(cached),revision:revisions.get(id)}:null;
 }
-// The original end also bounds the start, since it remains part of the history.
+// Grip positions and bounds follow the currently editable interval.
 function resizeTarget(t,due,edge,delta){
- const start=resizeDay(t.start),end=resizeDay(due.current);
- if(edge==='start')return Math.min(start+delta,resizeDay(due.original));
+ const start=resizeDay(due.currentStart),end=resizeDay(due.current);
+ if(!delta)return edge==='start'?start:end;
+ if(edge==='start')return Math.min(end,due.revised?Math.max(start+delta,resizeDay(activityFocus.firstProposalDate())):start+delta);
  if(!delta)return end;
- const minimum=due.canAppend||due.revised?resizeDay(activityFocus.firstProposalDate()):start;
+ const minimum=due.canAppend?resizeDay(activityFocus.firstProposalDate()):due.revised?Math.max(start,resizeDay(activityFocus.firstProposalDate())):start;
  if(delta<0&&end<minimum)return end;
  return Math.max(end+delta,minimum);
 }
 function resizeFields(t,due,edge,date){
- if(edge==='start')return {start:date};
- if(!due.canAppend&&!due.revised)return {end:date};
- if(!due.revised||(!due.canAppend&&due.proposals.length===1))return {revisedEnd:date};
+ if(edge==='start'){
+  if(!due.revised)return {start:date};
+  const periods=due.proposals.map(p=>({...p}));periods.at(-1).start=date;
+  return {proposalStarts:periods.map(p=>p.start||null)};
+ }
+ if(due.canAppend)return activityFocus.historyFields([...due.proposals,{start:activityFocus.firstProposalDate(),date}]);
+ if(!due.revised)return {end:date};
+ if(due.proposals.length===1)return {revisedEnd:date};
  const extra=t.additionalEnds||[];
- return {additionalEnds:[...(due.canAppend?extra:extra.slice(0,-1)),date]};
+ return {additionalEnds:[...extra.slice(0,-1),date]};
 }
 function beginDateResize(button,event){
  if(activeDateResize)return null;
@@ -111,11 +119,11 @@ function beginDateResize(button,event){
  if(!record||!Number.isInteger(record.revision))return null;
  const due=activityFocus.deadline(record.data);
  if(!dateResizeAllowed(record.data,due))return null;
- if(range.dataset.planStart!==record.data.start||range.dataset.planEnd!==due.current){
+ if(range.dataset.planStart!==due.currentStart||range.dataset.planEnd!==due.current){
   syncState('Actualiza o guarda las fechas antes de ajustar esta barra.');return null;
  }
- const edge=button.dataset.dateEdge,base=resizeDay(edge==='start'?record.data.start:due.current);
- const box=range.getBoundingClientRect(),unit=box.width/(resizeDay(due.current)-resizeDay(record.data.start)+1);
+ const edge=button.dataset.dateEdge,base=resizeDay(edge==='start'?due.currentStart:due.current);
+ const box=range.getBoundingClientRect(),unit=box.width/(resizeDay(due.current)-resizeDay(due.currentStart)+1);
  if(!(unit>0))return null;
  const tip=document.createElement('output');
  tip.className='date-resize-tip';tip.setAttribute('role','status');document.body.appendChild(tip);

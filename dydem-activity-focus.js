@@ -28,7 +28,8 @@
    for(const date of [t.revisedEnd,...(Array.isArray(t.additionalEnds)?t.additionalEnds:[])]){
     // Proposal numbers follow registration order. An administrator can correct an older target.
     if(!validDate(date)||date<=original)break;
-    proposals.push({number:proposals.length+2,date});
+    const start=t.proposalStarts?.[proposals.length];
+    proposals.push({number:proposals.length+2,date,...(validDate(start)&&start<=date?{start}:{})});
     current=date;
    }
   }
@@ -38,7 +39,25 @@
   const overdue=!!original&&original<today&&pending;
   const until=original&&(actual>original?actual:overdue?today:'');
   const days=until?(Date.parse(until+'T00:00:00Z')-Date.parse(original+'T00:00:00Z'))/86400000:0;
-  return {original,revised,current,proposals,canAppend:overdue&&current<today,actual,overdue,until,days};
+  return {originalStart:validDate(t.start)?t.start:'',currentStart:proposals.at(-1)?.start||(validDate(t.start)?t.start:''),original,revised,current,proposals,canAppend:overdue&&current<today,actual,overdue,until,days};
+ }
+ function historyFields(proposals){
+  const dates=proposals.map(p=>p.date);
+  return {revisedEnd:dates[0],additionalEnds:dates.length>1?dates.slice(1):undefined,
+   proposalStarts:proposals.some(p=>p.start)?proposals.map(p=>p.start||null):undefined};
+ }
+ function periods(due){
+  return due.proposals.length?[{number:1,start:due.originalStart,date:due.original},...due.proposals]:[];
+ }
+ function periodText(p){
+  const format=d=>d.split('-').reverse().join('/');
+  return (p.start?format(p.start):'Inicio sin registrar')+' – '+format(p.date);
+ }
+ function validatePeriod(p,previous){
+  if(!validDate(p.date)||p.date!==(previous?.date||'')&&p.date<firstProposalDate())return 'El fin propuesto debe ser posterior a hoy.';
+  if(!p.start&&previous&&!previous.start)return '';
+  if(!validDate(p.start)||p.start!==previous?.start&&p.start<firstProposalDate())return 'El inicio propuesto debe ser posterior a hoy.';
+  return p.start>p.date?'El fin debe ser igual o posterior al inicio.':'';
  }
  const overdue=(t,today=todayISO())=>deadline(t,today).overdue;
  function stage(t){
@@ -53,7 +72,7 @@
   if(filter==='closure')return closure(t);
   return true;
  }
- const api=Object.freeze({filters,progress,finished,workDone,validDate,todayISO,firstProposalDate,closure,deadline,overdue,stage,matchesSearch,matchesFilter});
+ const api=Object.freeze({historyFields,periods,periodText,validatePeriod,filters,progress,finished,workDone,validDate,todayISO,firstProposalDate,closure,deadline,overdue,stage,matchesSearch,matchesFilter});
  if(typeof module==='object'&&module.exports)module.exports=api;
  else root.DydemActivityFocus=api;
 })(typeof globalThis==='undefined'?this:globalThis);

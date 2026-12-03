@@ -80,11 +80,12 @@ function computeObraSchedule(rows,configuration){
   const t=r.data||r,id=Number(r.id),conf=configuration.get(id)||{},f=t.fieldPlan||{};
   const due=activityFocus.deadline(t,todayISO),original=cgDateDay(due.original),revised=cgDateDay(due.revised);
   const milestone=!!f.milestone,natural=!!f.natural,target=cgDateDay(f.target);
-  const start=milestone?(cgDateDay(t.start)??target??original):cgDateDay(t.start);
+  const originalStart=cgDateDay(t.start),start=milestone?(cgDateDay(due.currentStart)??target??original):cgDateDay(due.currentStart);
   const end=milestone?start:(revised??original);
   const duration=start===null||end===null||end<start?null:milestone?0:!revised&&Number.isInteger(f.plannedDays)&&f.plannedDays>0?f.plannedDays:Math.max(1,workCount(start,end,natural));
   const snapshot=base[id],baseline=snapshot&&Number.isFinite(snapshot.start)&&Number.isFinite(snapshot.end)?snapshot:null;
-  return {id,t,conf,due,original,revised,start,end,natural,duration,milestone,target,baseline,rules:f.rules||{},
+  return {id,t,conf,due,original,originalStart,revised,start,end,natural,duration,milestone,target,baseline,rules:f.rules||{},
+   periods:activityFocus.periods(due).map(p=>({...p,startDay:cgDateDay(p.start),day:cgDateDay(p.date)})),
    delayStart:due.days?original+1:null,delayEnd:cgDateDay(due.until),proposals:due.proposals.map(p=>({...p,day:cgDateDay(p.date)})),
    included:conf.included!==false,predecessors:[...(conf.predecessors||[])].map(Number),successors:[],effectiveDependencies:[],
    earlyStart:null,earlyEnd:null,lateStart:null,lateEnd:null,slack:null,critical:false,forecastStart:null,forecastEnd:null,forecastFloor:null,forecastResume:null,remaining:null,bottleneck:null,forecastPartial:false};
@@ -121,7 +122,7 @@ function computeObraSchedule(rows,configuration){
   n.forecastPartial=n.predecessors.length!==n.effectiveDependencies.length||n.effectiveDependencies.some(id=>nodes.get(id).forecastPartial);
   // Actual completion controls the forecast. The approved schedule remains comparable.
   if(done){
-   n.forecastStart=n.start;n.forecastEnd=cgDateDay(n.due.actual)??Math.min(n.earlyEnd,today);
+   n.forecastStart=n.originalStart??n.start;n.forecastEnd=cgDateDay(n.due.actual)??Math.min(n.earlyEnd,today);
    n.forecastStart=Math.min(n.forecastStart,n.forecastEnd);
   }else{
    const pct=activityFocus.progress(n.t),estimate=n.t.fieldPlan?.remaining;
@@ -137,11 +138,11 @@ function computeObraSchedule(rows,configuration){
     if(release>resume){drivers.length=0;resume=release}
     // A finished job or an already recorded start cannot slip in the future.
     const rule=n.rules[id]||defaultPlanRule;
-    const fixedStart=rule.type[0]==='S'&&activityFocus.progress(p.t)>0&&p.start<=today;
+    const fixedStart=rule.type[0]==='S'&&activityFocus.progress(p.t)>0&&p.originalStart!==null&&p.originalStart<=today;
     if(p.forecastResume!==null&&!fixedStart)drivers.push(id);
    }
    n.forecastResume=resume;
-   n.forecastStart=pct>0&&n.start<today?n.start:resume;n.forecastEnd=scheduledEnd(n,resume,remaining);
+   n.forecastStart=pct>0&&n.originalStart<today?(n.originalStart??resume):resume;n.forecastEnd=scheduledEnd(n,resume,remaining);
    const commitment=n.target??cgDateDay(n.due.current);
    const pastCommitment=commitment!==null&&n.forecastEnd>commitment;
    for(const id of drivers){
@@ -184,7 +185,7 @@ function computeObraSchedule(rows,configuration){
   }
   group.push({n,start,end});
  }
- const span=all.flatMap(n=>[n.start,n.end,n.earlyStart,n.earlyEnd,n.forecastStart,n.forecastEnd,n.target,n.delayStart,n.delayEnd,...(planShowBaseline()?[n.baseline?.start,n.baseline?.end]:[]),...n.proposals.map(p=>p.day)]).filter(Number.isFinite);
+ const span=all.flatMap(n=>[n.originalStart,n.start,n.end,n.earlyStart,n.earlyEnd,n.forecastStart,n.forecastEnd,n.target,n.delayStart,n.delayEnd,...(planShowBaseline()?[n.baseline?.start,n.baseline?.end]:[]),...n.periods.flatMap(p=>[p.startDay,p.day])]).filter(Number.isFinite);
  const start=span.length?Math.min(...span):today;
  return {all,byId,selected,scheduled,ordered,cyclic,links,missingLinks,bottleneckCount,criticalCount:scheduled.filter(n=>n.critical).length,
   omittedDates:selected.length-scheduled.length,finish,start,last:Math.max(start+27,...span),provisional:!links||!!missingLinks||scheduled.length!==selected.length||cyclic};
