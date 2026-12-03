@@ -234,7 +234,7 @@ function renderCriticalGantt(zoomOnly=false){
    const effective=calculated??(!n.included||n.due.days?planned:null);
    const period=cgLatestPeriod(n),separate=cgSeparatePlan(n);
    const proposal=period&&trackRect(period.startDay??period.day,period.day);
-   const extraSchedule=proposal&&effective&&(effective.left!==proposal.left||effective.width!==proposal.width||n.milestone);
+   const placement=cgSchedulePlacement(n);
    const editable=n.id===criticalSelectedId&&planned&&dateResizeAllowed(n.t,n.due);
    const shifted=!effective||effective.left!==planned?.left||effective.width!==planned?.width;
    const ownLane=editable&&(period?!Number.isFinite(period.startDay):shifted&&(!separate||n.revised!==null));
@@ -251,7 +251,7 @@ function renderCriticalGantt(zoomOnly=false){
    }):'';
    const baseline=original?`<span class="critical-original" style="left:${original.left}px;width:${original.width}px" title="Propuesta original · ${n.t.start} – ${n.due.original}">${caption(original.width)}</span>`:'';
    const proposalTitle=period?titleFor({period,kind:'current'}):'';
-   const sameProposal=proposal&&effective&&!extraSchedule;
+   const sameProposal=proposal&&effective&&placement==='shared';
    const scheduleLabel=separate||ownLane?(n.earlyStart!==null?'CPM':'Prevista'):esc(n.t.annex);
    const bar=effective?`<button type="button" class="critical-bar ${color} ${n.milestone?'cg-milestone':''} ${sameProposal?'cg-current':''}" aria-label="${n.milestone?'Hito · ':''}${esc(alertText||activityRef(n.t))}" data-critical-pick="${n.id}" style="left:${effective.left}px;width:${effective.width}px" title="${esc(n.t.annex)}: ${esc(n.t.title)} · ${esc(n.earlyStart!==null?'CPM '+cgISO(n.earlyStart)+' – '+cgISO(n.earlyEnd):'Fechas previstas')}${sameProposal?' · '+esc(activityFocus.segmentTitle({kind:'current',period})):''}">${n.milestone?'◆':scheduleLabel}${!n.milestone&&effective.width>110?' · '+esc(n.t.title):''}</button>`:'';
    const current=proposal&&!sameProposal?`<button type="button" class="cg-current critical-original" data-critical-pick="${n.id}" style="left:${proposal.left}px;width:${proposal.width}px" title="${proposalTitle}">${caption(proposal.width)}</button>`:'';
@@ -265,7 +265,7 @@ function renderCriticalGantt(zoomOnly=false){
       <button type="button" class="critical-row-label" data-critical-pick="${n.id}" aria-label="${esc(n.t.annex)} · ${esc(n.t.title)}" title="${esc(n.t.title)}">
        <span class="cg-annex" aria-hidden="true">${esc(n.t.annex||n.id)}</span><b>ID ${n.id} · ${esc(n.t.annex)} · ${esc(n.t.title)}</b><small>${role?`<strong style="color:${accent}">${role}</strong> · `:""}<span>${esc(line)}</span>${n.due.days?'<span class="deadline-note">'+n.due.days+' d desde el fin original</span>':''}${n.duration!==null?'<span>Duración: '+cgDigits(n.duration)+'</span>':''}${n.milestone?'<span>Hito</span>':''}${summary?'<span>'+esc(summary)+'</span>':''}</small>
       </button>${riskButton}${n.critical?'<span class="critical-flag">CRÍTICA</span>':''}<button type="button" class="cg-open-activity" aria-haspopup="dialog" aria-controls="activity-sheet" data-open-activity="${n.id}" aria-label="Abrir ${esc(n.t.annex||n.id)} · ${esc(cgCategory(n))}" title="Abrir ficha de ${esc(n.t.title)}">Ficha</button></div>
-    <div class="critical-rail${period?' cg-reprogrammed':''}${extraSchedule?' cg-extra-schedule':''}${spans.length?' cg-has-layers':''}${ownLane?' with-edit-lane':''}${separate?' has-forecast':delayRect?' ends-at-delay':''}" data-critical-pick="${n.id}">${ghost}${bar}${ganttNodes.ports(n,effective)}${baseline}${delay}${band}${current}${revision}${markToday()}${editRange}${cgLayerHTML(spans,left,dayWidth)}</div></div>`);
+    <div class="critical-rail${period?' cg-reprogrammed':''}${effective&&placement==='stacked'?' cg-stacked':''}${spans.length?' cg-has-layers':''}${ownLane?' with-edit-lane':''}${separate?' has-forecast':delayRect?' ends-at-delay':''}" data-critical-pick="${n.id}">${ghost}${bar}${ganttNodes.ports(n,effective)}${baseline}${delay}${band}${current}${revision}${markToday()}${editRange}${cgLayerHTML(spans,left,dayWidth)}</div></div>`);
   }
  }
  const content=rows.join('')||'<p style="padding:18px">No hay actividades que coincidan con los filtros.</p>';
@@ -628,17 +628,29 @@ function cgSeparatePlan(n){
  return n.delayStart!==null&&(n.originalStart??n.start)!==null&&n.original!==null&&(n.originalStart??n.start)<=n.original&&
   ((n.earlyStart??n.start)!==n.start||(n.earlyEnd??n.end)!==n.original);
 }
-function cgRowTracks(n,middle,rowHeight,barHeight){
+// The CPM and the committed dates share a horizontal track whenever their calendar days allow it.
+function cgSchedulePlacement(n){
+ if(!cgSeparatePlan(n))return 'inline';
+ const start=n.earlyStart??n.start,end=n.earlyEnd??n.end;
+ if(!Number.isFinite(start)||!Number.isFinite(end))return 'inline';
  const latest=cgLatestPeriod(n);
- if(latest){
-  const shared=!n.milestone&&(n.earlyStart??n.start)===(latest.startDay??latest.day)&&(n.earlyEnd??n.end)===latest.day;
-  const planY=middle,planH=rowHeight*(shared ? .43 : .29);
-  return {shared,scheduleY:shared?planY:middle-rowHeight*.31,scheduleH:shared?planH:rowHeight*.13,
-   planY,planH,markerY:middle+rowHeight*.34};
- }
- if(!cgSeparatePlan(n))return {scheduleY:middle,scheduleH:barHeight,planY:middle,planH:barHeight};
- return {scheduleY:middle-rowHeight*.23,scheduleH:Math.min(barHeight,rowHeight*.24),
-  planY:middle+rowHeight*.16,planH:Math.min(barHeight,rowHeight*.44)};
+ if(latest&&!n.milestone&&start===(latest.startDay??latest.day)&&end===latest.day)return 'shared';
+ const overlaps=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&start<=b&&a<=end;
+ const occupied=latest?cgRevisedSegments(n).some(p=>overlaps(p.start,p.end)):
+  overlaps(n.originalStart??n.start,n.original)||overlaps(n.delayStart,n.delayEnd);
+ return occupied?'stacked':'inline';
+}
+function cgPrintBarHeight(rows,rowHeight,usual){
+ // Use one scale throughout the sheet, even for rows with a second track.
+ if(rows.some(n=>cgSchedulePlacement(n)==='stacked'))return Math.min(usual,rowHeight*.30);
+ if(rows.some(n=>cgLatestPeriod(n)))return Math.min(usual,rowHeight*.46);
+ return usual;
+}
+function cgRowTracks(n,middle,rowHeight,barHeight){
+ const placement=cgSchedulePlacement(n),stacked=placement==='stacked';
+ return {shared:placement==='shared',scheduleY:stacked?middle-rowHeight*.27:middle,
+  planY:stacked?middle+rowHeight*.08:middle,scheduleH:barHeight,planH:barHeight,
+  markerY:middle+rowHeight*.36,markerRadius:rowHeight*.115};
 }
 function cgDeadlineSVG(n,first,last,x,tracks){
  const {planY:y,planH:h}=tracks,latest=cgLatestPeriod(n);
@@ -664,7 +676,7 @@ function cgDeadlineSVG(n,first,last,x,tracks){
    (end<=last?` M ${right-inset} ${top} V ${bottom}`:'');
   return `<rect data-${kind}="${n.id}" x="${left}" y="${top}" width="${right-left}" height="${h}" fill="${fill}"><title>${label}</title></rect><path d="${outline}" fill="none" stroke="${edge}" stroke-width="${border}"/>`;
  }
- const markers=cgProposalMarkers(n,first,last,x,tracks.markerY??y,h);
+ const markers=cgProposalMarkers(n,first,last,x,tracks.markerY??y,h,tracks.markerRadius);
  if(latest){
   const fills={original:'#d8e3ef',delay:'#ecd6d2',previous:'#d8e3ef',current:tracks.shared?'transparent':'#d8e3ef'};
   return cgRevisedSegments(n).map(p=>segment(p.start,p.end,p.kind,fills[p.kind],null,p)).join('')+markers;
@@ -672,12 +684,12 @@ function cgDeadlineSVG(n,first,last,x,tracks){
  const original=cgSeparatePlan(n)?segment(n.originalStart??n.start,n.original,'original','#d8e3ef','#8da1b7'):'';
  return original+segment(n.delayStart,n.delayEnd,'delay','#ecd6d2','#af807a')+markers;
 }
-function cgProposalMarkers(n,first,last,x,y,h){
+function cgProposalMarkers(n,first,last,x,y,h,maxRadius=7){
  const periods=n.periods??n.proposals;
  const visible=periods.filter(p=>p.number>1&&p.day>=first&&p.day<=last).sort((a,b)=>a.day-b.day||a.number-b.number);
  if(!visible.length)return '';
  const left=x(first),right=x(last+1);
- const radius=Math.min(7,Math.max(3.5,h*.59),(right-left)/(2*visible.length));
+ const radius=Math.min(7,maxRadius,Math.max(3.5,h*.59),(right-left)/(2*visible.length));
  const spacing=Math.min(2*radius+1,(right-left)/visible.length);
  // Within a crowded run, center the badges around their dates as a group.
  // Subtracting the minimum spacing turns overlaps into out-of-order positions.
@@ -716,6 +728,7 @@ function cgLinkedChart(page,plan,h,detail){
  const headingHeight=Math.min(groupHeight,Math.max(0,(height-top-4)/(rows.length+groupCount||1))*.92);
  if(rows.length)h=(height-top-4-groupCount*headingHeight)/rows.length;
  const font=Math.min(14,h*.72),band=detail?19:17;
+ const barHeight=cgPrintBarHeight(rows,h,Math.min(h*.47,17));
  let cursor=top;
  const bars=rows.map((n,i)=>{
   if(groupStarts[i])cursor+=headingHeight;
@@ -724,7 +737,7 @@ function cgLinkedChart(page,plan,h,detail){
   const hasDates=a!==null&&b!==null&&a<=b;
   const dated=hasDates&&a<=page.last&&b>=page.first;
   const middle=(L.firstX+L.lastX)/2;
-  const tracks=cgRowTracks(n,y,h,Math.min(h*.47,17));
+  const tracks=cgRowTracks(n,y,h,barHeight);
   const parts=cgLatestPeriod(n)?cgRevisedSegments(n):null;
   const from=Math.max(page.first,parts?parts[0].start:(cgSeparatePlan(n)?(n.originalStart??n.start):n.delayStart)??Infinity);
   const to=Math.min(page.last,parts?parts.at(-1).end:n.delayEnd??-Infinity);
@@ -824,7 +837,8 @@ function cgLinkedChart(page,plan,h,detail){
   const anchor=side=>b.milestone?(b.x1+b.x2)/2:side==='S'?b.x1:b.x2;
   for(const side of new Set(incoming.map(r=>r.edge))){
    const px=anchor(side);
-   if(side==='S'||b.milestone){
+   const crossesPlan=b.planBounds&&b.tracks.planY===sy&&b.planBounds.left<px;
+   if((side==='S'||b.milestone)&&!crossesPlan){
     markup+=`<path d="M ${L.inPort} ${sy} H ${px}" fill="none" stroke="${cgPrintInk.in}" stroke-width="1.45"/>`+cgPrintTip(px,sy,1,0,head,true);
    }else{
     const shoulder=sy-b.half-Math.min(3,h*.07);
@@ -832,8 +846,9 @@ function cgLinkedChart(page,plan,h,detail){
    }
   }
   for(const side of new Set(outgoing.map(r=>r.edge))){
-   const px=anchor(side),startY=side==='S'&&!b.milestone?sy+b.half:sy;
-   const py=side==='S'&&!b.milestone?startY+Math.min(3,h*.07):startY;
+   const px=anchor(side),crossesPlan=b.planBounds&&b.tracks.planY===sy&&b.planBounds.right>px;
+   const detour=side==='S'&&!b.milestone||crossesPlan;
+   const startY=detour?sy+b.half:sy,py=detour?startY+Math.min(3,h*.07):startY;
    markup+=`<path d="M ${px} ${startY} V ${py} H ${L.outPort}" fill="none" stroke="${cgPrintInk.out}" stroke-width="1.55" stroke-dasharray="5 3"/><circle cx="${px}" cy="${startY}" r="${Math.min(2.5,h*.13)}" stroke="${cgPrintInk.out}" fill="white" stroke-width="1.4"/>`+cgPrintTip(L.outPort,py,1,0,head,false);
   }
   return `<g data-activity="${n.id}">${markup}</g>`;
@@ -931,12 +946,13 @@ function printCriticalGanttPdf({result:cpm,items,scopeLabel,showLinks,sheets}){
      return `<div style="${typeof planIsWorkDay==='function'&&!planIsWorkDay(day)&&!todayFlag?'background:#e5e6e9':''}" class="cp-date ${Math.floor(i/7)%2?'cp-light':'cp-shade'} ${todayFlag?'cp-date-today':''}">${dateLabel(day).slice(0,2)}</div>`;
     }).join('');
     const bg=Array.from({length:DAY},(_,i)=>`<span class="cp-cell ${Math.floor(i/7)%2?'cp-light':'cp-shade'} ${i%7===0?'cp-boundary':''}"></span>`).join('');
+    const thickness=cgPrintBarHeight(nodes,28,17);
     const rows=nodes.map(n=>{
      const a=n.included&&n.earlyStart!==null?n.earlyStart:n.start,b=n.included&&n.earlyEnd!==null?n.earlyEnd:n.end;
      const rect=range(a,b,start);
      const cls=n.critical?'cp-critical':!n.included?'cp-blocked':n.duration===null?'cp-undated':'cp-normal';
      const progress=Math.max(0,Math.min(100,Number(n.t.progress)||0));
-     const tracks=cgRowTracks(n,14,28,17);
+     const tracks=cgRowTracks(n,14,28,thickness);
      const barTop=(tracks.scheduleY-tracks.scheduleH/2)*100/28,barHeight=tracks.scheduleH*100/28;
      const rectHTML=rect&&!n.milestone?`<div class="cp-bar ${n.delayStart!==null&&n.delayStart===b+1&&!rect.continuedRight?'cp-joined':''} ${cls} ${rect.continuedLeft?'cp-carry-in':''} ${rect.continuedRight?'cp-carry-out':''}" style="top:${barTop}%;height:${barHeight}%;left:${rect.left}%;width:${rect.width}%"><span class="cp-fill" style="width:${progress}%"></span></div>`:'';
      const note=n.duration===null?'<span class="cp-nodate">Sin fechas válidas</span>':'';
@@ -1057,11 +1073,12 @@ function printCriticalOverview({result,items,scopeLabel,showLinks,first,last,she
    }).join('');
    const grid=ticks.map(d=>`<line x1="${chartX(d)}" x2="${chartX(d)}" y1="25" y2="${height}" stroke="#cad5e1"/>`+
     (chartX(d)<1364?label(chartX(d)+2,30,cgDateText(d),12,40):'')).join('');
+   const barHeight=cgPrintBarHeight(rows,rowHeight,rowHeight*.50);
    const body=rows.map((n,j)=>{
     const y=36+j*rowHeight,baseline=y+rowHeight*.72;
     const a=startOf(n),b=endOf(n),valid=a!==null&&b!==null&&b>=a;
     const color=!n.included?'#718096':n.critical?'#ab2639':'#357cb4';
-    const tracks=cgRowTracks(n,y+rowHeight*.5,rowHeight,rowHeight*.50);
+    const tracks=cgRowTracks(n,y+rowHeight*.5,rowHeight,barHeight);
     const bar=valid&&n.milestone?cgDiamondSVG(n,a,first,last,chartX,tracks.scheduleY,tracks.scheduleH,color):valid?`<rect data-bar="${n.id}" x="${chartX(a)}" y="${tracks.scheduleY-tracks.scheduleH/2}" width="${chartX(b+1)-chartX(a)}" height="${tracks.scheduleH}" fill="${color}"/>`:label(left+5,baseline,'Sin fechas válidas',font,width);
     const boundary=(j===0||cgCategory(rows[j-1])!==cgCategory(n));
     return `<g data-activity="${n.id}">${boundary?`<line x1="0" x2="1400" y1="${y}" y2="${y}" stroke="#587593" stroke-width="1.5"/>`:'' }<line x1="0" x2="1400" y1="${y+rowHeight}" y2="${y+rowHeight}" stroke="#dce3e9"/>`+

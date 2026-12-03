@@ -42,6 +42,28 @@ test('El PDF alinea las dos propuestas con el retraso incluso al cortar la fila 
  assert.equal(render(8,12).current.x,4*24);
 });
 
+test('El CPM mantiene su grosor y solo ocupa otro nivel cuando coincide algún día',()=>{
+ const ctx=vm.createContext({activityFocus:env.activityFocus});
+ vm.runInContext(source.slice(source.indexOf('function cgLatestPeriod('),source.indexOf('function cgDeadlineSVG(')),ctx);
+ const activity={originalStart:20,original:23,start:20,end:23,delayStart:24,delayEnd:33,earlyStart:38,earlyEnd:41,due:{}};
+ const touching={...activity,earlyStart:34,earlyEnd:37};
+ const overlap={...activity,earlyStart:33,earlyEnd:36};
+ const revised={...activity,due:{revised:'2026-12-11'},periods:[
+  {number:1,startDay:20,day:23},{number:2,startDay:38,day:41}]};
+ const blank={...revised,earlyStart:34,earlyEnd:37};
+ const shifted={...revised,earlyStart:40,earlyEnd:43};
+ const regular={...activity,delayStart:null,delayEnd:null,earlyStart:20,earlyEnd:23};
+ const rows=[regular,activity,touching,overlap,revised,blank,shifted];
+ assert.deepEqual(rows.map(n=>ctx.cgSchedulePlacement(n)),['inline','inline','inline','stacked','shared','inline','stacked']);
+ const thickness=ctx.cgPrintBarHeight(rows,40,18);
+ for(const n of rows){
+  const t=ctx.cgRowTracks(n,20,40,thickness);
+  assert.equal(t.scheduleH,thickness);assert.equal(t.planH,thickness);
+  if(n===overlap||n===shifted)assert(t.scheduleY+t.scheduleH/2<t.planY-t.planH/2);
+  else assert.equal(t.scheduleY,t.planY);
+ }
+});
+
 test('La vista de cadena recorre ramas y convergencias, incluso sin fechas o fuera del CPM',()=>{
  const rows=Array.from({length:8},(_,i)=>row(i+1,'2026-12-01','2026-12-02'));
  rows[4]=row(5,'','');
