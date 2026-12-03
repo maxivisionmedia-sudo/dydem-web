@@ -12,6 +12,29 @@ const compute=env.computeCriticalCPM;
 const row=(id,start,end,project_id='obra')=>({id,project_id,data:{start,end,progress:0,annex:'47_'+id}});
 const day=date=>Date.parse(date+'T00:00:00Z')/86400000;
 
+test('La vista de cadena recorre ramas y convergencias, incluso sin fechas o fuera del CPM',()=>{
+ const rows=Array.from({length:8},(_,i)=>row(i+1,'2026-12-01','2026-12-02'));
+ rows[4]=row(5,'','');
+ const config=new Map([[2,{predecessors:[1]}],[3,{predecessors:[2,4]}],
+  [4,{included:false,predecessors:[5,99]}],[5,{predecessors:[3]}],
+  [6,{predecessors:[1]}],[7,{predecessors:[99]}]]);
+ const result=compute(rows,config);
+ const controls=new Map(),$=id=>{
+  if(!controls.has(id))controls.set(id,{value:'',checked:false});
+  return controls.get(id);
+ };
+ const ctx=vm.createContext({$,cgCategory:()=>'HVAC',cgRelationMode:'all'});
+ vm.runInContext(source.slice(source.indexOf('let criticalDisplayDate='),source.indexOf('function cgChainControls(')),ctx);
+ const ids=()=>Array.from(ctx.cgVisibleActivities(result),n=>n.id);
+ $('critical-search').value='47_2';$('critical-only-included').checked=true;
+ assert.deepEqual(ids(),[2]);
+ vm.runInContext("isolatedChain={id:2,arrowMode:'in'}",ctx);
+ assert.deepEqual(ids(),[1,2,3,4,5,6]);
+ assert.deepEqual([...ctx.cgConnectedIds(result,8)],[8]);
+ assert.equal(ctx.cgConnectedIds(result,99).size,0);
+ ctx.cgEndIsolation();assert.deepEqual(ids(),[2]);assert.equal(ctx.cgRelationMode,'in');
+});
+
 test('parallel 5- and 3-day work followed by a 2-day joint test: slack 0, 2, 0',()=>{
  const rows=[row(1,'2026-11-01','2026-11-05'),row(2,'2026-11-01','2026-11-03'),row(3,'2026-11-01','2026-11-02')];
  const r=compute(rows,new Map([[3,{predecessors:[1,2]}]]));

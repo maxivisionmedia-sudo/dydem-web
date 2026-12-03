@@ -113,12 +113,53 @@ function cgWeekBands(first,last){
  return bands;
 }
 let criticalDisplayDate='';
+let isolatedChain=null;
+const criticalFilters=['critical-search','critical-only-included','critical-only-critical','critical-only-bottlenecks'];
+
+// Read the declared links, including activities with no dates or excluded from CPM.
+function cgConnectedIds(result,rootId){
+ const connected=new Set();
+ if(!result.byId.has(rootId))return connected;
+ const children=new Map();
+ for(const child of result.all)for(const parent of child.predecessors){
+  if(!children.has(parent))children.set(parent,[]);
+  children.get(parent).push(child.id);
+ }
+ const pending=[rootId];
+ connected.add(rootId);
+ while(pending.length){
+  const id=pending.pop();
+  for(const peer of [...result.byId.get(id).predecessors,...(children.get(id)||[])]){
+   if(!result.byId.has(peer)||connected.has(peer))continue;
+   connected.add(peer);pending.push(peer);
+  }
+ }
+ return connected;
+}
+function cgEndIsolation(){
+ if(isolatedChain)cgRelationMode=isolatedChain.arrowMode;
+ isolatedChain=null;
+}
 function cgVisibleActivities(result){
+ if(isolatedChain&&result.byId.has(isolatedChain.id)){
+  const chain=cgConnectedIds(result,isolatedChain.id);
+  return result.all.filter(n=>chain.has(n.id));
+ }
  const query=$('critical-search').value.trim().toLowerCase();
  const included=$('critical-only-included').checked,critical=$('critical-only-critical').checked;
  const onlyBottlenecks=$('critical-only-bottlenecks').checked;
  return result.all.filter(n=>(!included||n.included)&&(!critical||n.critical)&&(!onlyBottlenecks||n.bottleneck)&&
   (!query||[n.id,n.t.annex,n.t.title,cgCategory(n)].join(' ').toLowerCase().includes(query)));
+}
+function cgChainControls(result,visible,selected){
+ const anchor=isolatedChain&&result.byId.get(isolatedChain.id),button=$('critical-chain');
+ button.disabled=!anchor&&!selected;
+ button.textContent=anchor?'Salir de la cadena':'Aislar cadena de dependencias';
+ for(const id of criticalFilters)$(id).disabled=!!anchor;
+ const hint=$('critical-chain-status');
+ const label=anchor?'Cadena de '+activityRef(anchor.t)+' · '+(visible.length===1?'Sin dependencias':cgPrintCount(visible.length,'actividad','actividades')):
+  selected?'':'Selecciona una actividad en el Gantt.';
+ if(hint.textContent!==label)hint.textContent=label;
 }
 function cgUpdateBottleneckCount(result,visible){
  const total=result.bottleneckCount;
@@ -136,11 +177,13 @@ function renderCriticalGantt(zoomOnly=false){
  criticalDisplayDate=activityFocus.todayISO();
  const result=zoomOnly&&displayedCriticalPlan?displayedCriticalPlan:computeCriticalCPM(criticalActivities,criticalConfiguration);
  displayedCriticalPlan=result;
+ if(isolatedChain&&!result.byId.has(isolatedChain.id))cgEndIsolation();
  if(!zoomOnly)cgRenderSummary(result);
  const container=$('critical-gantt'),oldLeft=container.scrollLeft,oldTop=container.scrollTop;
  const visible=cgVisibleActivities(result);
  const dateNode=visible.find(n=>n.id===criticalSelectedId);
  if(!zoomOnly){
+  cgChainControls(result,visible,dateNode);
   cgUpdateBottleneckCount(result,visible);
   renderDateSelection('critical-gantt',dateNode&&{...dateNode.t,id:dateNode.id});
   cgUpdatePrintSummary(cgPrintPlan(result,visible));
@@ -316,6 +359,7 @@ async function showCriticalPath(){
  if(!isAdmin())return;
  if(saveBusy){alert('Termina primero el guardado pendiente.');return}
  if(isDirty()&&!confirm('Hay cambios de actividades sin guardar. ¿Abrir el Gantt general sin guardarlos?'))return;
+ if(!criticalMode)cgEndIsolation();
  $('critical-bottleneck-count').textContent='Calculando cuellos de botella…';
  criticalMode=true;$('category-admin-actions').hidden=true;$('category-workspace').hidden=true;$('critical-path-panel').hidden=false;
  $('category-create-form').hidden=true;$('critical-show').disabled=true;
@@ -358,7 +402,21 @@ $('category-delete').onclick=async()=>{
 $('critical-show').onclick=()=>showCriticalPath();
 $('critical-close').onclick=closeCriticalPath;
 $('critical-refresh').onclick=async()=>{if(!isAdmin())return;try{await loadCategories();await loadCriticalPath()}catch(e){alert('No se pudo actualizar: '+messageError(e))}};
-for(const name of ['critical-search','critical-only-included','critical-only-critical','critical-only-bottlenecks']){
+$('critical-chain').onclick=()=>{
+ if(!criticalMode||!isAdmin())return;
+ const host=$('critical-gantt');
+ if(isolatedChain){
+  const {scrollTop}=isolatedChain;
+  cgEndIsolation();renderCriticalGantt();host.scrollTop=scrollTop;
+ }else{
+  if(!displayedCriticalPlan?.byId.has(criticalSelectedId))return;
+  isolatedChain={id:criticalSelectedId,arrowMode:cgRelationMode,scrollTop:host.scrollTop};
+  cgRelationMode='all';renderCriticalGantt();
+  const row=host.querySelector('[data-critical-row="'+criticalSelectedId+'"]');
+  if(row)host.scrollTop+=row.getBoundingClientRect().top-host.getBoundingClientRect().top-host.querySelector('.critical-header').offsetHeight;
+ }
+};
+for(const name of criticalFilters){
  $(name)?.addEventListener(name==='critical-search'?'input':'change',()=>{if(criticalMode)renderCriticalGantt()});
 }
 function hasUnsavedCriticalDraft(){
@@ -401,7 +459,7 @@ $('critical-gantt').addEventListener('click',e=>{
  const nextId=Number(picked.dataset.criticalPick);
  if(nextId!==criticalSelectedId){
   if(hasUnsavedCriticalDraft()&&!confirm('¿Descartar los cambios de selección múltiple para cambiar de actividad?'))return;
-  cgRelationMode='related';
+  if(!isolatedChain)cgRelationMode='related';
  }
  criticalSelectedId=nextId;
  renderCriticalGantt();
@@ -745,7 +803,7 @@ const cgPrintArrowKey='<b style="color:#124c79">Predecesoras</b> — la línea a
 const cgPrintDays=28,cgPrintRows=16;
 function cgPrintPlan(result,visible=cgVisibleActivities(result)){
  const full=$('critical-print-scope').value==='all';
- const scopeLabel=full?'Todas las actividades':'Actividades visibles';
+ const scopeLabel=full?'Todas las actividades':isolatedChain?'Cadena de dependencias':'Actividades visibles';
  const selected=Number($('critical-print-format').value);
  const format=[2,3,4].includes(selected)?selected:0;
  const showLinks=$('critical-print-links').checked;
