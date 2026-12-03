@@ -28,7 +28,7 @@ function cgRelationControls(node){
  if(!node&&cgRelationMode!=='all')cgRelationMode='related';
  nav.innerHTML=Object.entries(cgRelationModes).filter(([k])=>node||k==='all').map(([k,label])=>
   '<button type="button" class="btn secondary" data-rel-mode="'+k+'" aria-pressed="'+(k===cgRelationMode)+'">'+label+'</button>').join('')+
-  (node?'<button type="button" class="btn secondary" data-rel-add="'+node.id+'">Añadir dependencia</button>':'');
+  (node?'<button type="button" class="btn secondary" data-rel-add="'+node.id+'">Añadir dependencia</button> <button type="button" class="btn secondary" data-bottleneck="'+node.id+'">Diagnosticar cuello de botella</button>':'');
 }
 function cgRelationPaths(chart,focus,result){
  const svg=chart.querySelector('.critical-links');if(!svg)return;

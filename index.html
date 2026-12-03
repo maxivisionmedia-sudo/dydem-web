@@ -1039,7 +1039,7 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
 .critical-rail.with-edit-lane.has-forecast .critical-revised{bottom:auto;top:47px}
 @media print{.date-edit-help,.date-resize-range,.date-resize-tip{display:none!important}}
 </style><link rel="stylesheet" href="./ux-save.css?v=ux1"><link rel="stylesheet" href="./dydem-ui.css?v=edicion-1">
-<link rel="stylesheet" href="./dydem-obra.css?v=obra-1"><link rel="stylesheet" href="./plano-visual.css?v=obra-1"><link rel="stylesheet" href="./dydem-relaciones.css?v=edicion-1"><link rel="stylesheet" href="./dydem-ficha.css?v=edicion-1"></head><body><div id="access-gate"><div class="access-box"><h2 id="access-title">Acceso a DYDEM en línea</h2><p id="access-help">Inicia sesión con el correo electrónico de tu cuenta.</p><form id="access-form"><label>Correo electrónico<input id="access-user" type="email" required autocomplete="username" placeholder="usuario@empresa.com"></label><label>Contraseña<input id="access-pass" type="password" required autocomplete="current-password"></label><button class="btn" type="submit" id="access-submit">Iniciar sesión</button></form><form id="invite-activation" hidden>
+<link rel="stylesheet" href="./dydem-obra.css?v=obra-1"><link rel="stylesheet" href="./plano-visual.css?v=obra-1"><link rel="stylesheet" href="./dydem-relaciones.css?v=edicion-1"><link rel="stylesheet" href="./dydem-ficha.css?v=edicion-1"><link rel="stylesheet" href="./dydem-cuellos.css?v=cuellos-1"></head><body><div id="access-gate"><div class="access-box"><h2 id="access-title">Acceso a DYDEM en línea</h2><p id="access-help">Inicia sesión con el correo electrónico de tu cuenta.</p><form id="access-form"><label>Correo electrónico<input id="access-user" type="email" required autocomplete="username" placeholder="usuario@empresa.com"></label><label>Contraseña<input id="access-pass" type="password" required autocomplete="current-password"></label><button class="btn" type="submit" id="access-submit">Iniciar sesión</button></form><form id="invite-activation" hidden>
  <h3>Registro de usuario DYDEM</h3>
  <p id="invite-registration-description" class="invite-activation-description">Regístrate únicamente con el enlace de invitación autorizado por el Administrador. Se puede utilizar una sola vez.</p>
  <label id="invite-registration-email-wrap">Correo electrónico
@@ -1188,10 +1188,21 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
   <div class="attachment-preview-actions"><button type="button" class="btn" id="attachment-preview-download" data-download="" data-id="">Descargar archivo</button></div>
  </div>
 </div>
+<dialog id="bn-dialog" class="obra-dialog" aria-labelledby="bn-title" aria-describedby="bn-ref">
+ <div class="bn-heading"><div><p>Diagnóstico de cuello de botella</p><h2 id="bn-title">Entrega seleccionada</h2><span id="bn-ref"></span></div><button type="button" id="bn-close" class="btn secondary">Cerrar</button></div>
+ <div class="bn-body"><section id="bn-overview" aria-label="Diagnóstico de la entrega"></section>
+ <button type="button" class="btn" id="bn-simulate">Simular un cambio</button>
+ <form id="bn-form" hidden><h3>Simular</h3><p>Prueba un cambio y compara su efecto antes de guardarlo.</p>
+ <label>Actividad que vas a ajustar<select id="bn-subject" required></select></label>
+ <label>Cambio que quieres probar<select id="bn-mode" required></select></label><div id="bn-fields"></div>
+ <button class="btn secondary" type="submit">Calcular escenario</button></form>
+ <section id="bn-preview" hidden><h3 id="bn-preview-title" tabindex="-1">Resultado del escenario</h3><div id="bn-comparison"></div><button id="bn-save" type="button" class="btn">Guardar cambio en el Gantt</button></section>
+ <p id="bn-status" role="status" aria-live="polite"></p></div>
+</dialog>
 <dialog id="activity-sheet" aria-labelledby="sheet-title">
  <div class="sheet-heading"><div><p id="sheet-ref"></p><h2 id="sheet-title">Ficha de actividad</h2></div><button type="button" class="btn secondary" id="sheet-close">Cerrar</button></div>
  <nav id="sheet-tabs" aria-label="Secciones de la ficha"></nav>
  <div id="sheet-body"></div><div id="sheet-status" role="status" aria-live="polite"></div>
  <footer><button type="button" class="btn secondary" id="sheet-list">Ver en la lista del rubro</button></footer>
 </dialog>
-<script src="./config.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script><script src="./dydem-activity-focus.js?v=seguimiento-1"></script><script src="./dydem-date-resize.js?v=edicion-1"></script><script src="./dydem-seguimiento.js?v=edicion-1"></script><script src="./dydem-obraplan.js?v=obra-1"></script><script src="./dydem-campo.js?v=obra-1"></script><script src="./plano-visual.js?v=obra-1"></script><script src="./dydem-undo.js?v=edicion-1"></script><script src="./dydem.js?v=edicion-1"></script><script src="./dydem-relaciones.js?v=edicion-1"></script><script src="./dydem-critical.js?v=edicion-1"></script><script src="./dydem-actualizar.js?v=edicion-1"></script><script src="./dydem-ficha.js?v=edicion-1"></script></body></html>
+<script src="./config.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script><script src="./dydem-activity-focus.js?v=seguimiento-1"></script><script src="./dydem-date-resize.js?v=edicion-1"></script><script src="./dydem-seguimiento.js?v=edicion-1"></script><script src="./dydem-obraplan.js?v=cuellos-1"></script><script src="./dydem-campo.js?v=obra-1"></script><script src="./plano-visual.js?v=obra-1"></script><script src="./dydem-undo.js?v=edicion-1"></script><script src="./dydem.js?v=cuellos-1"></script><script src="./dydem-relaciones.js?v=cuellos-1"></script><script src="./dydem-critical.js?v=edicion-1"></script><script src="./dydem-actualizar.js?v=edicion-1"></script><script src="./dydem-ficha.js?v=edicion-1"></script><script src="./dydem-cuellos.js?v=cuellos-1"></script><script src="./dydem-diagnostico.js?v=cuellos-1"></script></body></html>

@@ -1,0 +1,10 @@
+#bn-dialog{width:min(42rem,calc(100vw - 1.4rem));max-height:min(89dvh,56rem);padding:0;border-radius:12px;color:#20364d;overscroll-behavior:contain}
+.bn-heading{background:#edf3f7;border-bottom:1px solid #d3dfe8;display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;padding:1rem 1.25rem}
+.bn-heading p{font-size:.88rem;color:#425e74;margin:0 0 .2rem}.bn-heading h2{margin:0 0 .2rem;font-size:1.3rem;line-height:1.3;overflow-wrap:anywhere}.bn-heading span{font-size:.9rem;color:#48627b}
+.bn-body{padding:1rem 1.25rem}.bn-body p{margin:.5rem 0 .85rem}.bn-body h3{font-size:1.08rem;margin:0 0 .5rem}
+.bn-metrics,.bn-pair{display:grid;gap:.6rem;grid-template-columns:repeat(auto-fit,minmax(8rem,1fr))}.bn-metrics{margin:.2rem 0 1rem}.bn-metrics div{border-left:3px solid #afc9db;padding-left:.6rem}.bn-metrics dt,.bn-body small{color:#526578;font-size:.85rem}.bn-metrics dd{font-weight:700;margin:.25rem 0 0}.bn-cause{font-weight:620}
+.bn-body details{border-top:1px solid #d5dfe7;padding:.6rem 0}.bn-body summary{font-weight:600;cursor:pointer}.bn-body ul{padding-left:1.2rem;margin:.65rem 0 0}.bn-body li{margin:.4rem 0;overflow-wrap:anywhere}.bn-body small{display:block}
+#bn-form,#bn-preview{padding:1rem;margin:.85rem 0 0;background:#f5f8fb;border:1px solid #d1dee8;border-radius:9px}#bn-form label{display:grid;gap:.25rem;margin:.6rem 0;font-size:.94rem}#bn-form input,#bn-form select{font:inherit;color:inherit;min-width:0;width:100%;padding:.55rem;border:1px solid #aabbc8;border-radius:6px;background:white}
+#bn-form .bn-check{display:flex;align-items:center;gap:.4rem}#bn-form .bn-check input{width:auto}#bn-form .btn,#bn-save,#bn-simulate{margin-top:.45rem}
+#bn-dialog [hidden]{display:none!important}#bn-dialog .bn-warning{padding:.6rem;background:#fff3db;color:#614a23;border-radius:6px}#bn-status:empty{display:none}#bn-status{margin:1rem 0 0;color:#30526e}
+@media(max-width:550px){#bn-dialog{max-height:94dvh;width:calc(100vw - .6rem)}.bn-body,.bn-heading{padding:.85rem}.bn-heading h2{font-size:1.15rem}.bn-pair{grid-template-columns:1fr}}

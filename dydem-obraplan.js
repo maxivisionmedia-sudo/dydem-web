@@ -86,11 +86,12 @@ function computeObraSchedule(rows,configuration){
   return {id,t,conf,due,original,revised,start,end,natural,duration,milestone,target,baseline,rules:f.rules||{},
    delayStart:due.days?original+1:null,delayEnd:cgDateDay(due.until),proposals:due.proposals.map(p=>({...p,day:cgDateDay(p.date)})),
    included:conf.included!==false,predecessors:[...(conf.predecessors||[])].map(Number),successors:[],effectiveDependencies:[],
-   earlyStart:null,earlyEnd:null,lateStart:null,lateEnd:null,slack:null,critical:false,forecastStart:null,forecastEnd:null};
+   earlyStart:null,earlyEnd:null,lateStart:null,lateEnd:null,slack:null,critical:false,forecastStart:null,forecastEnd:null,forecastFloor:null,forecastResume:null,remaining:null};
  });
  const byId=new Map(all.map(n=>[n.id,n]));
  for(const p of all){
-  if(!configuration.has(p.id)&&byId.has(Number(p.t.after))&&Number(p.t.after)!==p.id)p.predecessors.push(Number(p.t.after));
+  const previous=Number(p.t.after);
+  if(!configuration.has(p.id)&&Number.isSafeInteger(previous)&&previous>0&&previous!==p.id)p.predecessors.push(previous);
   const child=byId.get(Number(p.t.before));
   if(child&&child!==p&&!configuration.has(child.id))child.predecessors.push(p.id);
  }
@@ -122,11 +123,14 @@ function computeObraSchedule(rows,configuration){
   }else{
    const pct=activityFocus.progress(n.t),estimate=n.t.fieldPlan?.remaining;
    const remaining=n.milestone?0:Number.isInteger(estimate)&&estimate>0?estimate:Math.max(1,Math.ceil(n.duration*(1-pct/100)));
-   let resume=alignWork(Math.max(today,n.start),1,n.natural);
+   n.remaining=remaining;
+   n.forecastFloor=alignWork(Math.max(today,n.start),1,n.natural);
+   let resume=n.forecastFloor;
    for(const id of n.effectiveDependencies){
     const p=nodes.get(id);
     resume=Math.max(resume,planEdgeStart(n,id,p.forecastStart,p.forecastEnd,remaining));
    }
+   n.forecastResume=resume;
    n.forecastStart=pct>0&&n.start<today?n.start:resume;n.forecastEnd=scheduledEnd(n,resume,remaining);
   }
   ordered.push(n);
