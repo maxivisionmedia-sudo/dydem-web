@@ -1727,10 +1727,10 @@ function hybridReadOnlyStage(t,i){
   ${progress}
  </div>`;
 }
-function card(t){if(!isAdmin()&&!isCustom())return viewerCard(t);const steps=names.map((n,i)=>{
+function activityStepsHTML(t,inSheet=false){return names.map((n,i)=>{
  if(approvalStageKey(i)!==null&&!isAdmin())return `<div class="viewer-step approval-stage-readonly ${i===1?'review-with-dudas':''}" data-focus-stage="${i}"><b>${i+1}. ${esc(n)}:</b><div class="viewer-approval-value">${approvalStageSummary(t,i)}</div>${i===1?`<div class="review-dudas-wide">${reviewFilesSection(t)}${dudasSection(t)}</div>`:''}</div>`;
  if(isCustom()&&!canEditStep(i))return hybridReadOnlyStage(t,i);const canEdit=canEditStep(i);let detail='';if(i===0)detail=`<div class="row" style="margin-top:8px"><div class="field"><label>Inicio de la propuesta original</label><input type="date" data-id="${t.id}" data-field="start" min="${fsMinimum(t)}" ${canEdit&&!activityFocus.deadline(t).proposals.length?'':'disabled'} value="${esc(t.start)}"></div><div class="field"><label>Terminación propuesta original</label><input type="date" data-id="${t.id}" data-field="end" ${canEdit&&!activityFocus.overdue(t)&&!t.revisedEnd?'':'disabled'} value="${esc(t.end)}"></div></div><div class="row" style="margin-top:8px"><div class="field"><label for="after-${t.id}">Puede empezar cuando termine</label><select id="after-${t.id}" data-id="${t.id}" data-field="after" ${canEdit?'':'disabled'}>${selectOptions(t.id,t.after)}</select></div><div class="field"><label for="before-${t.id}">Al terminar, permite iniciar</label><select id="before-${t.id}" data-id="${t.id}" data-field="before" ${canEdit?'':'disabled'}>${selectOptions(t.id,t.before)}</select></div></div>`;
-if(i===0)detail+=revisedEndField(t)+`<div class="field"><label for="proposal-category-${t.id}">Rubro de obra</label><select id="proposal-category-${t.id}" data-id="${t.id}" data-field="workCategory" ${canEdit?'':'disabled'}>${workCategoryOptions(t.workCategory)}</select></div><div class="field proposal-optional-section"><label for="proposal-description-${t.id}">Descripción (opcional)</label><textarea id="proposal-description-${t.id}" data-id="${t.id}" data-field="proposalDescription" rows="3" maxlength="10000" placeholder="Descripción adicional de la propuesta (opcional)" ${canEdit?'':'disabled'}>${esc(t.proposalDescription||'')}</textarea></div>`;
+if(i===0)detail+=(inSheet?deadlineNote(t)+sheetButton('dates','Fechas e historial de propuestas'):revisedEndField(t))+`<div class="field"><label for="proposal-category-${t.id}">Rubro de obra</label><select id="proposal-category-${t.id}" data-id="${t.id}" data-field="workCategory" ${canEdit?'':'disabled'}>${workCategoryOptions(t.workCategory)}</select></div><div class="field proposal-optional-section"><label for="proposal-description-${t.id}">Descripción (opcional)</label><textarea id="proposal-description-${t.id}" data-id="${t.id}" data-field="proposalDescription" rows="3" maxlength="10000" placeholder="Descripción adicional de la propuesta (opcional)" ${canEdit?'':'disabled'}>${esc(t.proposalDescription||'')}</textarea></div>`;
 if(i===3){const v=t.progress;detail=`<div class="row" style="margin-top:6px"><span class="muted">Avance de obra</span><input class="pct" type="number" min="0" max="100" data-id="${t.id}" data-field="progress" ${canEdit?'':'disabled'} value="${v}">%</div><div class="progress"><div style="width:${v}%"></div></div>`}
 if(i===5){
  const value=evidencePct(t);
@@ -1742,8 +1742,12 @@ if(i===5){
 }
 if(i===3)detail+=`<div class="field" style="margin-top:9px"><label>Fecha en que terminó la obra</label><input type="date" data-id="${t.id}" data-field="workCompletedDate" ${canEdit?'':'disabled'} value="${esc(t.workCompletedDate||'')}"></div>`;
 if(approvalStageKey(i)!==null)detail=approvalStageSummary(t,i,true)+(i===1?reviewFilesSection(t)+dudasSection(t):'');
-if(i===6)detail=`<div class="row" style="margin-top:6px"><div class="field"><label>Fecha de compleción</label><input type="date" data-id="${t.id}" data-field="completedDate" ${canEdit?'':'disabled'} value="${esc(t.completedDate)}"></div></div>`;
-return `<div class="step" data-focus-stage="${i}"><label><input type="checkbox" data-step="${i}" data-id="${t.id}" ${[1,2,4,5].includes(i)||!canEdit?'disabled':''} ${t.steps[i]?'checked':''}>${i+1}. ${n}</label><details data-stage-activity="${t.id}" data-stage-index="${i}" ${openStageByActivity.get(String(t.id))===i?'open':''}><summary>Ver / editar datos</summary>${detail}${i===5&&canEdit?`<button class="btn secondary" style="margin:7px 0 0 24px" data-edit="${i}" data-id="${t.id}">Gestionar Archivos</button>`:''}</details></div>`}).join('');return `<article class="task ${isCustom()?'task-hybrid':''} ${status(t)==='Por empezar'?'status-pending':status(t)==='Terminado'?'status-finished':'status-active'} ${isBuilt(t)?'status-built':''} ${needsMyApproval(t)?'needs-my-approval':''} ${collapsedActivities.has(String(t.id))?'is-collapsed':''}" id="activity-${t.id}">${activityCardHeader(t,collapsedActivities.has(String(t.id)))}${activityFocusHTML(t)}<div class="task-details"><div class="field"><label for="work-category-${t.id}">Rubro de obra</label>${canEditStep(0)?`<select id="work-category-${t.id}" data-id="${t.id}" data-field="workCategory">${workCategoryOptions(t.workCategory)}</select>`:esc(t.workCategory||"Sin rubro asignado")}</div><div class="muted" style="margin-top:7px">Anexo ${esc(t.annex)} · ID ${t.id} · Semana de alta: ${esc(t.weekStart)} al ${esc(t.weekEnd)}</div>${isCustom()?`<details class="viewer-section viewer-stages hybrid-stages" data-activity-section="${t.id}" data-section-kind="stages" ${sectionIsOpen(t.id,'stages')?'open':''}><summary>7 etapas · ${t.steps.filter(Boolean).length}/7 completadas</summary><div class="viewer-section-inner hybrid-steps">${steps}</div></details>`:`<div class="section-title">7 ETAPAS · ${t.steps.filter(Boolean).length}/7 completadas</div><div class="steps">${steps}</div>`}${canEditStep(0)?`<button class="btn secondary" style="margin-top:10px" data-rename="${t.id}">Editar descripción</button>`:''} ${canDeleteActivity()?`<button type="button" class="btn secondary" style="margin-top:10px;border-color:#c93434;color:#a52121" data-delete="${t.id}">Eliminar actividad</button>`:''}${commentsSection(t)}</div></article>`}
+if(i===6)detail=`<div class="row" style="margin-top:6px"><div class="field"><label>Fecha de finalización</label><input type="date" data-id="${t.id}" data-field="completedDate" ${canEdit?'':'disabled'} value="${esc(t.completedDate)}">${inSheet&&!t.completedDate?'<small class="muted">Al finalizar se registrará la fecha de hoy, salvo que elijas otra.</small>':''}</div></div>`;
+return `<div class="step" data-focus-stage="${i}"><label><input type="checkbox" data-step="${i}" data-id="${t.id}" ${[1,2,4,5].includes(i)||!canEdit||inSheet&&i===6?'disabled':''} ${t.steps[i]?'checked':''}>${i+1}. ${n}</label><details data-stage-activity="${t.id}" data-stage-index="${i}" ${(inSheet?sheet.stage:openStageByActivity.get(String(t.id)))===i?'open':''}><summary>Ver / editar datos</summary>${detail}${i===5&&canEdit?`<button class="btn secondary" style="margin:7px 0 0 24px" data-edit="${i}" data-id="${t.id}">Gestionar Archivos</button>`:''}</details></div>` }).join('')}
+function card(t){
+ if(!isAdmin()&&!isCustom())return viewerCard(t);
+ const steps=activityStepsHTML(t);
+ return `<article class="task ${isCustom()?'task-hybrid':''} ${status(t)==='Por empezar'?'status-pending':status(t)==='Terminado'?'status-finished':'status-active'} ${isBuilt(t)?'status-built':''} ${needsMyApproval(t)?'needs-my-approval':''} ${collapsedActivities.has(String(t.id))?'is-collapsed':''}" id="activity-${t.id}">${activityCardHeader(t,collapsedActivities.has(String(t.id)))}${activityFocusHTML(t)}<div class="task-details"><div class="field"><label for="work-category-${t.id}">Rubro de obra</label>${canEditStep(0)?`<select id="work-category-${t.id}" data-id="${t.id}" data-field="workCategory">${workCategoryOptions(t.workCategory)}</select>`:esc(t.workCategory||"Sin rubro asignado")}</div><div class="muted" style="margin-top:7px">Anexo ${esc(t.annex)} · ID ${t.id} · Semana de alta: ${esc(t.weekStart)} al ${esc(t.weekEnd)}</div>${isCustom()?`<details class="viewer-section viewer-stages hybrid-stages" data-activity-section="${t.id}" data-section-kind="stages" ${sectionIsOpen(t.id,'stages')?'open':''}><summary>7 etapas · ${t.steps.filter(Boolean).length}/7 completadas</summary><div class="viewer-section-inner hybrid-steps">${steps}</div></details>`:`<div class="section-title">7 ETAPAS · ${t.steps.filter(Boolean).length}/7 completadas</div><div class="steps">${steps}</div>`}${canEditStep(0)?`<button class="btn secondary" style="margin-top:10px" data-rename="${t.id}">Editar descripción</button>`:''} ${canDeleteActivity()?`<button type="button" class="btn secondary" style="margin-top:10px;border-color:#c93434;color:#a52121" data-delete="${t.id}">Eliminar actividad</button>`:''}${commentsSection(t)}</div></article>`}
 let active=null;function modal(title,help,fields,action){if(!isAdmin()&&!(action?.type==='files'&&canEditStep(5))&&!(action?.type==='review-files'&&canManageReviewFiles(task(action.id))))return;active=action;$('modal-title').textContent=title;$('modal-help').textContent=help;$('modal-fields').innerHTML=fields;$('modal-error').textContent='';const submit=$('modal-form').querySelector('button[type="submit"]');if(submit)submit.textContent=['files','review-files'].includes(action?.type)?'Subir archivos':'Guardar';if($('activity-sheet')?.open)$('activity-sheet').append($('modal'));if(submit)submit.style.display=(action?.type==='files'&&!canAddDocument()||action?.type==='review-files'&&!canAddReviewFile(task(action.id)))?'none':'';$('modal').hidden=false;if(submit)submit.disabled=false;if(['files','review-files'].includes(action?.type))renderUploadQueue();}
 function close(){if(attachmentUploadBusy){alert('La carga de archivos sigue en curso. Espera a que termine.');return}if(active?.type==='proposal-date')editFeedback.delete('schedule-proposal-date-'+active.id);active=null;$('modal').hidden=true;if($('modal').parentElement===$('activity-sheet')){document.body.append($('modal'));void refreshActivitySheet()}render()}
 $('modal-cancel').onclick=close;
@@ -2045,7 +2049,10 @@ document.addEventListener('toggle',event=>{
    article?.querySelectorAll('details[data-stage-activity][data-stage-index]').forEach(other=>{
     if(other!==d&&other.open)other.open=false;
    });
+   if(d.closest('#sheet-card')){if(sheet)sheet.stage=stage;return}
    openStageByActivity.set(id,stage);
+  }else if(d.closest('#sheet-card')){
+   if(sheet?.stage===stage)sheet.stage=null;
   }else if(openStageByActivity.get(id)===stage){
    openStageByActivity.delete(id);
   }
@@ -2065,7 +2072,8 @@ $('board').addEventListener('input',event=>{
   if(t)t.proposalDescription=el.value.slice(0,10000);
  }
 });
-$('board').addEventListener('click',async event=>{
+function bindActivityComments(host){
+ host.addEventListener('click',async event=>{
  const button=event.target.closest('button[data-delete-comment]');
  if(!button)return;
  if(!isAdmin()){
@@ -2099,7 +2107,7 @@ $('board').addEventListener('click',async event=>{
   button.disabled=false;
  }
 });
-$('board').addEventListener('submit',async event=>{
+host.addEventListener('submit',async event=>{
  const form=event.target.closest('form[data-comment-form]');
  if(!form)return;
  event.preventDefault();
@@ -2128,6 +2136,9 @@ $('board').addEventListener('submit',async event=>{
  }catch(error){feedback.textContent='No se pudo publicar la nota: '+messageError(error)}
  finally{button.disabled=false}
 });
+}
+bindActivityComments($('board'));
+bindActivityComments($('sheet-body'));
 $('board').addEventListener('change',async event=>{
  const checkbox=event.target.closest('input[data-vote-stage]');
  if(!checkbox)return;
@@ -2147,6 +2158,29 @@ $('board').addEventListener('change',async event=>{
   syncState('Aprobación registrada');
  }catch(err){checkbox.checked=!checkbox.checked;alert('No se pudo registrar tu aprobación: '+messageError(err));checkbox.disabled=false}
 });
+function applyActivityField(t,field,value){
+  if(field==='start'&&value){const error=fsStartError(t,value);if(error)return error}
+  if(field==='evidenceProgress'){
+   if(!isAdmin())return 'Se requiere acceso de administrador.';
+   t.evidenceProgress=Math.max(0,Math.min(100,Number(value)||0));
+  }else if(field==='progress'){
+   const p=Math.max(0,Math.min(100,Number(value)||0));
+   t.progress=p;
+   if(p<100)uncheck(t,3);else autoCheck(t,3);
+  }else if(field==='before'||field==='after'){
+   const err=linkError(t,field,value);if(err)return err;
+   t[field]=value;
+  }else{
+   t[field]=value;
+   if(field==='start'||field==='end'){
+    if(!requiredDates(t))uncheck(t,0);else autoCheck(t,0);
+   }
+   if(field==='completedDate'){
+    if(!value)uncheck(t,6);else autoCheck(t,6);
+   }
+  }
+ return '';
+}
 $('board').addEventListener('change',e=>{
  const el=e.target,t=task(el.dataset.id);
  if(!t||!isSignedIn())return;
@@ -2159,26 +2193,8 @@ $('board').addEventListener('change',e=>{
   const field=el.dataset.field,stage=stageForField(field);
   if(!canEditStep(stage))return;
   const value=el.value;
-  if(field==='start'&&value){const error=fsStartError(t,value);if(error){alert(error);el.value=t.start||'';return}}
-  if(field==='evidenceProgress'){
-   if(!isAdmin())return;
-   t.evidenceProgress=Math.max(0,Math.min(100,Number(value)||0));
-  }else if(field==='progress'){
-   const p=Math.max(0,Math.min(100,Number(value)||0));
-   t.progress=p;
-   if(p<100)uncheck(t,3);else autoCheck(t,3);
-  }else if(field==='before'||field==='after'){
-   const err=linkError(t,field,value);if(err){alert(err);render();return}
-   t[field]=value;
-  }else{
-   t[field]=value;
-   if(field==='start'||field==='end'){
-    if(!requiredDates(t))uncheck(t,0);else autoCheck(t,0);
-   }
-   if(field==='completedDate'){
-    if(!value)uncheck(t,6);else autoCheck(t,6);
-   }
-  }
+  const error=applyActivityField(t,field,value);
+  if(error){alert(error);render();return}
  }else return;
  const place=el.dataset.field||'step-'+el.dataset.step;
  setEditFeedback('field-'+t.id+'-'+place,t.id,place,'saving','Guardando…');

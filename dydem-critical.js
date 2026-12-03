@@ -251,7 +251,7 @@ function renderCriticalGantt(zoomOnly=false){
     <div class="critical-row-info"><input type="checkbox" data-critical-include="${n.id}" aria-label="Incluir actividad ${esc(n.t.annex)}" ${n.included?'checked':''}>
       <button type="button" class="critical-row-label" data-critical-pick="${n.id}" aria-label="${esc(n.t.annex)} · ${esc(n.t.title)}" title="${esc(n.t.title)}">
        <span class="cg-annex" aria-hidden="true">${esc(n.t.annex||n.id)}</span><b>ID ${n.id} · ${esc(n.t.annex)} · ${esc(n.t.title)}</b><small>${role?`<strong style="color:${accent}">${role}</strong> · `:""}<span>${esc(line)}</span>${n.due.days?'<span class="deadline-note">'+n.due.days+' d desde el fin original</span>':''}${n.duration!==null?'<span>Duración: '+cgDigits(n.duration)+'</span>':''}${n.milestone?'<span>Hito</span>':''}${summary?'<span>'+esc(summary)+'</span>':''}</small>
-      </button>${riskButton}${n.critical?'<span class="critical-flag">CRÍTICA</span>':''}<button type="button" class="cg-open-activity" data-open-activity="${n.id}" aria-label="Abrir ${esc(n.t.annex||n.id)} · ${esc(cgCategory(n))}" title="Abrir ficha de ${esc(n.t.title)}">Ficha</button></div>
+      </button>${riskButton}${n.critical?'<span class="critical-flag">CRÍTICA</span>':''}<button type="button" class="cg-open-activity" aria-haspopup="dialog" aria-controls="activity-sheet" data-open-activity="${n.id}" aria-label="Abrir ${esc(n.t.annex||n.id)} · ${esc(cgCategory(n))}" title="Abrir ficha de ${esc(n.t.title)}">Ficha</button></div>
     <div class="critical-rail${spans.length?' cg-has-layers':''}${ownLane?' with-edit-lane':''}${separate?' has-forecast':delayRect?' ends-at-delay':''}" data-critical-pick="${n.id}">${ghost}${bar}${baseline}${delay}${revision}${markToday()}${editRange}${cgLayerHTML(spans,left,dayWidth)}</div></div>`);
   }
  }
@@ -450,10 +450,10 @@ async function openActivityFromGantt(button){
  }catch(error){if(currentAccount===account&&request===openActivityRequest)alert(messageError(error))}
  finally{button.disabled=false}
 }
-$('critical-open-activity').onclick=e=>openActivitySheet(e.currentTarget.dataset.openActivity,'summary',e.currentTarget);
+$('critical-open-activity').onclick=e=>openActivitySheet(e.currentTarget.dataset.openActivity,'card',e.currentTarget);
 $('critical-gantt').addEventListener('click',e=>{
  const link=e.target.closest('[data-open-activity]');
- if(link){void openActivitySheet(link.dataset.openActivity,'summary',link);return}
+ if(link){void openActivitySheet(link.dataset.openActivity,'card',link);return}
  const picked=e.target.closest('[data-critical-pick]');
  if(!picked||!isAdmin())return;
  const nextId=Number(picked.dataset.criticalPick);

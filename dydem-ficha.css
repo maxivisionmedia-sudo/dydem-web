@@ -24,3 +24,14 @@
 #sheet-status{padding-block:.4rem;color:#204867;font-size:.93rem}#sheet-status:empty{display:none}
 #activity-sheet footer{border-top:1px solid #dde5ec}#sheet-body .field-update .obra-actions{align-items:center}
 @media(max-width:520px){#activity-sheet{width:calc(100vw - .6rem);max-height:94dvh}.sheet-heading,#sheet-body,#sheet-tabs,#sheet-status,#activity-sheet footer{padding-inline:.8rem}.sheet-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}#sheet-tabs{gap:.28rem}#sheet-tabs button{padding:.5rem}.sheet-heading h2{font-size:1.12rem}}
+#activity-sheet.sheet-editor[open]{width:min(48rem,calc(100vw - 1rem));display:flex;flex-direction:column;overflow:hidden}
+.sheet-editor #sheet-body{display:block;overflow:auto;min-height:0;overscroll-behavior:contain}
+.sheet-editor #sheet-card{width:100%;max-width:none;margin:0;padding:0;box-shadow:none;border:0}
+#sheet-card .step>label{display:flex;align-items:center;gap:.5rem}
+#sheet-card .field{min-width:0}
+#sheet-card .comment-compose{width:100%}
+#sheet-card .step .field label{margin:.4rem 0}
+#activity-sheet footer,#sheet-card-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
+#activity-sheet footer{justify-content:space-between;padding-block:.65rem}
+#activity-sheet [hidden]{display:none!important}
+@media(max-width:520px){.sheet-editor .sheet-heading{padding-block:.65rem}.sheet-editor #sheet-list{font-size:.84rem}.sheet-editor #sheet-card .row{flex-wrap:wrap}}
