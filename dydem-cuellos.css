@@ -8,6 +8,8 @@
 #bn-form .bn-check{display:flex;align-items:center;gap:.4rem}#bn-form .bn-check input{width:auto}#bn-form .btn,#bn-save,#bn-simulate{margin-top:.45rem}
 #bn-dialog [hidden]{display:none!important}#bn-dialog .bn-warning{padding:.6rem;background:#fff3db;color:#614a23;border-radius:6px}#bn-status:empty{display:none}#bn-status{margin:1rem 0 0;color:#30526e}
 @media(max-width:550px){#bn-dialog{max-height:94dvh;width:calc(100vw - .6rem)}.bn-body,.bn-heading{padding:.85rem}.bn-heading h2{font-size:1.15rem}.bn-pair{grid-template-columns:1fr}}
+.cg-bn-counter{max-width:100%;padding:.25rem .55rem;border-radius:.4rem;background:#fff7e7;color:#684514;font-weight:650;font-variant-numeric:tabular-nums}
+.cg-bn-counter .cg-bn-key{flex:none}
 .cg-bn-mark,.cg-bn-key{color:#72440c}
 .cg-bn-mark{background:transparent;border:0;border-radius:5px;display:grid;place-items:center;flex:none;min-width:26px;min-height:30px;padding:2px;cursor:pointer}
 .cg-bn-key,.cg-bn-mark b{display:inline-grid;place-items:center;box-sizing:border-box;width:1.15rem;height:1.15rem;border:1.5px solid #97601b;border-radius:4px;background:#fff0ce;font:800 .85rem/1 system-ui}

@@ -120,6 +120,15 @@ function cgVisibleActivities(result){
  return result.all.filter(n=>(!included||n.included)&&(!critical||n.critical)&&(!onlyBottlenecks||n.bottleneck)&&
   (!query||[n.id,n.t.annex,n.t.title,cgCategory(n)].join(' ').toLowerCase().includes(query)));
 }
+function cgUpdateBottleneckCount(result,visible){
+ const total=result.bottleneckCount;
+ const shown=visible.filter(n=>n.bottleneck).length;
+ const parts=[total+' '+(total===1?'posible cuello de botella':'posibles cuellos de botella')];
+ if(shown<total)parts.push(shown+' '+(shown===1?'visible':'visibles')+' con los filtros');
+ if(result.cyclic||result.missingLinks||result.omittedDates)parts.push('cálculo parcial');
+ const label=parts.join(' · '),counter=$('critical-bottleneck-count');
+ if(counter.textContent!==label)counter.textContent=label;
+}
 let displayedCriticalPlan=null;
 function renderCriticalGantt(zoomOnly=false){
  if(!criticalMode||!isAdmin())return;
@@ -132,6 +141,7 @@ function renderCriticalGantt(zoomOnly=false){
  const visible=cgVisibleActivities(result);
  const dateNode=visible.find(n=>n.id===criticalSelectedId);
  if(!zoomOnly){
+  cgUpdateBottleneckCount(result,visible);
   renderDateSelection('critical-gantt',dateNode&&{...dateNode.t,id:dateNode.id});
   cgUpdatePrintSummary(cgPrintPlan(result,visible));
  }
@@ -306,10 +316,11 @@ async function showCriticalPath(){
  if(!isAdmin())return;
  if(saveBusy){alert('Termina primero el guardado pendiente.');return}
  if(isDirty()&&!confirm('Hay cambios de actividades sin guardar. ¿Abrir el Gantt general sin guardarlos?'))return;
+ $('critical-bottleneck-count').textContent='Calculando cuellos de botella…';
  criticalMode=true;$('category-admin-actions').hidden=true;$('category-workspace').hidden=true;$('critical-path-panel').hidden=false;
  $('category-create-form').hidden=true;$('critical-show').disabled=true;
  try{await loadCategories();await loadCriticalPath();syncState('Vista general de ruta crítica')}
- catch(e){$('critical-gantt').textContent='No se pudo cargar la ruta crítica: '+messageError(e);syncState('Error de ruta crítica',true)}
+ catch(e){$('critical-bottleneck-count').textContent='Conteo no disponible';$('critical-gantt').textContent='No se pudo cargar la ruta crítica: '+messageError(e);syncState('Error de ruta crítica',true)}
  finally{$('critical-show').disabled=false}
 }
 function closeCriticalPath(){
