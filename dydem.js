@@ -1564,6 +1564,11 @@ function viewerCard(t){
  const phase=`<details class="viewer-section viewer-stages" data-activity-section="${t.id}" data-section-kind="stages"${stageOpen}><summary>7 etapas · consulta</summary><div class="viewer-section-inner"><div class="viewer-step" data-focus-stage="0"><b>1. Propuesta:</b><span>${esc(t.start||'Sin fecha')} – ${esc(t.end||'Sin fecha')}${deadlineNote(t)}<small>Puede empezar cuando termine: ${esc(viewerLinkedActivity(t.after))}</small><small>Al terminar, permite iniciar: ${esc(viewerLinkedActivity(t.before))}</small></span></div><div class="viewer-step proposal-view"><b>Descripción (opcional):</b><span class="proposal-description-text">${esc(t.proposalDescription||'Sin descripción')}</span></div><div class="viewer-step review-with-dudas" data-focus-stage="1"><b>2. Revisión:</b><div class="viewer-approval-value">${approvalStageSummary(t,1)}</div><div class="review-dudas-wide">${reviewFilesSection(t)}${dudasSection(t)}</div></div><div class="viewer-step" data-focus-stage="2"><b>3. Autorizado:</b><div class="viewer-approval-value">${approvalStageSummary(t,2)}</div></div><div class="viewer-step" data-focus-stage="3"><b>4. Avance de Obra:</b><span>${progress}%<small>Fin real de obra: ${esc(t.workCompletedDate||'Sin fecha')}</small></span></div><div class="viewer-progress"><div style="width:${progress}%"></div></div><div class="viewer-step" data-focus-stage="4"><b>5. Verificación:</b><div class="viewer-approval-value">${approvalStageSummary(t,4)}</div></div><div class="viewer-step" data-focus-stage="5"><b>6. Evidencia (obligatoria):</b><span><strong>Progreso de Evidencia: ${evidencePct(t)}%</strong><small>${t.steps[5]?'Archivos requeridos: completos':'Archivos requeridos: pendientes'}</small>${viewerAttachmentLinks(t)}</span></div><div class="viewer-progress"><div style="width:${evidencePct(t)}%"></div></div><div class="viewer-step" data-focus-stage="6"><b>7. Finalizado:</b><span>${t.steps[6]?esc(t.completedDate||'Sí'):'Pendiente'}</span></div></div></details>`;
  return `<article class="task task-viewer ${stateClass} ${isBuilt(t)?'status-built':''} ${needsMyApproval(t)?'needs-my-approval':''} ${collapsed?'is-collapsed':''}" id="activity-${t.id}">${activityCardHeader(t,collapsed)}${activityFocusHTML(t)}<div class="task-details"><div class="muted viewer-subheading">Rubro: ${esc(t.workCategory||"Sin rubro asignado")} · Anexo ${esc(t.annex)} · ID ${t.id} · Semana de alta: ${esc(t.weekStart)} al ${esc(t.weekEnd)}</div>${phase}${commentsSection(t)}</div></article>`;
 }
+function proposalDelayCaption(delayStart,days,proposalStart,dayWidth){
+ const clearDays=Math.max(0,Math.min(days,proposalStart-delayStart));
+ if(clearDays*dayWidth<50)return 'Retraso';
+ return '<span class="proposal-delay-caption" style="width:'+100*clearDays/days+'%">Retraso</span>';
+}
 function timelineHTML(){
  const source=calendarItems().filter(t=>!scheduleIssue(t));
  renderDateSelection('timeline',source.find(t=>Number(t.id)===timelineDateSelection));
@@ -1578,18 +1583,23 @@ function timelineHTML(){
   const start=d.day(t.start),end=d.day(t.end),real=d.valid(t.workCompletedDate)?d.day(t.workCompletedDate):null;
   const progress=Math.min(100,Math.max(0,Number(t.progress)||0));
   const due=activityFocus.deadline(t,todayISO);
-  const cardStart=d.day(due.currentStart),cardEnd=due.proposals.at(-1)?.start?d.day(due.current):end;
+  const period=due.proposals.at(-1);
+  const cardStart=period?d.day(period.start||period.date):start,cardEnd=period?d.day(period.date):end;
+  const periodName=period?(period.start?'Propuesta ':'Fin de propuesta ')+period.number:'';
+  const original=period?`<span class="tl-original" data-date-select="${t.id}" style="left:${pos(start)}%;width:${width(end-start+1)}%" title="Propuesta original · ${t.start} – ${t.end}">Propuesta original</span>`:'';
   const span=Math.max(1,cardEnd-cardStart+1);
-  const label=`<button class="tl-card-link" data-date-select="${t.id}" aria-label="${esc(activityRef(t))}" aria-pressed="${Number(t.id)===timelineDateSelection}" title="Seleccionar: ${esc(title)}"><span class="tl-annex">${esc(t.annex)}</span><span class="tl-title-text">${esc(title)}</span></button>`;
-  const card=`<div data-date-select="${t.id}" class="tl-project-card ${needsMyApproval(t)?'needs-my-approval':''} ${status(t)==='Por empezar'?'tl-pending':status(t)==='Terminado'?'tl-finished':isBuilt(t)?'tl-built':'tl-active'}" style="left:${pos(cardStart)}%;width:${width(span)}%" title="Proyectado: ${resizeISO(cardStart)} a ${resizeISO(cardEnd)} · Avance: ${progress}%${due.revised?' · '+esc(commitmentText(due)):''}"><div class="tl-card-top"><div class="tl-card-title">${statusDot(t)}${label}</div></div>${zoom.level>=72?`<small class="zoom-details">${esc(shortDate(due.currentStart))} – ${esc(shortDate(due.current))} · ${progress}%</small>`:''}<div class="tl-card-progress"><div style="width:${progress}%"></div></div></div>`;
+  const label=`<button class="tl-card-link" data-date-select="${t.id}" aria-label="${esc(activityRef(t))}" aria-pressed="${Number(t.id)===timelineDateSelection}" title="Seleccionar: ${esc(title)}"><span class="tl-annex">${esc(periodName||t.annex)}</span><span class="tl-title-text">${esc(title)}</span></button>`;
+  const card=`<div data-date-select="${t.id}" class="tl-project-card ${needsMyApproval(t)?'needs-my-approval':''} ${status(t)==='Por empezar'?'tl-pending':status(t)==='Terminado'?'tl-finished':isBuilt(t)?'tl-built':'tl-active'}" style="left:${pos(cardStart)}%;width:${width(span)}%" title="${periodName||'Proyectado'} · ${resizeISO(cardStart)} a ${resizeISO(cardEnd)} · Avance: ${progress}%${due.revised?' · '+esc(commitmentText(due)):''}"><div class="tl-card-top"><div class="tl-card-title">${statusDot(t)}${label}</div></div>${zoom.level>=72?`<small class="zoom-details">${esc(shortDate(period&&!period.start?period.date:due.currentStart))} – ${esc(shortDate(due.current))} · ${progress}%</small>`:''}<div class="tl-card-progress"><div style="width:${progress}%"></div></div></div>`;
   const delayLabel=due.days+' día'+(due.days===1?'':'s')+' desde el fin original';
-  const red=due.days?`<div class="tl-delay tl-overrun" style="left:${pos(end+1)}%;width:${width(due.days)}%" title="${delayLabel} · ${due.original} a ${due.until}" aria-label="${delayLabel}"><span>${delayLabel}</span></div>`:'';
+  const red=due.days?`<div class="tl-delay tl-overrun" style="left:${pos(end+1)}%;width:${width(due.days)}%" title="${delayLabel} · ${due.original} a ${due.until}" aria-label="${delayLabel}">${period?proposalDelayCaption(end+1,due.days,cardStart,zoom.unit):'<span>'+delayLabel+'</span>'}</div>`:'';
   const periods=activityFocus.periods(due).map(p=>({...p,startDay:p.start?d.day(p.start):null,day:d.day(p.date)}));
   const revised=proposalRangeLines(periods,d.lo,d.hi,n=>Number(pos(n)),'%')+proposalMarkers(periods,'tl-revised',p=>pos(p.day+.5)+'%');
   const actual=real!==null?`<span class="tl-actual-marker" style="left:${pos(real+.5)}%" title="Fin real de obra: ${t.workCompletedDate}">◆</span>`:'';
   const editable=Number(t.id)===timelineDateSelection&&dateResizeAllowed(t,due);
-  const editRange=editable?dateResizeRange(t,due,pos(cardStart)+'%',width(d.day(due.current)-cardStart+1)+'%',due.revised?'proposal-lane':''):'';
-  return `<div class="planning-line"><button class="planning-annex ${plan?.byId.get(Number(t.id))?.crewConflicts.length?'obra-conflict':''}" type="button" data-jump="${t.id}" title="${esc(activityRef(t))}${plan?.byId.get(Number(t.id))?.crewConflicts.length?' · Traslape de cuadrilla':''}" aria-label="${esc(activityRef(t))}"><span>${esc(t.annex||t.id)}</span><span class="zoom-row-name">${esc(title)}</span></button><div class="tl-row-ref${red?' has-overrun':''}" data-timeline-activity="${t.id}" ${Number(t.id)===timelineDateSelection?'data-date-selected="true"':''} ${editable&&due.revised?'data-edit-lane="true"':''}><div class="tl-row-cells"></div>${card}${red}${revised}${actual}${editRange}${planTimelineLayers(plan?.byId.get(Number(t.id)),pos,width)}<span class="planning-today" style="left:${pos(todayDay+.5)}%"></span></div></div>`;
+  const legacyLane=!!period&&!period.start;
+  const editStart=d.day(due.currentStart);
+  const editRange=editable?dateResizeRange(t,due,pos(editStart)+'%',width(d.day(due.current)-editStart+1)+'%',legacyLane?'proposal-lane':''):'';
+  return `<div class="planning-line"><button class="planning-annex ${plan?.byId.get(Number(t.id))?.crewConflicts.length?'obra-conflict':''}" type="button" data-jump="${t.id}" title="${esc(activityRef(t))}${plan?.byId.get(Number(t.id))?.crewConflicts.length?' · Traslape de cuadrilla':''}" aria-label="${esc(activityRef(t))}"><span>${esc(t.annex||t.id)}</span><span class="zoom-row-name">${esc(title)}</span></button><div class="tl-row-ref${period?' is-reprogrammed':''}${red?' has-overrun':''}" data-timeline-activity="${t.id}" ${Number(t.id)===timelineDateSelection?'data-date-selected="true"':''} ${editable&&legacyLane?'data-edit-lane="true"':''}><div class="tl-row-cells"></div>${red}${original}${card}${revised}${actual}${editRange}${planTimelineLayers(plan?.byId.get(Number(t.id)),pos,width)}<span class="planning-today" style="left:${pos(todayDay+.5)}%"></span></div></div>`;
  }).join('');
  return `<div class="tl-reference-grid" ${diagramZoom.attrs(zoom)}><div class="planning-line planning-header"><span class="planning-annex">Anexo</span>${head}</div>${rows}</div>`;
 }
@@ -2433,14 +2443,15 @@ function pdfTimeline(){
   const a=d.day(t.start),b=d.day(t.end);
   const real=d.valid(t.workCompletedDate)?d.day(t.workCompletedDate):null;
   const due=activityFocus.deadline(t,todayISO);
-  return {t,from:due.proposals.at(-1)?.start?d.day(due.currentStart):a,to:due.proposals.at(-1)?.start?d.day(due.current):b,
+  const latest=due.proposals.at(-1);
+  return {t,original:latest?[a,b]:null,latest,from:latest?d.day(latest.start||latest.date):a,to:latest?d.day(latest.date):b,
    real,proposals:activityFocus.periods(due).map(p=>({...p,startDay:p.start?d.day(p.start):null,day:d.day(p.date)})),delayStart:due.days?b+1:null,
    delayEnd:due.until?d.day(due.until):null};
  });
  const weeksCount=Math.max(1,Math.ceil(d.total/DAYS)),pages=[];
  for(let block=0;block<weeksCount&&(scheduled.length||!backlog.length);block++){
   const from=d.lo+block*DAYS,to=from+DAYS-1;
-  const visible=records.filter(r=>clip(r.from,r.to,from)||clip(r.delayStart,r.delayEnd,from)||r.real!==null&&r.real>=from&&r.real<=to||r.proposals.some(p=>p.day>=from&&(p.startDay??p.day)<=to));
+  const visible=records.filter(r=>clip(r.from,r.to,from)||r.original&&clip(...r.original,from)||clip(r.delayStart,r.delayEnd,from)||r.real!==null&&r.real>=from&&r.real<=to||r.proposals.some(p=>p.day>=from&&(p.startDay??p.day)<=to));
   const parts=Math.max(1,Math.ceil(visible.length/MAX_ROWS));
   for(let part=0;part<parts;part++){
    const chosen=visible.slice(part*MAX_ROWS,(part+1)*MAX_ROWS);
@@ -2457,6 +2468,8 @@ function pdfTimeline(){
    const bg=Array.from({length:DAYS},(_,i)=>`<span class="rp-cell rp-${Math.floor(i/7)%2?'white':'blue'} ${i%7===0?'rp-week-edge':''}"></span>`).join('');
    const rows=chosen.map(r=>{
     const t=r.t,main=clip(r.from,r.to,from),overrun=clip(r.delayStart,r.delayEnd,from);
+    const original=r.original&&clip(...r.original,from);
+    const originalBar=original?`<div class="rp-original" style="left:${original.left}%;width:${original.width}%">Propuesta original</div>`:'';
     const st=status(t),done=st==='Terminado',pending=st==='Por empezar',built=!done&&!pending&&isBuilt(t);
     const cls=done?'rp-finished':pending?'rp-pending':built?'rp-built':'rp-active';
     const verified=!!t.steps?.[4];
@@ -2465,16 +2478,19 @@ function pdfTimeline(){
     const continuing=main&&(main.fromEarlier||main.toLater);
     const annex=main?.days===1?String(t.annex||'').split('_')[0]:String(t.annex||'');
     const name=String(t.title||'Sin descripción'),short=main?.days<=2;
-    const label=`<span class="rp-dot ${dot}"></span><b class="rp-annex">${esc(annex)}</b>${short?'':`<span class="rp-name">${esc(name)}</span>`}`;
-    const bar=main?`<div class="rp-bar ${cls} ${overrun?'rp-joined':''} ${short?'rp-short':''} ${main.days===1?'rp-tiny':''} ${main.fromEarlier?'rp-from-previous':''} ${main.toLater?'rp-to-next':''}" style="left:${main.left}%;width:${main.width}%" title="${esc(t.annex)} · ${esc(name)} · ${esc(t.start||'Sin fecha')} – ${esc(t.end||'Sin fecha')} · ${progress}%">
+    const label=`<span class="rp-dot ${dot}"></span><b class="rp-annex">${esc(r.latest?(r.latest.start?'Propuesta ':'Fin P')+r.latest.number:annex)}</b>${short?'':`<span class="rp-name">${esc(name)}</span>`}`;
+    const periodText=r.latest?activityFocus.periodText(r.latest):t.start+' – '+t.end;
+    const bar=main?`<div class="rp-bar ${cls} ${overrun?'rp-joined':''} ${short?'rp-short':''} ${main.days===1?'rp-tiny':''} ${main.fromEarlier?'rp-from-previous':''} ${main.toLater?'rp-to-next':''}" style="left:${main.left}%;width:${main.width}%" title="${esc(t.annex)} · ${esc(name)} · ${esc(periodText)} · ${progress}%">
       <div class="rp-bar-label">${label}</div><span class="rp-progress"><span style="width:${progress}%"></span></span>
     </div>`:'';
-    const late=overrun?`<div class="rp-delay ${overrun.fromEarlier?'rp-from-previous':''} ${overrun.toLater?'rp-to-next':''}" style="left:${overrun.left}%;width:${overrun.width}%" title="Retraso · ${esc(t.annex)}"></div>`:'';
+    const clearDelay=r.latest&&overrun?clip(r.delayStart,Math.min(r.delayEnd,r.from-1),from):null;
+    const delayLabel=clearDelay?.days>=2?`<span style="width:${100*clearDelay.days/overrun.days}%">Retraso</span>`:'';
+    const late=overrun?`<div class="rp-delay ${overrun.fromEarlier?'rp-from-previous':''} ${overrun.toLater?'rp-to-next':''}" style="left:${overrun.left}%;width:${overrun.width}%" title="Retraso · ${esc(t.annex)}">${delayLabel}</div>`:'';
     const actual=r.real!==null&&r.real>=from&&r.real<=to?
       `<span class="rp-actual" style="left:${pct(r.real-from+.5)}%" title="Fin real: ${esc(t.workCompletedDate)}">◆</span>`:'';
     const revision=proposalRangeLines(r.proposals,from,to,n=>Number(pct(n-from)),'%')+proposalMarkers(r.proposals.filter(p=>p.day>=from&&p.day<=to),'rp-revised',p=>pct(p.day-from+.5)+'%');
-    const continuedLabel=!main&&(overrun||revision)?`<span class="rp-continuation-label">#${esc(t.id)} · ${esc(annex)} · ${esc(name)}</span>`:'';
-    return `<div class="rp-row" data-activity="${esc(t.id)}"><div class="rp-cells">${bg}</div>${late}${bar}${actual}${revision}${continuedLabel}</div>`;
+    const continuedLabel=!main&&!original&&(overrun||revision)?`<span class="rp-continuation-label">#${esc(t.id)} · ${esc(annex)} · ${esc(name)}</span>`:'';
+    return `<div class="rp-row${r.latest?' rp-reprogrammed':''}" data-activity="${esc(t.id)}"><div class="rp-cells">${bg}</div>${late}${originalBar}${bar}${actual}${revision}${continuedLabel}</div>`;
    }).join('');
    const todayLine=todayDay>=from&&todayDay<=to?`<span class="rp-today-line" style="left:${pct(todayDay-from+.5)}%"><b>HOY</b></span>`:'';
    const number=pages.length+1;
@@ -2554,6 +2570,12 @@ function pdfTimeline(){
  .rp-row .proposal-span{position:absolute;bottom:1px;height:1mm;border:1px solid #795a91;border-top:0;box-sizing:border-box}.rp-revised{position:absolute;z-index:6;color:#542e81;font:bold 6.5pt/1 Arial;bottom:.1mm;transform:translateX(-50%);background:#faf6ff;border:.55pt solid #764a9e;border-radius:2.1mm;min-width:3.5mm;padding:.2mm .4mm;text-align:center}
  .rp-bar.rp-joined{border-top-right-radius:0;border-bottom-right-radius:0}
  .rp-delay{position:absolute;z-index:1;top:.8mm;bottom:.8mm;border:.7pt solid #af807a;border-radius:0 1.5mm 1.5mm 0;background:#ecd6d2}
+ .rp-reprogrammed .rp-delay{top:.2mm;bottom:1.45mm;border-radius:1mm}
+ .rp-reprogrammed .rp-delay span{display:grid;place-items:center;height:100%;color:#714e4c;font-size:6pt;overflow:hidden}
+ .rp-reprogrammed .rp-original,.rp-reprogrammed .rp-bar{position:absolute;top:1.55mm;bottom:1.45mm;border-radius:1mm;overflow:hidden;white-space:nowrap;line-height:1.1}
+ .rp-reprogrammed .rp-original{z-index:2;background:#dbe0e5;color:#364657;border:.6pt solid #9daab6;padding:0 .5mm;font-size:6pt}
+ .rp-reprogrammed .rp-bar{z-index:3;background:#91b4df;border-color:#557cae}
+
  .rp-delay.rp-to-next{border-right:0;border-radius:0}
  .rp-delay.rp-from-previous{border-left:0}
  .rp-actual{position:absolute;z-index:5;top:.2mm;transform:translateX(-50%);font-size:8pt;color:#b22f38}

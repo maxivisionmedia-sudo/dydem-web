@@ -212,7 +212,7 @@ function renderCriticalGantt(zoomOnly=false){
  };
  const focus=result.byId.get(Number(criticalSelectedId));
  $('critical-mobile-selection').textContent=focus?(focus.t.annex||'#'+focus.id)+' · '+focus.t.title:'Toca un anexo para ver el nombre de la actividad.';
- const link=$('critical-open-activity');link.hidden=!focus;
+ const link=$('critical-open-activity');link.hidden=!focus;$('critical-context-open').hidden=!focus;
  if(focus){link.dataset.openActivity=String(focus.id);link.title='Abrir ficha de '+(focus.t.annex||focus.id)}else delete link.dataset.openActivity;
  const previous=new Set(focus?.predecessors||[]);
  const startOf=n=>n.earlyStart??n.start??Infinity;
@@ -232,20 +232,26 @@ function renderCriticalGantt(zoomOnly=false){
    const planned=trackRect(n.start,n.end);
    const calculated=trackRect(n.earlyStart,n.earlyEnd);
    const effective=calculated??(!n.included||n.due.days?planned:null);
-   const separate=cgSeparatePlan(n);
+   const period=cgLatestPeriod(n),separate=cgSeparatePlan(n);
+   const proposal=period&&trackRect(period.startDay??period.day,period.day);
+   const extraSchedule=proposal&&effective&&(effective.left!==proposal.left||effective.width!==proposal.width||n.milestone);
    const editable=n.id===criticalSelectedId&&planned&&dateResizeAllowed(n.t,n.due);
    const shifted=!effective||effective.left!==planned?.left||effective.width!==planned?.width;
-   const ownLane=editable&&shifted&&(!separate||n.revised!==null);
-   const lane=ownLane?'proposal-lane':separate&&!shifted?'forecast-grips':separate?'original-grips':'';
+   const ownLane=editable&&(period?!Number.isFinite(period.startDay):shifted&&(!separate||n.revised!==null));
+   const lane=ownLane?'proposal-lane':period?'revised-grips':separate&&!shifted?'forecast-grips':separate?'original-grips':'';
    const editRange=editable?dateResizeRange({...n.t,id:n.id},n.due,planned.left+'px',planned.width+'px',lane):'';
    const original=separate?trackRect(n.originalStart,n.original):null;
-   const baseline=original?`<span class="critical-original" style="left:${original.left}px;width:${original.width}px" title="Propuesta original · ${n.t.start} – ${n.due.original}">${esc(n.t.annex)}${original.width>110?' · '+esc(n.t.title):''}</span>`:'';
-   const scheduleLabel=separate||ownLane?(n.earlyStart!==null?'CPM':'Prevista'):esc(n.t.annex);
-   const bar=effective?`<button type="button" class="critical-bar ${color} ${n.milestone?'cg-milestone':''}" aria-label="${n.milestone?'Hito · ':''}${esc(alertText||activityRef(n.t))}" data-critical-pick="${n.id}" style="left:${effective.left}px;width:${effective.width}px" title="${esc(n.t.annex)}: ${esc(n.t.title)} · ${esc(n.earlyStart!==null?'CPM '+cgISO(n.earlyStart)+' – '+cgISO(n.earlyEnd):'Fechas previstas')}">${n.milestone?'◆':scheduleLabel}${!n.milestone&&effective.width>110?' · '+esc(n.t.title):''}</button>`:'';
-   const ghost=!ownLane&&!separate&&planned&&n.included&&n.earlyStart!==null&&n.earlyStart!==n.start?`<span class="critical-planned" title="Fechas propuestas vigentes" style="left:${planned.left}px;width:${planned.width}px"></span>`:'';
+   const baseline=original?`<span class="critical-original" style="left:${original.left}px;width:${original.width}px" title="Propuesta original · ${n.t.start} – ${n.due.original}">${period?'Propuesta original':esc(n.t.annex)}${!period&&original.width>110?' · '+esc(n.t.title):''}</span>`:'';
+   const proposalLabel=period?(Number.isFinite(period.startDay)?'Propuesta ':'Fin de propuesta ')+period.number:'';
+   const proposalTitle=period?proposalLabel+' · '+activityFocus.periodText(period):'';
+   const sameProposal=proposal&&effective&&!extraSchedule;
+   const scheduleLabel=sameProposal?proposalLabel:separate||ownLane?(n.earlyStart!==null?'CPM':'Prevista'):esc(n.t.annex);
+   const bar=effective?`<button type="button" class="critical-bar ${color} ${n.milestone?'cg-milestone':''} ${sameProposal?'cg-current':''}" aria-label="${n.milestone?'Hito · ':''}${esc(alertText||activityRef(n.t))}" data-critical-pick="${n.id}" style="left:${effective.left}px;width:${effective.width}px" title="${esc(n.t.annex)}: ${esc(n.t.title)} · ${esc(sameProposal?proposalTitle:n.earlyStart!==null?'CPM '+cgISO(n.earlyStart)+' – '+cgISO(n.earlyEnd):'Fechas previstas')}">${n.milestone?'◆':scheduleLabel}${!n.milestone&&effective.width>110&&!period?' · '+esc(n.t.title):''}</button>`:'';
+   const current=proposal&&!sameProposal?`<button type="button" class="cg-current" data-critical-pick="${n.id}" style="left:${proposal.left}px;width:${proposal.width}px" title="${esc(proposalTitle)}">${proposalLabel}</button>`:'';
+   const ghost=!period&&!ownLane&&!separate&&planned&&n.included&&n.earlyStart!==null&&n.earlyStart!==n.start?`<span class="critical-planned" title="Fechas propuestas vigentes" style="left:${planned.left}px;width:${planned.width}px"></span>`:'';
    const delayRect=trackRect(n.delayStart,n.delayEnd);
    const delayText=cgDigits(n.due.days)+' desde el fin original';
-   const delay=delayRect?`<span class="critical-delay" style="left:${delayRect.left}px;width:${delayRect.width}px" title="${delayText} · ${n.due.original} a ${n.due.until}">${delayRect.width>=105?delayText:''}</span>`:'';
+   const delay=delayRect?`<span class="critical-delay" style="left:${delayRect.left}px;width:${delayRect.width}px" title="${delayText} · ${n.due.original} a ${n.due.until}">${period?proposalDelayCaption(n.delayStart,n.due.days,period.startDay??period.day,dayWidth):delayRect.width>=105?delayText:''}</span>`:'';
    const revision=proposalRangeLines(n.periods,left,right,day=>(day-left)*dayWidth,'px')+proposalMarkers(n.periods,'critical-revised',p=>((p.day-left+.5)*dayWidth)+'px');
    const line=n.critical?'Crítica · Holgura: 0 días':!n.included?'Excluida':n.duration===null?'Sin fechas':n.slack===null?'Sin calcular':'Holgura: '+cgDigits(n.slack);
    rows.push(`<div class="critical-activity-row ${n.bottleneck?'cg-bn-row':''} ${!n.included?'is-blocked':''} ${selected}" data-critical-row="${n.id}">
@@ -253,12 +259,12 @@ function renderCriticalGantt(zoomOnly=false){
       <button type="button" class="critical-row-label" data-critical-pick="${n.id}" aria-label="${esc(n.t.annex)} · ${esc(n.t.title)}" title="${esc(n.t.title)}">
        <span class="cg-annex" aria-hidden="true">${esc(n.t.annex||n.id)}</span><b>ID ${n.id} · ${esc(n.t.annex)} · ${esc(n.t.title)}</b><small>${role?`<strong style="color:${accent}">${role}</strong> · `:""}<span>${esc(line)}</span>${n.due.days?'<span class="deadline-note">'+n.due.days+' d desde el fin original</span>':''}${n.duration!==null?'<span>Duración: '+cgDigits(n.duration)+'</span>':''}${n.milestone?'<span>Hito</span>':''}${summary?'<span>'+esc(summary)+'</span>':''}</small>
       </button>${riskButton}${n.critical?'<span class="critical-flag">CRÍTICA</span>':''}<button type="button" class="cg-open-activity" aria-haspopup="dialog" aria-controls="activity-sheet" data-open-activity="${n.id}" aria-label="Abrir ${esc(n.t.annex||n.id)} · ${esc(cgCategory(n))}" title="Abrir ficha de ${esc(n.t.title)}">Ficha</button></div>
-    <div class="critical-rail${spans.length?' cg-has-layers':''}${ownLane?' with-edit-lane':''}${separate?' has-forecast':delayRect?' ends-at-delay':''}" data-critical-pick="${n.id}">${ghost}${bar}${ganttNodes.ports(n,effective)}${baseline}${delay}${revision}${markToday()}${editRange}${cgLayerHTML(spans,left,dayWidth)}</div></div>`);
+    <div class="critical-rail${period?' cg-reprogrammed':''}${extraSchedule?' cg-extra-schedule':''}${spans.length?' cg-has-layers':''}${ownLane?' with-edit-lane':''}${separate?' has-forecast':delayRect?' ends-at-delay':''}" data-critical-pick="${n.id}">${ghost}${bar}${ganttNodes.ports(n,effective)}${baseline}${delay}${current}${revision}${markToday()}${editRange}${cgLayerHTML(spans,left,dayWidth)}</div></div>`);
   }
  }
  const content=rows.join('')||'<p style="padding:18px">No hay actividades que coincidan con los filtros.</p>';
  container.innerHTML=`<div class="critical-chart" data-today-offset="${(nowDay-left+.5)*dayWidth}" ${diagramZoom.attrs(zoom)}>
- <div class="critical-header"><div class="critical-header-caption"><span class="cg-annex">Anexo</span><span class="cg-desktop">Orden por inicio · Actividad</span></div><div class="zoom-header">${header}</div></div>
+ <div class="critical-header"><div class="critical-header-caption"><span class="cg-annex">Anexo</span><span class="cg-desktop">Actividades</span>${diagramZoom.columnHeader(zoom)}</div><div class="zoom-header">${header}</div></div>
  ${content}<svg class="critical-links" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2"></svg></div>`;
  ganttNodes.redraw();
  if(focusedRow)container.querySelector('.critical-row-label[data-critical-pick="'+focusedRow+'"]')?.focus({preventScroll:true});
@@ -605,23 +611,40 @@ function cgPrintDirectPaths(local,bars,roles,h){
 
 // Keep the original commitment attached to its overrun. A revised or shifted
 // schedule retains its own dated bar and dependency anchors in the same row.
+function cgLatestPeriod(n){
+ return n.due?.revised&&Number.isFinite(n.originalStart)?n.periods?.at(-1):null;
+}
 function cgSeparatePlan(n){
+ if(cgLatestPeriod(n))return true;
  return n.delayStart!==null&&(n.originalStart??n.start)!==null&&n.original!==null&&(n.originalStart??n.start)<=n.original&&
   ((n.earlyStart??n.start)!==n.start||(n.earlyEnd??n.end)!==n.original);
 }
 function cgRowTracks(n,middle,rowHeight,barHeight){
+ if(cgLatestPeriod(n)){
+  // Keep CPM anchors on their own fine track and the two proposals on one baseline.
+  return {scheduleY:middle-rowHeight*.31,scheduleH:rowHeight*.13,planY:middle+rowHeight*.045,
+   planH:rowHeight*.29,cap:rowHeight*.10,markerY:middle+rowHeight*.32};
+ }
  if(!cgSeparatePlan(n))return {scheduleY:middle,scheduleH:barHeight,planY:middle,planH:barHeight};
  return {scheduleY:middle-rowHeight*.23,scheduleH:Math.min(barHeight,rowHeight*.24),
   planY:middle+rowHeight*.16,planH:Math.min(barHeight,rowHeight*.44)};
 }
 function cgDeadlineSVG(n,first,last,x,tracks){
- const {planY:y,planH:h}=tracks;
+ const {planY:y,planH:h}=tracks,latest=cgLatestPeriod(n);
  function segment(start,end,kind,fill,edge){
   if(start===null||end===null)return '';
   const a=Math.max(first,start),b=Math.min(last,end);
   if(a>b)return '';
-  const left=x(a),right=x(b+1),top=y-h/2,bottom=y+h/2;
-  const label=kind==='delay'?cgDigits(n.due.days)+' desde el fin original':'Propuesta original';
+  const left=x(a),right=x(b+1),top=y-h/2-(kind==='delay'?(tracks.cap||0):0),bottom=y+h/2;
+  const label=kind==='delay'?cgDigits(n.due.days)+' desde el fin original':kind==='current'?'Propuesta '+latest.number:'Propuesta original';
+  if(latest){
+   const height=bottom-top,r=Math.min(2,height*.18,(right-left)/4);
+   const rect=`<rect data-${kind}="${n.id}" x="${left}" y="${top}" width="${right-left}" height="${height}" rx="${r}" fill="${fill}"><title>${label}</title></rect>`;
+   const caption=kind==='delay'?'Retraso':label;
+   const textEnd=kind==='delay'?Math.min(right,x(latest.startDay??latest.day)):right,font=Math.min(h*.75,12);
+   if(textEnd-left<font*caption.length*.58+4)return rect;
+   return rect+`<text x="${(left+textEnd)/2}" y="${(top+bottom)/2+font*.33}" text-anchor="middle" font-family="Arial,sans-serif" font-size="${font}" fill="${kind==='delay'?'#714e4c':'#23384d'}">${caption}</text>`;
+  }
   // Keep the fills edge-to-edge, including on single-day and clipped segments.
   const border=Math.min(.9,h*.14),inset=border/2;
   const outline=`M ${left} ${top+inset} H ${right} M ${left} ${bottom-inset} H ${right}`+
@@ -629,9 +652,10 @@ function cgDeadlineSVG(n,first,last,x,tracks){
    (end<=last?` M ${right-inset} ${top} V ${bottom}`:'');
   return `<rect data-${kind}="${n.id}" x="${left}" y="${top}" width="${right-left}" height="${h}" fill="${fill}"><title>${label}</title></rect><path d="${outline}" fill="none" stroke="${edge}" stroke-width="${border}"/>`;
  }
- const original=cgSeparatePlan(n)?segment(n.originalStart??n.start,n.original,'original','#d8e3ef','#8da1b7'):'';
+ const original=cgSeparatePlan(n)?segment(n.originalStart??n.start,n.original,'original',latest?'#dbe0e5':'#d8e3ef','#8da1b7'):'';
  const delay=segment(n.delayStart,n.delayEnd,'delay','#ecd6d2','#af807a');
- return original+delay+cgProposalMarkers(n,first,last,x,y,h);
+ const current=latest?segment(latest.startDay??latest.day,latest.day,'current','#91b4df','#557cae'):'';
+ return delay+original+current+cgProposalMarkers(n,first,last,x,tracks.markerY??y,h);
 }
 function cgProposalMarkers(n,first,last,x,y,h){
  const periods=n.periods??n.proposals;
@@ -666,7 +690,7 @@ function cgProposalMarkers(n,first,last,x,y,h){
  }
  return lines+leaders.join('')+badges.join('');
 }
-const cgDeadlineLegend='<b style="color:#714e4c"><span style="display:inline-block;width:2.7mm;height:1.6mm;background:#ecd6d2;border:.5pt solid #af807a"></span> Retraso desde el fin original</b> · <b style="color:#663ba0">① Original · ② ③ … Reprogramaciones</b> · En filas dobles, la programación vigente figura arriba';
+const cgDeadlineLegend='<b style="color:#714e4c"><span style="display:inline-block;width:2.7mm;height:1.6mm;background:#ecd6d2;border:.5pt solid #af807a"></span> Retraso desde el fin original</b> · <b style="color:#663ba0">① Original · ② ③ … Reprogramaciones</b> · Gris: original · Rojo suave: retraso · Azul: propuesta vigente · CPM en pista propia cuando corresponde';
 function cgPrintActivityName(n){return (n.bottleneck?'[!] ':'')+(n.t.title||'Actividad')}
 function cgLinkedChart(page,plan,h,detail){
  const L=cgLinkedLayout,rows=page.nodes,days=page.last-page.first+1;
@@ -690,7 +714,7 @@ function cgLinkedChart(page,plan,h,detail){
   const dated=hasDates&&a<=page.last&&b>=page.first;
   const middle=(L.firstX+L.lastX)/2;
   const tracks=cgRowTracks(n,y,h,Math.min(h*.47,17));
-  const from=Math.max(page.first,(cgSeparatePlan(n)?(n.originalStart??n.start):n.delayStart)??Infinity),to=Math.min(page.last,n.delayEnd??-Infinity);
+  const from=Math.max(page.first,(cgSeparatePlan(n)?(n.originalStart??n.start):n.delayStart)??Infinity),to=Math.min(page.last,Math.max(n.delayEnd??-Infinity,cgLatestPeriod(n)?.day??-Infinity));
   const planBounds=from<=to?{left:x(from),right:x(to+1)}:null;
   return {id:n.id,milestone:!!n.milestone,rowY:y,y:tracks.scheduleY,tracks,planBounds,hasDates,half:tracks.scheduleH/2,dated,
    x1:dated?x(Math.max(a,page.first)):middle-48,

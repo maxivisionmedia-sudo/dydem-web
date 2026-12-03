@@ -3,23 +3,29 @@ const diagramZoom=(()=>{
  const dayMs=86400000,months=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
  const weekdays=['lun','mar','mié','jue','vie','sáb','dom'];
  const charts=new Map();
+ const minPin=60;
+ function maxPin(width){return Math.max(minPin,Math.min(820,Math.round(width*.78),width-110))}
+ function limitPin(value,width){return Math.max(minPin,Math.min(maxPin(width),Math.round(value)))}
  function layout(id,first,days){
   const chart=charts.get(id),host=chart.host;
   const key='dydem-zoom-v1:'+String(currentAccount?.id||'local')+':'+id;
   if(chart.key!==key){
    const stored=storeGet(key),value=stored===null?50:Number(stored);
    chart.level=Number.isInteger(value)&&value>=0&&value<=100?value:50;chart.key=key;
+   const saved=Number(storeGet(key+':column'));
+   chart.pin=Number.isFinite(saved)&&saved>=minPin?saved:null;
   }
   const level=chart.level,k=level/100,width=host.clientWidth||chart.width||Math.max(240,window.innerWidth-48);
   const small=width<660,gantt=id==='critical-gantt';
-  const pin=Math.round(small?55+k*48:gantt?146+k*201:112+k*84);
+  const autoPin=Math.round(small?55+k*48:gantt?146+k*201:112+k*84);
+  const pin=gantt?limitPin(chart.pin??autoPin,width):autoPin;
   const available=Math.max(64,width-pin);
   const fit=Math.min(3,available/days),base=30;
   const wanted=level<=50?fit+(base-fit)*(level/50)**1.7:base*4**((level-50)/50);
   const total=Math.max(days,Math.floor(available/wanted/7)*7);
   const unit=Math.max(wanted,available/total);
   const row=Math.round((gantt?32:29)+k*(gantt?55:49));
-  const scale={first,total,unit,pin,row,level,overview:unit<17};
+  const scale={first,total,unit,pin,row,level,manualPin:gantt&&chart.pin!==null,maxPin:maxPin(width),overview:unit<17};
   chart.scale=scale;
   chart.slider.value=String(level);
   const count=Math.max(1,Math.min(total,Math.floor(available/unit+1e-6)));
@@ -68,7 +74,7 @@ const diagramZoom=(()=>{
   return unit>=.32?bands('year')+bands('quarter'):bands('years');
  }
  function attrs(s){
-  return 'data-zoom-density="'+(s.overview?'overview':s.level>=72?'detail':'normal')+'" style="--zoom-pin:'+s.pin+'px;--zoom-day:'+s.unit+'px;--zoom-row:'+s.row+'px;--zoom-rail:'+s.total*s.unit+'px"';
+  return (s.manualPin?'data-column="'+(s.pin<=100?'narrow':s.pin>=158?'wide':'middle')+'" ':'')+'data-zoom-density="'+(s.overview?'overview':s.level>=72?'detail':'normal')+'" style="--zoom-pin:'+s.pin+'px;--zoom-day:'+s.unit+'px;--zoom-row:'+s.row+'px;--zoom-rail:'+s.total*s.unit+'px"';
  }
  function redraw(chart){
   const host=chart.host,old=chart.scale;
@@ -121,5 +127,57 @@ const diagramZoom=(()=>{
    }).observe(host);
   }
  }
- return {layout,header,attrs};
+ function columnHeader(s){
+  return '<button type="button" class="cg-column-toggle" data-column-toggle aria-label="'+(s.pin<=minPin?'Ampliar':'Minimizar')+' columna de actividades" title="'+(s.pin<=minPin?'Ampliar':'Minimizar')+' columna">'+(s.pin<=minPin?'›':'‹')+'</button>'+
+   '<span class="cg-divider" tabindex="0" role="separator" aria-label="Ancho de la columna de actividades" aria-orientation="vertical" aria-valuemin="'+minPin+'" aria-valuemax="'+s.maxPin+'" aria-valuenow="'+s.pin+'" title="Arrastra para ajustar el ancho. Doble clic para volver al ancho automático."></span>';
+ }
+ const gantt=charts.get('critical-gantt');
+ if(gantt){
+  const host=gantt.host;let drag=null;
+  function setPin(value,focus){
+   gantt.pin=value;if(gantt.key)storeSet(gantt.key+':column',value??'auto');
+   redraw(gantt);if(focus)host.querySelector(focus)?.focus({preventScroll:true});
+  }
+  function finish(e,cancel=false){
+   if(!drag||e.pointerId!==drag.pointer)return;
+   const d=drag;drag=null;
+   const handle=host.querySelector('.cg-divider');
+   if(handle?.hasPointerCapture(d.pointer))handle.releasePointerCapture(d.pointer);
+   if(d.moved)setPin(cancel?d.old:d.width,'.cg-divider');
+  }
+  host.addEventListener('pointerdown',e=>{
+   const handle=e.target.closest('.cg-divider');if(!handle||e.button!==0||!e.isPrimary)return;
+   e.preventDefault();handle.focus({preventScroll:true});
+   drag={pointer:e.pointerId,x:e.clientX,start:gantt.scale.pin,width:gantt.scale.pin,old:gantt.pin,moved:false};
+   try{handle.setPointerCapture(e.pointerId)}catch{}
+  });
+  host.addEventListener('pointermove',e=>{
+   if(!drag||drag.pointer!==e.pointerId)return;
+   const delta=e.clientX-drag.x;if(Math.abs(delta)<2&&!drag.moved)return;
+   drag.moved=true;drag.width=limitPin(drag.start+delta,host.clientWidth);
+   const chart=host.querySelector('.critical-chart');if(!chart)return;
+   chart.style.setProperty('--zoom-pin',drag.width+'px');
+   host.querySelector('.cg-divider')?.setAttribute('aria-valuenow',String(drag.width));
+  });
+  host.addEventListener('pointerup',e=>finish(e));
+  for(const type of ['pointercancel','lostpointercapture'])host.addEventListener(type,e=>finish(e,true));
+  host.addEventListener('dblclick',e=>{if(e.target.closest('.cg-divider'))setPin(null,'.cg-divider')});
+  host.addEventListener('keydown',e=>{
+   if(!e.target.closest('.cg-divider'))return;
+   const pin=gantt.scale.pin,step=e.shiftKey?56:16;
+   const value={ArrowLeft:pin-step,ArrowRight:pin+step,Home:minPin,End:maxPin(host.clientWidth),Enter:null}[e.key];
+   if(value===undefined)return;e.preventDefault();setPin(value===null?null:limitPin(value,host.clientWidth),'.cg-divider');
+  });
+  host.addEventListener('click',e=>{
+   if(!e.target.closest('[data-column-toggle]'))return;
+   if(gantt.scale.pin<=minPin){
+    const previous=Number(storeGet(gantt.key+':expanded-column'));
+    setPin(limitPin(Number.isFinite(previous)&&previous>minPin?previous:280,host.clientWidth),'[data-column-toggle]');
+   }else{
+    storeSet(gantt.key+':expanded-column',String(gantt.scale.pin));
+    setPin(minPin,'[data-column-toggle]');
+   }
+  });
+ }
+ return {layout,header,attrs,columnHeader};
 })();

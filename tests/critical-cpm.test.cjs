@@ -12,6 +12,35 @@ const compute=env.computeCriticalCPM;
 const row=(id,start,end,project_id='obra')=>({id,project_id,data:{start,end,progress:0,annex:'47_'+id}});
 const day=date=>Date.parse(date+'T00:00:00Z')/86400000;
 
+test('El PDF alinea las dos propuestas con el retraso incluso al cortar la fila entre hojas',()=>{
+ const ctx=vm.createContext({activityFocus:env.activityFocus,cgDigits:String});
+ vm.runInContext(source.slice(source.indexOf('function cgLatestPeriod('),source.indexOf('const cgDeadlineLegend=')),ctx);
+ const original={number:1,start:'2026-12-01',date:'2026-12-05',startDay:1,day:5};
+ const revised={number:2,start:'2026-12-08',date:'2026-12-12',startDay:8,day:12};
+ const n={id:1,originalStart:1,original:5,delayStart:6,delayEnd:9,due:{days:4,revised:revised.date},periods:[original,revised]};
+ const tracks=ctx.cgRowTracks(n,25,40,14);
+ function render(first,last){
+  const svg=ctx.cgDeadlineSVG(n,first,last,d=>(d-first)*24,tracks);
+  const rects={};
+  for(const [,kind,x,y,w,h] of svg.matchAll(/<rect data-(\w+)="1" x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/g))
+   rects[kind]={x:+x,right:+x+(+w),y:+y,bottom:+y+(+h)};
+  return rects;
+ }
+ const all=render(1,12);
+ assert.equal(all.original.right,all.delay.x);
+ assert(all.current.x<all.delay.right);
+ assert.equal(all.original.y,all.current.y);
+ assert(all.delay.y<all.current.y);
+ assert.equal(all.delay.bottom,all.current.bottom);
+ assert.equal(render(1,7).current,undefined);
+ const page2=render(8,12);
+ assert.equal(page2.original,undefined);
+ assert.equal(page2.current.x,0);
+ assert.equal(page2.delay.right,2*24);
+ revised.startDay=null;revised.start='';
+ assert.equal(render(8,12).current.x,4*24);
+});
+
 test('La vista de cadena recorre ramas y convergencias, incluso sin fechas o fuera del CPM',()=>{
  const rows=Array.from({length:8},(_,i)=>row(i+1,'2026-12-01','2026-12-02'));
  rows[4]=row(5,'','');

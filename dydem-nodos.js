@@ -142,7 +142,7 @@ const ganttNodes=(()=>{
   const hit=document.elementFromPoint(x,y);
   if(!hit||!host.contains(hit))return null;
   const port=hit.closest('.cg-port');
-  const activity=port||hit.closest('.critical-bar,.critical-row-label,.date-grip');
+  const activity=port||hit.closest('.critical-bar,.cg-current,.critical-original,.critical-row-label,.date-grip');
   if(!activity||port&&port.dataset.nodeSide===g.side)return null;
   const row=activity.closest('[data-critical-row]'),id=Number(row.dataset.criticalRow);
   if(id===g.id)return null;
