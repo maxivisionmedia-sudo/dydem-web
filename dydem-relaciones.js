@@ -40,25 +40,48 @@ function cgRelationPaths(chart,focus,result){
    top:box.top-origin.top,bottom:box.bottom-origin.top,midY:(box.top+box.bottom)/2-origin.top,
    milestone:bar.classList.contains('cg-milestone')});
  }
+ const ports=new Map(),centers=new Map();
+ for(const el of chart.querySelectorAll('.cg-port')){
+  if(el.dataset.nodeSide)ports.set(el.dataset.nodeId+el.dataset.nodeSide,el);
+ }
+ function center(key){
+  if(!centers.has(key)){
+   const box=ports.get(key)?.getBoundingClientRect();
+   if(box)centers.set(key,{x:box.left+box.width/2-origin.left,y:box.top+box.height/2-origin.top});
+  }
+  return centers.get(key);
+ }
  const paths=[[],[]],mode=cgRelationMode;
  if(focus||mode==='all')for(const child of result.all){
-  const b=bars.get(child.id);if(!b)continue;
+  const b=bars.get(child.id);if(!b&&!ports.has(child.id+'in'))continue;
   for(const id of new Set(child.predecessors)){
-   const parent=result.byId.get(id),a=bars.get(id);if(!parent||!a)continue;
+   const parent=result.byId.get(id),a=bars.get(id);if(!parent||!a&&!ports.has(id+'out'))continue;
    const role=child.id===focus?.id?'in':id===focus?.id?'out':'other';
    const active=mode==='all'||role!=='other'&&(mode==='related'||mode===role);
    const color=role==='in'?'#155782':role==='out'?'#934711':'#647b89',rule=cgRule(child,id);
-   const sx=a.milestone?(a.left+a.right)/2:rule.type[0]==='S'?a.left:a.right;
-   const tx=b.milestone?(b.left+b.right)/2:rule.type[1]==='S'?b.left+2:b.right-2;
-   const step=rule.type[0]==='S'?-5:5;
-   const down=b.midY>a.midY,tip=down?b.top:b.bottom,base=tip+(down?-6:6);
-   const bend=(down?a.bottom:a.top)+(down?4:-4);
-   const line='M '+sx+' '+a.midY+' h '+step+' V '+bend+' H '+tx+' V '+base;
+   let line,head,tipEnd;
+   const output=rule.type==='FS'&&center(id+'out'),input=rule.type==='FS'&&center(child.id+'in');
+   if(output&&input){
+    const sx=output.x+5,tx=input.x-5,ty=input.y;
+    const lane=ty>output.y?(a?.bottom??output.y+8)+5:(a?.top??output.y-8)-5;
+    line='M '+sx+' '+output.y+' h 5 V '+lane+' H '+(tx-12)+' V '+ty+' H '+(tx-5);
+    head='M '+(tx-6)+' '+(ty-4)+' L '+tx+' '+ty+' L '+(tx-6)+' '+(ty+4)+' Z';
+    tipEnd=' L '+tx+' '+ty;
+   }else{
+    if(!a||!b)continue;
+    const sx=a.milestone?(a.left+a.right)/2:rule.type[0]==='S'?a.left:a.right;
+    const tx=b.milestone?(b.left+b.right)/2:rule.type[1]==='S'?b.left+2:b.right-2;
+    const step=rule.type[0]==='S'?-5:5,down=b.midY>a.midY,tip=down?b.top:b.bottom,base=tip+(down?-6:6);
+    const bend=(down?a.bottom:a.top)+(down?4:-4);
+    line='M '+sx+' '+a.midY+' h '+step+' V '+bend+' H '+tx+' V '+base;
+    head='M '+(tx-4)+' '+base+' L '+tx+' '+tip+' L '+(tx+4)+' '+base+' Z';
+    tipEnd=' L '+tx+' '+tip;
+   }
    const title=cgRelationText(parent,child,rule);
    paths[active?1:0].push('<g class="rel-edge'+(active?'':' rel-faint')+'" '+cgRelationTag(parent,child)+'><title>'+esc(title)+'</title>'+
     '<path class="rel-outline" d="'+line+'" stroke="white" stroke-width="4" fill="none"/><path d="'+line+'" fill="none" stroke="'+color+'" stroke-width="1.8"'+(role==='out'?' stroke-dasharray="5 3"':'')+
-    '/><path d="M '+(tx-4)+' '+base+' L '+tx+' '+tip+' L '+(tx+4)+' '+base+' Z" fill="'+color+'"/>'+
-    '<path class="rel-hit" d="'+line+' L '+tx+' '+tip+'" stroke="transparent" stroke-width="12" fill="none"/></g>');
+    '/><path d="'+head+'" fill="'+color+'"/>'+
+    '<path class="rel-hit" d="'+line+tipEnd+'" stroke="transparent" stroke-width="12" fill="none"/></g>');
   }
  }
  svg.innerHTML=paths[0].join('')+paths[1].join('');

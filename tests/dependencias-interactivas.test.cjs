@@ -37,3 +37,16 @@ test('outgoing edit writes the child, preserves unrelated rules and checks origi
  ctx.cgSave=async()=>{throw Error('La actividad cambió')};ctx.$('cg-rel-dialog').closed=false;
  await ctx.cgCommitRelation(false);assert.equal(els['rel-status'].textContent,'La actividad cambió');assert.equal(els['cg-rel-dialog'].closed,false);
 });
+test('una flecha de fin a inicio sale del nodo derecho y llega al izquierdo aunque falte una barra',()=>{
+ const {ctx,call}=setup(),svg={};
+ const socket=(id,side,x,y)=>({dataset:{nodeId:String(id),nodeSide:side},
+  getBoundingClientRect:()=>({left:x-12,top:y-12,width:24,height:24})});
+ const ports=[socket(1,'out',170,30),socket(2,'in',210,80)];
+ const chart={querySelector:()=>svg,getBoundingClientRect:()=>({left:0,top:0}),
+  querySelectorAll:selector=>selector==='.cg-port'?ports:[]};
+ call('cgRelationMode="all"');
+ ctx.cgRelationPaths(chart,p,result);
+ assert.match(svg.innerHTML,/data-rel-from="1" data-rel-to="2"/);
+ assert.match(svg.innerHTML,/class="rel-hit" d="M 175 30 h 5 V 43 H 193 V 80 H 200 L 205 80"/);
+ assert.doesNotMatch(svg.innerHTML,/data-rel-from="2"/);
+});

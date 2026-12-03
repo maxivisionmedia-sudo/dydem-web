@@ -180,6 +180,7 @@ function renderCriticalGantt(zoomOnly=false){
  if(isolatedChain&&!result.byId.has(isolatedChain.id))cgEndIsolation();
  if(!zoomOnly)cgRenderSummary(result);
  const container=$('critical-gantt'),oldLeft=container.scrollLeft,oldTop=container.scrollTop;
+ const focusedRow=container.classList.contains('cg-picking')&&document.activeElement?.closest('.critical-row-label')?.dataset.criticalPick;
  const visible=cgVisibleActivities(result);
  const dateNode=visible.find(n=>n.id===criticalSelectedId);
  if(!zoomOnly){
@@ -219,7 +220,7 @@ function renderCriticalGantt(zoomOnly=false){
  for(const [pid,items] of groups){
   if(!items.length)continue;
   rows.push(`<div class="critical-category-row"><div class="critical-category-name">${esc(pid)} · ${items.length} actividad${items.length===1?'':'es'}</div><div class="critical-category-rail"></div></div>`);
-  items.sort((a,b)=>startOf(a)-startOf(b)||a.id-b.id);
+  items.sort((a,b)=>ganttNodes.order(a.id)-ganttNodes.order(b.id)||startOf(a)-startOf(b)||a.id-b.id);
   for(const n of items){
    const role=n===focus?'Seleccionada':previous.has(n.id)?'Predecesora':focus&&n.predecessors.includes(focus.id)?'Sucesora':'';
    const accent=role==='Seleccionada'?'#8a5400':role==='Predecesora'?'#155782':'#934711';
@@ -252,13 +253,15 @@ function renderCriticalGantt(zoomOnly=false){
       <button type="button" class="critical-row-label" data-critical-pick="${n.id}" aria-label="${esc(n.t.annex)} · ${esc(n.t.title)}" title="${esc(n.t.title)}">
        <span class="cg-annex" aria-hidden="true">${esc(n.t.annex||n.id)}</span><b>ID ${n.id} · ${esc(n.t.annex)} · ${esc(n.t.title)}</b><small>${role?`<strong style="color:${accent}">${role}</strong> · `:""}<span>${esc(line)}</span>${n.due.days?'<span class="deadline-note">'+n.due.days+' d desde el fin original</span>':''}${n.duration!==null?'<span>Duración: '+cgDigits(n.duration)+'</span>':''}${n.milestone?'<span>Hito</span>':''}${summary?'<span>'+esc(summary)+'</span>':''}</small>
       </button>${riskButton}${n.critical?'<span class="critical-flag">CRÍTICA</span>':''}<button type="button" class="cg-open-activity" aria-haspopup="dialog" aria-controls="activity-sheet" data-open-activity="${n.id}" aria-label="Abrir ${esc(n.t.annex||n.id)} · ${esc(cgCategory(n))}" title="Abrir ficha de ${esc(n.t.title)}">Ficha</button></div>
-    <div class="critical-rail${spans.length?' cg-has-layers':''}${ownLane?' with-edit-lane':''}${separate?' has-forecast':delayRect?' ends-at-delay':''}" data-critical-pick="${n.id}">${ghost}${bar}${baseline}${delay}${revision}${markToday()}${editRange}${cgLayerHTML(spans,left,dayWidth)}</div></div>`);
+    <div class="critical-rail${spans.length?' cg-has-layers':''}${ownLane?' with-edit-lane':''}${separate?' has-forecast':delayRect?' ends-at-delay':''}" data-critical-pick="${n.id}">${ghost}${bar}${ganttNodes.ports(n,effective)}${baseline}${delay}${revision}${markToday()}${editRange}${cgLayerHTML(spans,left,dayWidth)}</div></div>`);
   }
  }
  const content=rows.join('')||'<p style="padding:18px">No hay actividades que coincidan con los filtros.</p>';
  container.innerHTML=`<div class="critical-chart" data-today-offset="${(nowDay-left+.5)*dayWidth}" ${diagramZoom.attrs(zoom)}>
  <div class="critical-header"><div class="critical-header-caption"><span class="cg-annex">Anexo</span><span class="cg-desktop">Orden por inicio · Actividad</span></div><div class="zoom-header">${header}</div></div>
  ${content}<svg class="critical-links" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2"></svg></div>`;
+ ganttNodes.redraw();
+ if(focusedRow)container.querySelector('.critical-row-label[data-critical-pick="'+focusedRow+'"]')?.focus({preventScroll:true});
  if(!zoomOnly)cgRelationControls(focus);
  criticalLinkObserver?.disconnect();
  {
@@ -359,7 +362,7 @@ async function showCriticalPath(){
  if(!isAdmin())return;
  if(saveBusy){alert('Termina primero el guardado pendiente.');return}
  if(isDirty()&&!confirm('Hay cambios de actividades sin guardar. ¿Abrir el Gantt general sin guardarlos?'))return;
- if(!criticalMode)cgEndIsolation();
+ if(!criticalMode){cgEndIsolation();ganttNodes.reset()}
  $('critical-bottleneck-count').textContent='Calculando cuellos de botella…';
  criticalMode=true;$('category-admin-actions').hidden=true;$('category-workspace').hidden=true;$('critical-path-panel').hidden=false;
  $('category-create-form').hidden=true;$('critical-show').disabled=true;
@@ -367,7 +370,11 @@ async function showCriticalPath(){
  catch(e){$('critical-bottleneck-count').textContent='Conteo no disponible';$('critical-gantt').textContent='No se pudo cargar la ruta crítica: '+messageError(e);syncState('Error de ruta crítica',true)}
  finally{$('critical-show').disabled=false}
 }
-function closeCriticalPath(){
+async function closeCriticalPath(){
+ const account=currentAccount;
+ if(ganttNodes.busy)await ganttNodes.flush();
+ if(account!==currentAccount||!criticalMode)return;
+ ganttNodes.reset();
  displayedCriticalPlan=null;
  criticalMode=false;dependencyDraft=null;$('critical-path-panel').hidden=true;$('category-workspace').hidden=false;
  renderCategoryPicker();render();syncState('Rubro: '+categoryName());
@@ -440,7 +447,7 @@ async function openActivityFromGantt(button){
   if(category&&!workCategories.includes(category))await loadCategories();
   if(request!==openActivityRequest||currentAccount!==account||!criticalMode)return;
   if(category&&!workCategories.includes(category))throw Error('El rubro ya no está disponible.');
-  if(category===activeCategory&&task(id)){closeCriticalPath()}
+  if(category===activeCategory&&task(id)){await closeCriticalPath()}
   else await selectCategory(category);
   if(request!==openActivityRequest||currentAccount!==account||criticalMode||activeCategory!==category)return;
   if(!task(id))throw Error('La actividad cambió de rubro o dejó de estar disponible. Actualiza el Gantt.');

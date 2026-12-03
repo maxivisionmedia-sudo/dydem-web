@@ -54,6 +54,9 @@ async function loadCategories(restoreSelection=false){
  renderCategoryPicker();
 }
 async function selectCategory(name,discardAlreadyConfirmed=false){
+ const account=currentAccount;
+ if(criticalMode&&ganttNodes.busy)await ganttNodes.flush();
+ if(account!==currentAccount)return;
  if(!isSignedIn()||(name&&!workCategories.includes(name)))return;
  if(saveBusy||isDirty()&&!discardAlreadyConfirmed&&!confirm('¿Descartar los cambios pendientes y cambiar de rubro?')){renderCategoryPicker();return}
  timelineFiltered=false;agendaWeekOffset=0;pinnedActivityId=null;viewScroll={activities:null,timeline:null,agenda:null};
