@@ -17,7 +17,7 @@
   return value('year')+'-'+value('month')+'-'+value('day');
  }
  function firstProposalDate(today=todayISO()){
-  return new Date(Date.parse(today+'T00:00:00Z')+86400000).toISOString().slice(0,10);
+  return today;
  }
  const closure=t=>!finished(t)&&workDone(t);
  function deadline(t,today=todayISO()){
@@ -53,10 +53,10 @@
   const format=d=>d.split('-').reverse().join('/');
   return (p.start?format(p.start):'Inicio sin registrar')+' – '+format(p.date);
  }
- function validatePeriod(p,previous){
-  if(!validDate(p.date)||p.date!==(previous?.date||'')&&p.date<firstProposalDate())return 'El fin propuesto debe ser posterior a hoy.';
+ function validatePeriod(p,previous,minimum=firstProposalDate()){
+  if(!validDate(p.date)||p.date!==(previous?.date||'')&&p.date<minimum)return 'Elige una fecha de fin a partir de hoy.';
   if(!p.start&&previous&&!previous.start)return '';
-  if(!validDate(p.start)||p.start!==previous?.start&&p.start<firstProposalDate())return 'El inicio propuesto debe ser posterior a hoy.';
+  if(!validDate(p.start)||p.start!==previous?.start&&p.start<minimum)return 'Elige una fecha de inicio a partir de hoy.';
   return p.start>p.date?'El fin debe ser igual o posterior al inicio.':'';
  }
  const overdue=(t,today=todayISO())=>deadline(t,today).overdue;

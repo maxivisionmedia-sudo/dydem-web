@@ -79,7 +79,7 @@ function bottleneckChange(source,subject,operation){
   if(!dateResizeAllowed(n.t,n.due))throw Error('Esta actividad requiere fechas válidas para ajustar su intervalo.');
   if(!activityFocus.validDate(value))throw Error('Elige una fecha válida.');
   if(mode==='start'&&(n.due.canAppend||value>n.due.current||n.due.revised&&value<activityFocus.firstProposalDate())||mode==='end'&&value<n.due.currentStart)throw Error('Revisa el inicio y el fin de la propuesta vigente. Si ya venció, registra otra propuesta.');
-  if(mode==='end'&&(n.due.canAppend||n.due.revised)&&value<activityFocus.firstProposalDate())throw Error('La fecha de propuesta debe ser posterior a hoy.');
+  if(mode==='end'&&(n.due.canAppend||n.due.revised)&&value<activityFocus.firstProposalDate())throw Error('Elige una fecha de propuesta a partir de hoy.');
   if(mode==='end'&&n.due.canAppend){
    const start=operation.start??fsMinimum(n.t,activityFocus.firstProposalDate(),source);
    const period={start,date:value},error=activityFocus.validatePeriod(period)||fsStartError(n.t,start,source);if(error)throw Error(error);

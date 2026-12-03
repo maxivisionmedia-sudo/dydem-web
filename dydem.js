@@ -1233,7 +1233,7 @@ async function appendDeadline(t){
  if(!input||!startInput.reportValidity()||!input.reportValidity())return;
  const due=activityFocus.deadline(t),date=input.value;
  if(!due.canAppend||input.dataset.previous!==due.current||!activityFocus.validDate(date)||date<activityFocus.firstProposalDate()){
-  alert('Comprueba el plazo vigente y selecciona una fecha a partir de mañana.');render();return;
+  alert('Comprueba el plazo vigente y selecciona una fecha a partir de hoy.');render();return;
  }
  if(saveBusy){syncState('Guardando cambios. Vuelve a pulsar Añadir propuesta al terminar.');return}
  const id=Number(t.id),snapshot=JSON.parse(lastSynced.get(id));

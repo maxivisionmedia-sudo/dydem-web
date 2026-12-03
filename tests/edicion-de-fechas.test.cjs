@@ -33,10 +33,10 @@ async function check(){
   el('diagram-picker-form').onsubmit({preventDefault(){}}); // affects overall finish so confirmed
   if(el('impact-dialog').open)await el('impact-accept').onclick();
   assert.equal(actions.at(-1)[1].end,after(31));assert.equal(actions.at(-1)[3],host);
-  c.openDatePicker(el(host),4,'end');assert.equal(el('diagram-picker-date').min,after(1));
-  el('diagram-picker-date').value=after(3);c.updateDatePicker();const count=actions.length;
+  c.openDatePicker(el(host),4,'end');assert.equal(el('diagram-picker-date').min,today);
+  el('diagram-picker-date').value=today;c.updateDatePicker();const count=actions.length;
   el('diagram-picker-form').onsubmit({preventDefault(){}});assert(el('impact-dialog').open);assert.equal(actions.length,count);
-  assert.match(el('impact-accept').textContent,/Registrar propuesta 3 para/);await el('impact-accept').onclick();assert.deepEqual(Array.from(actions.at(-1)[1].additionalEnds),[after(3)]);
+  assert.match(el('impact-accept').textContent,/Registrar propuesta 3 para/);await el('impact-accept').onclick();assert.deepEqual(Array.from(actions.at(-1)[1].additionalEnds),[today]);assert.equal(actions.at(-1)[1].proposalStarts.at(-1),today);
   c.openDatePicker(el(host),1,'end');el('diagram-picker-date').value=after(8);c.updateDatePicker();el('diagram-picker-form').onsubmit({preventDefault(){}});assert(el('impact-dialog').open);
   assert.match(el('impact-list').innerHTML,/Hito.*Actividad 2/);el('impact-cancel').onclick();
  }

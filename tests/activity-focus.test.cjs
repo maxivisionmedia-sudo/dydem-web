@@ -51,3 +51,20 @@ test('filters and summaries do not alter stored workflow data',()=>{
  focus.stage(t);focus.matchesSearch(t,'electrica');
  assert.equal(JSON.stringify(t),before);
 });
+test('una propuesta puede comenzar y terminar hoy, y vence al día siguiente en México',()=>{
+ const today=focus.todayISO();
+ const offset=days=>new Date(Date.parse(today+'T00:00:00Z')+days*86400000).toISOString().slice(0,10);
+ const yesterday=offset(-1),tomorrow=offset(1);
+ assert.equal(focus.firstProposalDate(),today);
+ assert.equal(focus.validatePeriod({start:today,date:today}),'');
+ assert.equal(focus.validatePeriod({start:today,date:tomorrow}),'');
+ assert.match(focus.validatePeriod({start:yesterday,date:today}),/inicio/);
+ assert.match(focus.validatePeriod({start:today,date:yesterday}),/fin/);
+ assert.match(focus.validatePeriod({start:tomorrow,date:today}),/igual o posterior al inicio/);
+ const historical={start:offset(-3),date:yesterday};
+ assert.equal(focus.validatePeriod(historical,historical),'');
+ const t=activity({start:offset(-5),end:offset(-4),...focus.historyFields([historical,{start:today,date:today}])});
+ assert.equal(focus.deadline(t,today).canAppend,false);
+ assert.equal(focus.deadline(t,tomorrow).canAppend,true);
+ assert.equal(focus.deadline(t,today).proposals[0].date,yesterday);
+});

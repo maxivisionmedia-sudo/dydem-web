@@ -10,7 +10,8 @@ const root = path.resolve(__dirname,'..');
 const onlyForecast = process.argv.includes('--forecast-only');
 const today = '2026-12-03'; // Thursday, fixed for these examples.
 const realFocus = require(path.join(root, 'dydem-activity-focus.js'));
-const focus = { ...realFocus, todayISO: () => today, firstProposalDate: () => realFocus.firstProposalDate(today) };
+const focus = { ...realFocus, todayISO: () => today, firstProposalDate: () => realFocus.firstProposalDate(today),
+  validatePeriod: (p,previous) => realFocus.validatePeriod(p,previous,today) };
 const iso = day => new Date(day * 86400000).toISOString().slice(0, 10);
 const day = value => Date.parse(value + 'T00:00:00Z') / 86400000;
 const date = num => '2026-12-' + String(num).padStart(2, '0');
@@ -228,7 +229,10 @@ actualCase('El simulador conserva las fuentes para jornadas, fecha propuesta y a
   const linked=simulate(2,{kind:'relation',peer:1,type:'FS',lag:2});
   forecast(linked.result,3,9,9);
   assert.throws(()=>simulate(1,{kind:'relation',peer:3,type:'FS',lag:0}),/ciclo/i);
-  assert.throws(()=>simulate(4,{kind:'end',value:date(3)}),/posterior/i);
+  assert.throws(()=>simulate(4,{kind:'end',value:date(2)}),/a partir de hoy/i);
+  const sameDay=simulate(4,{kind:'end',value:today}).change.fields;
+  assert.equal(sameDay.additionalEnds.at(-1),today);
+  assert.equal(sameDay.proposalStarts.at(-1),today);
   assert.throws(()=>simulate(3,{kind:'remaining',value:2}),/hito/i);
   const proposal=simulate(4,{kind:'end',value:date(9)});
   assert.deepEqual(Array.from(proposal.change.fields.additionalEnds),[date(9)]);

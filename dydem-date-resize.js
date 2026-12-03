@@ -67,7 +67,7 @@ function openDatePicker(host,id,edge){
  datePickerEdit={host,record,edge,due,base:resizeDay(original),target:resizeDay(input.value)};
  $('diagram-picker-name').textContent=activityRef({...record.data,id});
  $('diagram-picker-title').textContent=dateEditLabel(datePickerEdit);
- $('diagram-picker-label').textContent=start?'Inicio propuesto':due.canAppend?'Nueva fecha posterior a hoy':'Fin vigente';
+ $('diagram-picker-label').textContent=start?'Inicio propuesto':due.canAppend?'Fin de la nueva propuesta':'Fin vigente';
  updateDatePicker();$('diagram-picker').showModal();
 }
 function updateDatePicker(){
