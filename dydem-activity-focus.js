@@ -50,7 +50,7 @@
   return due.proposals.length?[{number:1,start:due.originalStart,date:due.original},...due.proposals]:[];
  }
  // Use inclusive calendar days. A newer proposal takes over on its recorded start.
- function proposalSegments(periods,delayUntil,closed=false){
+ function proposalSegments(periods,delayUntil){
   const proposals=[];
   let nextStart=Infinity;
   for(let i=periods.length-1;i>=0;i--){
@@ -65,12 +65,14 @@
    const previous=result.at(-1);
    if(previous){
     const start=previous.end+1;
-    // Without a known restart, show only the recorded delay. Never infer a start from a due date.
-    const end=closed||part.period.startDay==null?Math.min(part.start-1,delayUntil??-Infinity):part.start-1;
+    // A restart in the future does not add days to the recorded delay.
+    const end=Math.min(part.start-1,delayUntil??-Infinity);
     if(end>=start)result.push({start,end,kind:'delay'});
    }
    result.push(part);
   }
+  const last=result.at(-1);
+  if(last&&Number.isFinite(delayUntil)&&delayUntil>last.end)result.push({kind:'delay',start:last.end+1,end:delayUntil});
   return result;
  }
  function segmentLabel(part){
@@ -81,7 +83,7 @@
  function segmentTitle(part){
   if(part.period)return segmentLabel(part)+' · '+periodText(part.period);
   const iso=day=>new Date(day*86400000).toISOString().slice(0,10);
-  return 'Retraso entre propuestas · '+periodText({start:iso(part.start),date:iso(part.end)});
+  return 'Retraso · '+periodText({start:iso(part.start),date:iso(part.end)});
  }
  function periodText(p){
   const format=d=>d.split('-').reverse().join('/');

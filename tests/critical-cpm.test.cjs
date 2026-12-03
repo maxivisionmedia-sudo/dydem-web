@@ -13,7 +13,7 @@ const row=(id,start,end,project_id='obra')=>({id,project_id,data:{start,end,prog
 const day=date=>Date.parse(date+'T00:00:00Z')/86400000;
 
 test('El PDF alinea las dos propuestas con el retraso incluso al cortar la fila entre hojas',()=>{
- const ctx=vm.createContext({activityFocus:env.activityFocus,cgDigits:String});
+ const ctx=vm.createContext({activityFocus:env.activityFocus,cgDigits:String,esc:String});
  vm.runInContext(source.slice(source.indexOf('function cgLatestPeriod('),source.indexOf('const cgDeadlineLegend=')),ctx);
  const original={number:1,start:'2026-12-01',date:'2026-12-05',startDay:1,day:5};
  const revised={number:2,start:'2026-12-08',date:'2026-12-12',startDay:8,day:12};

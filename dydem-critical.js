@@ -19,7 +19,7 @@ function criticalLegendHTML(){
  <div><dt>Dependencias</dt><dd>El vínculo puede relacionar el inicio o el fin de ambas actividades y llevar un desfase. Al seleccionar una actividad se muestran sus entradas en azul continuo y sus salidas en ocre discontinuo. En el PDF se distinguen por trazo, color y referencia a la hoja.</dd></div>
  <div><dt>Posible cuello de botella [!]</dt><dd>El Gantt marca una actividad pendiente cuando su dependencia determina la fecha de otra y hay una señal de riesgo: una entrega rebasa su compromiso, la actividad tiene un plazo vencido o un bloqueo abierto, o varias actividades dependen de la misma fecha. Pulsa el signo de admiración para ver qué entregas afecta.</dd></div>
  <div><dt>Línea base y pronóstico</dt><dd>La línea gris muestra el intervalo aprobado guardado. La línea verde discontinua proyecta el trabajo pendiente. El objetivo marca la fecha comprometida. La desviación compara el final calculado o pronosticado con la fecha de referencia.</dd></div>
- <div><dt>Retraso y propuestas</dt><dd>El tramo gris muestra la propuesta original. El rosa une el fin de una propuesta con el inicio de la siguiente y el azul muestra el periodo reprogramado. Los marcadores ②, ③ y siguientes señalan sus fechas de fin. Sin una nueva propuesta, el retraso llega hasta hoy o hasta el fin real.</dd></div>
+ <div><dt>Retraso y propuestas</dt><dd>El retraso se cuenta desde el fin original hasta hoy o hasta el fin real. Los tramos de la actividad se acomodan en una sola fila y los marcadores ②, ③ y siguientes indican las fechas de fin reprogramadas.</dd></div>
  </dl></details>`;
 }
 function computeCriticalCPM(rows,configuration){return computeObraSchedule(rows,configuration)}
@@ -241,18 +241,22 @@ function renderCriticalGantt(zoomOnly=false){
    const lane=ownLane?'proposal-lane':period?'revised-grips':separate&&!shifted?'forecast-grips':separate?'original-grips':'';
    const editRange=editable?dateResizeRange({...n.t,id:n.id},n.due,planned.left+'px',planned.width+'px',lane):'';
    const original=separate&&!period?trackRect(n.originalStart,n.original):null;
-   const band=period?proposalBandHTML(cgRevisedSegments(n),trackRect,'px',
-    {original:'critical-original',previous:'critical-original proposal-previous',delay:'critical-delay'}):'';
-   const baseline=original?`<span class="critical-original" style="left:${original.left}px;width:${original.width}px" title="Propuesta original · ${n.t.start} – ${n.due.original}">${esc(n.t.annex)}${original.width>110?' · '+esc(n.t.title):''}</span>`:'';
-   const proposalLabel=period?(Number.isFinite(period.startDay)?'Propuesta ':'Fin de propuesta ')+period.number:'';
-   const proposalTitle=period?proposalLabel+' · '+activityFocus.periodText(period):'';
+   const delayText=cgDigits(n.due.days)+' desde el fin original';
+   const caption=width=>esc(n.t.annex)+(width>110?' · '+esc(n.t.title):'');
+   const titleFor=p=>esc(activityRef(n.t)+' · '+activityFocus.segmentTitle(p));
+   const band=period?proposalBandHTML(cgRevisedSegments(n),trackRect,(p,rect)=>{
+    const position=`left:${rect.left}px;width:${rect.width}px`;
+    if(p.kind==='delay')return `<span class="critical-delay" style="${position}" title="${delayText} · ${n.due.original} a ${n.due.until}">${rect.width>=105?delayText:''}</span>`;
+    return `<span class="critical-original ${p.kind==='previous'?'proposal-previous':''}" style="${position}" title="${titleFor(p)}">${caption(rect.width)}</span>`;
+   }):'';
+   const baseline=original?`<span class="critical-original" style="left:${original.left}px;width:${original.width}px" title="Propuesta original · ${n.t.start} – ${n.due.original}">${caption(original.width)}</span>`:'';
+   const proposalTitle=period?titleFor({period,kind:'current'}):'';
    const sameProposal=proposal&&effective&&!extraSchedule;
-   const scheduleLabel=sameProposal?proposalLabel:separate||ownLane?(n.earlyStart!==null?'CPM':'Prevista'):esc(n.t.annex);
-   const bar=effective?`<button type="button" class="critical-bar ${color} ${n.milestone?'cg-milestone':''} ${sameProposal?'cg-current':''}" aria-label="${n.milestone?'Hito · ':''}${esc(alertText||activityRef(n.t))}" data-critical-pick="${n.id}" style="left:${effective.left}px;width:${effective.width}px" title="${esc(n.t.annex)}: ${esc(n.t.title)} · ${esc(sameProposal?proposalTitle:n.earlyStart!==null?'CPM '+cgISO(n.earlyStart)+' – '+cgISO(n.earlyEnd):'Fechas previstas')}">${n.milestone?'◆':scheduleLabel}${!n.milestone&&effective.width>110&&!period?' · '+esc(n.t.title):''}</button>`:'';
-   const current=proposal&&!sameProposal?`<button type="button" class="cg-current" data-critical-pick="${n.id}" style="left:${proposal.left}px;width:${proposal.width}px" title="${esc(proposalTitle)}">${proposalLabel}</button>`:'';
+   const scheduleLabel=separate||ownLane?(n.earlyStart!==null?'CPM':'Prevista'):esc(n.t.annex);
+   const bar=effective?`<button type="button" class="critical-bar ${color} ${n.milestone?'cg-milestone':''} ${sameProposal?'cg-current':''}" aria-label="${n.milestone?'Hito · ':''}${esc(alertText||activityRef(n.t))}" data-critical-pick="${n.id}" style="left:${effective.left}px;width:${effective.width}px" title="${esc(n.t.annex)}: ${esc(n.t.title)} · ${esc(n.earlyStart!==null?'CPM '+cgISO(n.earlyStart)+' – '+cgISO(n.earlyEnd):'Fechas previstas')}${sameProposal?' · '+esc(activityFocus.segmentTitle({kind:'current',period})):''}">${n.milestone?'◆':scheduleLabel}${!n.milestone&&effective.width>110?' · '+esc(n.t.title):''}</button>`:'';
+   const current=proposal&&!sameProposal?`<button type="button" class="cg-current critical-original" data-critical-pick="${n.id}" style="left:${proposal.left}px;width:${proposal.width}px" title="${proposalTitle}">${caption(proposal.width)}</button>`:'';
    const ghost=!period&&!ownLane&&!separate&&planned&&n.included&&n.earlyStart!==null&&n.earlyStart!==n.start?`<span class="critical-planned" title="Fechas propuestas vigentes" style="left:${planned.left}px;width:${planned.width}px"></span>`:'';
    const delayRect=!period&&trackRect(n.delayStart,n.delayEnd);
-   const delayText=cgDigits(n.due.days)+' desde el fin original';
    const delay=delayRect?`<span class="critical-delay" style="left:${delayRect.left}px;width:${delayRect.width}px" title="${delayText} · ${n.due.original} a ${n.due.until}">${delayRect.width>=105?delayText:''}</span>`:'';
    const revision=proposalMarkers(n.periods,'critical-revised',p=>((p.day-left+.5)*dayWidth)+'px');
    const line=n.critical?'Crítica · Holgura: 0 días':!n.included?'Excluida':n.duration===null?'Sin fechas':n.slack===null?'Sin calcular':'Holgura: '+cgDigits(n.slack);
@@ -617,7 +621,7 @@ function cgLatestPeriod(n){
  return n.due?.revised&&Number.isFinite(n.originalStart)?n.periods?.at(-1):null;
 }
 function cgRevisedSegments(n){
- return activityFocus.proposalSegments(n.periods,n.delayEnd,!!n.due.actual);
+ return activityFocus.proposalSegments(n.periods,n.delayEnd);
 }
 function cgSeparatePlan(n){
  if(cgLatestPeriod(n))return true;
@@ -643,13 +647,15 @@ function cgDeadlineSVG(n,first,last,x,tracks){
   const a=Math.max(first,start),b=Math.min(last,end);
   if(a>b)return '';
   const left=x(a),right=x(b+1),top=y-h/2,bottom=y+h/2;
-  const label=part?activityFocus.segmentTitle(part):kind==='delay'?cgDigits(n.due.days)+' desde el fin original':'Propuesta original';
+  const label=kind==='delay'?cgDigits(n.due.days)+' desde el fin original':part?esc([n.t?.annex,n.t?.title,activityFocus.segmentTitle(part)].filter(Boolean).join(' · ')):'Propuesta original';
   if(part){
    const r=Math.min(2,h*.18,(right-left)/4);
    const rect=`<rect data-${kind}="${n.id}" x="${left}" y="${top}" width="${right-left}" height="${h}" rx="${r}" fill="${fill}"><title>${label}</title></rect>`;
-   const caption=activityFocus.segmentLabel(part),font=Math.min(h*.75,12);
+   if(kind==='current'&&tracks.shared)return rect;
+   const caption=kind==='delay'?cgDigits(n.due.days)+' desde el fin original':String(n.t?.annex||'');
+   const font=Math.min(h*.75,12);
    if(right-left<font*caption.length*.58+4)return rect;
-   return rect+`<text x="${(left+right)/2}" y="${y+font*.33}" text-anchor="middle" font-family="Arial,sans-serif" font-size="${font}" fill="${kind==='delay'?'#714e4c':'#23384d'}">${caption}</text>`;
+   return rect+`<text x="${(left+right)/2}" y="${y+font*.33}" text-anchor="middle" font-family="Arial,sans-serif" font-size="${font}" fill="${kind==='delay'?'#714e4c':'#23384d'}">${esc(caption)}</text>`;
   }
   // Keep the fills edge-to-edge, including on single-day and clipped segments.
   const border=Math.min(.9,h*.14),inset=border/2;
@@ -660,7 +666,7 @@ function cgDeadlineSVG(n,first,last,x,tracks){
  }
  const markers=cgProposalMarkers(n,first,last,x,tracks.markerY??y,h);
  if(latest){
-  const fills={original:'#dbe0e5',delay:'#ecd6d2',previous:'#b6cce6',current:'#91b4df'};
+  const fills={original:'#d8e3ef',delay:'#ecd6d2',previous:'#d8e3ef',current:tracks.shared?'transparent':'#d8e3ef'};
   return cgRevisedSegments(n).map(p=>segment(p.start,p.end,p.kind,fills[p.kind],null,p)).join('')+markers;
  }
  const original=cgSeparatePlan(n)?segment(n.originalStart??n.start,n.original,'original','#d8e3ef','#8da1b7'):'';
@@ -695,7 +701,7 @@ function cgProposalMarkers(n,first,last,x,y,h){
  }
  return leaders.join('')+badges.join('');
 }
-const cgDeadlineLegend='<b style="color:#714e4c"><span style="display:inline-block;width:2.7mm;height:1.6mm;background:#ecd6d2;border:.5pt solid #af807a"></span> Retraso</b> · <b style="color:#663ba0">② ③ … Reprogramaciones</b> · Gris: original · Rojo suave: retraso · Azul: propuestas ajustadas · CPM en pista propia cuando corresponde';
+const cgDeadlineLegend='<b style="color:#714e4c"><span style="display:inline-block;width:2.7mm;height:1.6mm;background:#ecd6d2;border:.5pt solid #af807a"></span> Retraso desde el fin original</b> · <b style="color:#663ba0">② ③ … Reprogramaciones</b>';
 function cgPrintActivityName(n){return (n.bottleneck?'[!] ':'')+(n.t.title||'Actividad')}
 function cgLinkedChart(page,plan,h,detail){
  const L=cgLinkedLayout,rows=page.nodes,days=page.last-page.first+1;
@@ -799,7 +805,7 @@ function cgLinkedChart(page,plan,h,detail){
   const sy=b.y;
   if(b.dated&&n.milestone){
    markup+=cgDiamondSVG(n,n.earlyStart??n.start,page.first,page.last,x,sy,b.half*2,color);
-  }else if(b.dated&&!b.tracks.shared){
+  }else if(b.dated){
    markup+=`<rect data-bar="${n.id}" x="${b.x1}" y="${sy-b.half}" width="${b.x2-b.x1}" height="${2*b.half}" fill="${color}"/>`;
    if(detail){
     const progress=Math.min(100,Math.max(0,Number(n.t.progress)||0));
@@ -932,7 +938,7 @@ function printCriticalGanttPdf({result:cpm,items,scopeLabel,showLinks,sheets}){
      const progress=Math.max(0,Math.min(100,Number(n.t.progress)||0));
      const tracks=cgRowTracks(n,14,28,17);
      const barTop=(tracks.scheduleY-tracks.scheduleH/2)*100/28,barHeight=tracks.scheduleH*100/28;
-     const rectHTML=rect&&!n.milestone&&!tracks.shared?`<div class="cp-bar ${n.delayStart!==null&&n.delayStart===b+1&&!rect.continuedRight?'cp-joined':''} ${cls} ${rect.continuedLeft?'cp-carry-in':''} ${rect.continuedRight?'cp-carry-out':''}" style="top:${barTop}%;height:${barHeight}%;left:${rect.left}%;width:${rect.width}%"><span class="cp-fill" style="width:${progress}%"></span></div>`:'';
+     const rectHTML=rect&&!n.milestone?`<div class="cp-bar ${n.delayStart!==null&&n.delayStart===b+1&&!rect.continuedRight?'cp-joined':''} ${cls} ${rect.continuedLeft?'cp-carry-in':''} ${rect.continuedRight?'cp-carry-out':''}" style="top:${barTop}%;height:${barHeight}%;left:${rect.left}%;width:${rect.width}%"><span class="cp-fill" style="width:${progress}%"></span></div>`:'';
      const note=n.duration===null?'<span class="cp-nodate">Sin fechas válidas</span>':'';
      const at=day=>(day-start)*28;
      const overlays=cgDeadlineSVG(n,start,end,at,tracks)+cgPlanningSVG(n,start,end,at,14,28)
@@ -1056,7 +1062,7 @@ function printCriticalOverview({result,items,scopeLabel,showLinks,first,last,she
     const a=startOf(n),b=endOf(n),valid=a!==null&&b!==null&&b>=a;
     const color=!n.included?'#718096':n.critical?'#ab2639':'#357cb4';
     const tracks=cgRowTracks(n,y+rowHeight*.5,rowHeight,rowHeight*.50);
-    const bar=valid&&n.milestone?cgDiamondSVG(n,a,first,last,chartX,tracks.scheduleY,tracks.scheduleH,color):valid?(tracks.shared?'':`<rect data-bar="${n.id}" x="${chartX(a)}" y="${tracks.scheduleY-tracks.scheduleH/2}" width="${chartX(b+1)-chartX(a)}" height="${tracks.scheduleH}" fill="${color}"/>`):label(left+5,baseline,'Sin fechas válidas',font,width);
+    const bar=valid&&n.milestone?cgDiamondSVG(n,a,first,last,chartX,tracks.scheduleY,tracks.scheduleH,color):valid?`<rect data-bar="${n.id}" x="${chartX(a)}" y="${tracks.scheduleY-tracks.scheduleH/2}" width="${chartX(b+1)-chartX(a)}" height="${tracks.scheduleH}" fill="${color}"/>`:label(left+5,baseline,'Sin fechas válidas',font,width);
     const boundary=(j===0||cgCategory(rows[j-1])!==cgCategory(n));
     return `<g data-activity="${n.id}">${boundary?`<line x1="0" x2="1400" y1="${y}" y2="${y}" stroke="#587593" stroke-width="1.5"/>`:'' }<line x1="0" x2="1400" y1="${y+rowHeight}" y2="${y+rowHeight}" stroke="#dce3e9"/>`+
      label(1,baseline,n.id,font,32)+label(36,baseline,cgCategory(n),font,183)+
