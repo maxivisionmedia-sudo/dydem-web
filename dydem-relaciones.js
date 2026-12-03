@@ -7,7 +7,7 @@ function cgRelationText(parent,child,rule){
  const anchor=rule.type[0]==='F'?'termine':'empiece';
  const reference=rule.type==='FS'?'el '+unit+' siguiente a que termine':'cuando '+anchor;
  const sentence='«'+(child.t.title||child.t.annex)+'» puede '+verb+' '+reference+' «'+(parent.t.title||parent.t.annex)+'»';
- if(!rule.lag)return sentence+'.';
+ if(!rule.lag||rule.type==='FS'&&rule.lag<0)return sentence+'.';
  const n=Math.abs(rule.lag),duration=child.natural?n+(n===1?' día natural':' días naturales'):n+(n===1?' jornada':' jornadas');
  return sentence+', con '+duration+(rule.lag>0?' de espera adicional.':' de adelanto respecto de esa referencia.');
 }
@@ -105,9 +105,10 @@ function cgRelationEndpoints(){
 function cgRelationInput(){return {type:$('rel-type').value,lag:$('rel-lag').valueAsNumber}}
 function cgRelationPreview(){
  const s=cgRelationSession,[from,to]=cgRelationEndpoints(),p=s.result.byId.get(from),c=s.result.byId.get(to),rule=cgRelationInput();
- const valid=Boolean(p&&c&&Number.isInteger(rule.lag)&&Math.abs(rule.lag)<=999);
+ $('rel-lag').min=rule.type==='FS'?'0':'-999';
+ const valid=Boolean(p&&c&&(rule.type!=='FS'||rule.lag>=0)&&Number.isInteger(rule.lag)&&Math.abs(rule.lag)<=999);
  let hint='Selecciona la actividad que quedará vinculada.';
- if(p&&c)hint=valid?cgRelationText(p,c,rule):'Escribe un desfase entero entre −999 y 999.';
+ if(p&&c)hint=valid?cgRelationText(p,c,rule):rule.type==='FS'?'El desfase de fin a inicio debe ser cero o positivo.':'Escribe un desfase entero entre −999 y 999.';
  $('rel-preview').textContent=hint;$('rel-save').disabled=!valid||s.busy;$('rel-status').textContent='';
 }
 function cgOpenRelation(subject,from=0,to=0){

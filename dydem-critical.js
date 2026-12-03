@@ -90,7 +90,7 @@ function cgDiamondSVG(n,day,first,last,x,y,h,color){
 }
 function cgRule(n,id){
  const r=n?.rules?.[id];
- return {type:['FS','SS','FF','SF'].includes(r?.type)?r.type:'FS',lag:Number.isFinite(r?.lag)?r.lag:0};
+ return {type:['FS','SS','FF','SF'].includes(r?.type)?r.type:'FS',lag:Number.isFinite(r?.lag)?(r.type==='FS'?Math.max(0,r.lag):r.lag):0};
 }
 function cgRuleText(r){
  return r.type+(r.lag>0?'+'+r.lag:r.lag<0?String(r.lag):'');

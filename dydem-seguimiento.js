@@ -122,7 +122,7 @@ function openMissingDates(id){
  if(!isAdmin()||!record||!scheduleIssue(record.data))return;
  const t=record.data,due=activityFocus.deadline(t);
  pendingScheduleEdit=record;
- $('plan-name').textContent=activityRef(t);$('plan-start').value=t.start||'';$('plan-end').value=t.end||'';
+ $('plan-name').textContent=activityRef(t);$('plan-start').min=fsMinimum(t);$('plan-start').value=t.start||'';$('plan-end').value=t.end||'';
  $('plan-end').disabled=!!(due.original&&(due.overdue||due.revised));
  $('plan-error').textContent=$('plan-end').disabled?'Se conserva el fin original. Ajusta la fecha de inicio.':'';
  $('plan-dialog').showModal();
@@ -193,14 +193,14 @@ function refreshImpactDialog(p){
 function showImpactDialog(d,fields,label,impact){
  pendingImpact={host:d.host,edge:d.edge,proposal:d.edge==='end'&&d.due.canAppend,record:d.record,fields,label,before:resizeISO(d.base),after:resizeISO(d.target),impact,account:currentAccount};
  const input=$('impact-start');$('impact-start-field').hidden=!pendingImpact.proposal;
- if(pendingImpact.proposal){input.min=activityFocus.firstProposalDate();input.max=pendingImpact.after;input.value=fields.proposalStarts.at(-1)}
+ if(pendingImpact.proposal){input.min=fsMinimum(d.record.data,activityFocus.firstProposalDate());input.max=pendingImpact.after;input.value=fields.proposalStarts.at(-1)}
  refreshImpactDialog(pendingImpact);$('impact-affected').open=false;$('impact-accept').textContent=pendingImpact.proposal?label+' para el '+shortDate(pendingImpact.after):'Guardar ajuste';$('impact-note').textContent='';$('impact-accept').disabled=false;$('impact-dialog').showModal();
 }
 function initImpactUI(){
  const dialog=$('impact-dialog'),accept=$('impact-accept');
  $('impact-start').oninput=()=>{
   const p=pendingImpact,input=$('impact-start');if(!p?.proposal)return;
-  const period={start:input.value,date:p.after},error=activityFocus.validatePeriod(period);
+  const period={start:input.value,date:p.after},error=activityFocus.validatePeriod(period)||fsStartError(p.record.data,period.start);
   accept.disabled=!!error;$('impact-note').textContent=error;if(error)return;
   p.fields=activityFocus.historyFields([...activityFocus.deadline(p.record.data).proposals,period]);
   p.impact=previewDateImpact({host:p.host,record:p.record},p.fields);refreshImpactDialog(p);

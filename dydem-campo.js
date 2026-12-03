@@ -125,7 +125,7 @@ function paintObra(){
    planEntryField('Fecha objetivo','<input name="target" type="date" value="'+esc(f.target||'')+'">')+
    '<label class="obra-check"><input type="checkbox" name="milestone" '+(f.milestone?'checked':'')+'>Hito de entrega (duración cero)</label></div></fieldset>'+
    '<p class="muted">La estimación restante se cuenta desde hoy. Si la dejas vacía, se estima con el porcentaje de avance.</p>'+obraSubmit('Guardar programación')+'</form>'+
-   (isAdmin()&&due.canAppend&&date>=activityFocus.firstProposalDate()?planEntryField('Inicio de la nueva propuesta','<input id="obra-adopt-start" type="date" required min="'+activityFocus.firstProposalDate()+'" max="'+date+'" value="'+[activityFocus.firstProposalDate(),cgISO(n.forecastResume??n.forecastStart)].sort().at(-1)+'">')+obraButton('adopt','Registrar propuesta '+(due.proposals.length+2)+' con fin el '+shortDate(date)):'');
+   (isAdmin()&&due.canAppend&&date>=fsMinimum(t,activityFocus.firstProposalDate())?planEntryField('Inicio de la nueva propuesta','<input id="obra-adopt-start" type="date" required min="'+fsMinimum(t,activityFocus.firstProposalDate())+'" max="'+date+'" value="'+[fsMinimum(t,activityFocus.firstProposalDate()),cgISO(n.forecastResume??n.forecastStart)].sort().at(-1)+'">')+obraButton('adopt','Registrar propuesta '+(due.proposals.length+2)+' con fin el '+shortDate(date)):'');
  }else if(tab==='issues'&&t){html=issuePanel(t)}
  $('obra-body').innerHTML=html;
 }
@@ -202,7 +202,7 @@ function initObraUI(){
    const row=obraUI.row,n=allPlanNodes().byId.get(Number(row.id)),due=activityFocus.deadline(row.data);
    if(!due.canAppend||!Number.isFinite(n?.forecastEnd)||cgISO(n.forecastEnd)<activityFocus.firstProposalDate())throw Error('El pronóstico o el plazo vigente cambió.');
    const date=cgISO(n.forecastEnd);
-   const period={start:$('obra-adopt-start').value,date},error=activityFocus.validatePeriod(period);if(error)throw Error(error);
+   const period={start:$('obra-adopt-start').value,date},error=activityFocus.validatePeriod(period)||fsStartError(row.data,period.start);if(error)throw Error(error);
    if(!await persistScheduleFields(row,activityFocus.historyFields([...due.proposals,period]),'Nueva propuesta guardada','proposal-date'))throw Error('No se confirmó la nueva propuesta.');
   },'Pronóstico registrado como propuesta.');
  });
@@ -239,7 +239,7 @@ function renderPlanRules(){
  const target=$('obra-rules');if(!target||!dependencyDraft)return;
  target.innerHTML=[...dependencyDraft.ids].map(id=>{
   const r=dependencyDraft.rules[id]||defaultPlanRule,t=criticalActivities.find(a=>a.id===id)?.data;
-  return '<div class="obra-rule"><b>'+esc(t?activityRef(t):id)+'</b><label>Relación <select data-obra-type="'+id+'">'+Object.entries({FS:'Fin a inicio',SS:'Inicio a inicio',FF:'Fin a fin',SF:'Inicio a fin'}).map(([k,l])=>planOpt(k,l,r.type===k)).join('')+'</select></label><label>Desfase <input aria-label="Desfase en días" type="number" min="-999" max="999" step="1" required data-obra-lag="'+id+'" value="'+esc(r.lag)+'"></label></div>';
+  return '<div class="obra-rule"><b>'+esc(t?activityRef(t):id)+'</b><label>Relación <select data-obra-type="'+id+'">'+Object.entries({FS:'Fin a inicio',SS:'Inicio a inicio',FF:'Fin a fin',SF:'Inicio a fin'}).map(([k,l])=>planOpt(k,l,r.type===k)).join('')+'</select></label><label>Desfase <input aria-label="Desfase en días" type="number" min="'+(r.type==='FS'?'0':'-999')+'" max="999" step="1" required data-obra-lag="'+id+'" value="'+esc(r.lag)+'"></label></div>';
  }).join('');
 }
 function canonicalPlanRules(ids,rules){
@@ -249,7 +249,11 @@ function canonicalPlanRules(ids,rules){
 function planRuleEdit(event){
  const id=Number(event.target.dataset.obraType||event.target.dataset.obraLag);if(!id||!dependencyDraft)return;
  const r=dependencyDraft.rules[id]||{...defaultPlanRule};
- if(event.target.dataset.obraType)r.type=event.target.value;
+ if(event.target.dataset.obraType){
+  r.type=event.target.value;
+  const lag=$('obra-rules').querySelector('[data-obra-lag="'+id+'"]');lag.min=r.type==='FS'?0:-999;
+  if(r.type==='FS'&&r.lag<0){r.lag=0;lag.value=0}
+ }
  else r.lag=event.target.value===''?NaN:Number(event.target.value);
  dependencyDraft.rules[id]=r;
 }

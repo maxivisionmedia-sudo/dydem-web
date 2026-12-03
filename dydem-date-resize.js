@@ -41,7 +41,10 @@ function resizeShiftLabel(before,after){
  return shortDate(resizeISO(before))+' → '+shortDate(resizeISO(after))+' ('+(days>0?'+':'')+days+' '+(quantity===1?'día':'días')+')';
 }
 function submitDateEdit(d){
- const date=resizeISO(d.target),fields=resizeFields(d.record.data,d.due,d.edge,date);
+ const date=resizeISO(d.target);
+ const start=d.edge==='start'?date:d.due.canAppend?fsMinimum(d.record.data,activityFocus.firstProposalDate()):d.due.currentStart;
+ const error=fsStartError(d.record.data,start);if(error){syncState(error,true);return}
+ const fields=resizeFields(d.record.data,d.due,d.edge,date);
  const impact=previewDateImpact(d,fields),proposal=d.edge==='end'&&d.due.canAppend;
  if(proposal||impact.names.length||impact.finishChanged||impact.uncertain){
   showImpactDialog(d,fields,dateEditLabel(d),impact);return;
@@ -57,10 +60,10 @@ function openDatePicker(host,id,edge){
  const start=edge==='start',original=start?due.currentStart:due.current;
  if(start&&due.canAppend)return;
  const input=$('diagram-picker-date');
- const earliest=activityFocus.firstProposalDate();
- input.min=start?(due.revised?earliest:''):due.canAppend?earliest:due.revised?[earliest,due.currentStart].sort().at(-1):due.currentStart;
+ const earliest=fsMinimum(record.data,activityFocus.firstProposalDate());
+ input.min=start?(due.revised?earliest:fsMinimum(record.data)):due.canAppend?earliest:due.revised?[earliest,due.currentStart].sort().at(-1):due.currentStart;
  input.max=start?due.current:'';
- input.value=!start&&due.canAppend?activityFocus.firstProposalDate():original;
+ input.value=!start&&due.canAppend?earliest:original;
  datePickerEdit={host,record,edge,due,base:resizeDay(original),target:resizeDay(input.value)};
  $('diagram-picker-name').textContent=activityRef({...record.data,id});
  $('diagram-picker-title').textContent=dateEditLabel(datePickerEdit);
@@ -93,9 +96,11 @@ function resizeRecord(id,gantt){
 function resizeTarget(t,due,edge,delta){
  const start=resizeDay(due.currentStart),end=resizeDay(due.current);
  if(!delta)return edge==='start'?start:end;
- if(edge==='start')return Math.min(end,due.revised?Math.max(start+delta,resizeDay(activityFocus.firstProposalDate())):start+delta);
- if(!delta)return end;
- const minimum=due.canAppend?resizeDay(activityFocus.firstProposalDate()):due.revised?Math.max(start,resizeDay(activityFocus.firstProposalDate())):start;
+ if(edge==='start'){
+  const min=fsMinimum(t,due.revised?activityFocus.firstProposalDate():'');
+  return min&&resizeDay(min)>end?start:Math.min(end,Math.max(start+delta,min?resizeDay(min):-Infinity));
+ }
+ const minimum=due.canAppend?resizeDay(fsMinimum(t,activityFocus.firstProposalDate())):due.revised?Math.max(start,resizeDay(activityFocus.firstProposalDate())):start;
  if(delta<0&&end<minimum)return end;
  return Math.max(end+delta,minimum);
 }
@@ -105,7 +110,7 @@ function resizeFields(t,due,edge,date){
   const periods=due.proposals.map(p=>({...p}));periods.at(-1).start=date;
   return {proposalStarts:periods.map(p=>p.start||null)};
  }
- if(due.canAppend)return activityFocus.historyFields([...due.proposals,{start:activityFocus.firstProposalDate(),date}]);
+ if(due.canAppend)return activityFocus.historyFields([...due.proposals,{start:fsMinimum(t,activityFocus.firstProposalDate()),date}]);
  if(!due.revised)return {end:date};
  if(due.proposals.length===1)return {revisedEnd:date};
  const extra=t.additionalEnds||[];

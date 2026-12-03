@@ -93,7 +93,7 @@ const examples=[
   ['SS',1,14,15],
   ['FF',1,15,16],
   ['SF',1,11,14],
-  ['FS',-2,14,15],
+  ['FS',-2,16,17],
   ['SF',-1,9,10]
 ];
 for(const [type,lag,start,end] of examples){
@@ -335,4 +335,21 @@ test('La reprogramación usa su propio intervalo y conserva el origen y los inic
  const kept=focus.historyFields(n.due.proposals.slice(1));
  assert.deepEqual(kept.proposalStarts,[date(10)]);assert.equal(kept.revisedEnd,date(12));
  assert.equal(focus.deadline({...t.data,...focus.historyFields([])},today).currentStart,'2026-11-10');
+});
+
+test('Fin a inicio protege la propuesta vigente y respeta una fecha real y las revisiones anteriores',()=>{
+ const rows=[activity(1,1,7,{}, {revisedEnd:date(12),proposalStarts:[date(8)]}),
+  activity(2,3,15),activity(3,3,4,{}, {after:1}),activity(4,3,20)];
+ const target=rows[2].data;
+ const config=configs({3:[1,2,4]});
+ target.fieldPlan.rules={4:{type:'FF',lag:0}};
+ const source={rows,config};schedule(rows,config,sevenDays);
+ const before=serialize(source);
+ assert.equal(context.fsMinimum(target,'',source),date(16));
+ assert.equal(serialize(source),before);
+ rows[1].data.workCompletedDate=date(2);
+ assert.equal(context.fsMinimum(target,'',source),date(13));
+ config.clear();rows[3].data.before=3;
+ assert.equal(context.fsMinimum(target,'',source),date(13));
+ rows[0].data.end='';assert.equal(context.fsStartLimit(target,source).missing,'A1');
 });

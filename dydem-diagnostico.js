@@ -107,21 +107,22 @@ function bnFields(){
   const candidates=bottleneckSession.source.result.all.filter(p=>p.id!==n.id&&(n.predecessors.includes(p.id)||p.included&&p.duration!==null)).sort((a,b)=>Number(n.predecessors.includes(b.id))-Number(n.predecessors.includes(a.id))||bnName(a).localeCompare(bnName(b),'es'));
   const missing=n.predecessors.filter(id=>!bottleneckSession.source.result.byId.has(id));
   $('bn-fields').innerHTML='<label>Predecesora<select id="bn-peer" required><option value="">Elegir actividad</option>'+missing.map(id=>planOpt(id,'Vinculada · Referencia ausente #'+id)).join('')+candidates.map(p=>planOpt(p.id,(n.predecessors.includes(p.id)?'Vinculada · ':'Añadir · ')+bnName(p)+' · '+(p.t.workCategory||'Sin rubro'))).join('')+'</select></label>'+
-   '<div class="bn-pair"><label>Relación<select id="bn-type">'+[['FS','Fin a inicio'],['SS','Inicio a inicio'],['FF','Fin a fin'],['SF','Inicio a fin']].map(([k,v])=>planOpt(k,v)).join('')+'</select></label><label>Desfase en jornadas de la sucesora<input id="bn-lag" type="number" min="-999" max="999" step="1" value="0" required></label></div>'+
+   '<div class="bn-pair"><label>Relación<select id="bn-type">'+[['FS','Fin a inicio'],['SS','Inicio a inicio'],['FF','Fin a fin'],['SF','Inicio a fin']].map(([k,v])=>planOpt(k,v)).join('')+'</select></label><label>Desfase en jornadas de la sucesora<input id="bn-lag" type="number" min="0" max="999" step="1" value="0" required></label></div>'+
    '<label class="bn-check" hidden id="bn-remove-label"><input id="bn-remove" type="checkbox"> Probar sin esta dependencia</label>';return;
  }
  const isDate=kind==='start'||kind==='end',amount=kind==='remaining'?n.remaining:n.duration;
- const value=isDate?(kind==='start'?n.due.currentStart:n.due.canAppend?activityFocus.firstProposalDate():n.due.current):amount??'';
- const limits=isDate?(kind==='start'?'max="'+n.due.current+'"'+(n.due.revised?' min="'+activityFocus.firstProposalDate()+'"':''):'min="'+(n.due.canAppend||n.due.revised?activityFocus.firstProposalDate():n.due.currentStart)+'"'):'min="1" max="3650" step="1"';
+ const earliest=fsMinimum(n.t,activityFocus.firstProposalDate());
+ const value=isDate?(kind==='start'?n.due.currentStart:n.due.canAppend?earliest:n.due.current):amount??'';
+ const limits=isDate?(kind==='start'?'max="'+n.due.current+'"'+' min="'+(n.due.revised?earliest:fsMinimum(n.t))+'"':'min="'+(n.due.canAppend||n.due.revised?earliest:n.due.currentStart)+'"'):'min="1" max="3650" step="1"';
  const label=isDate?(kind==='start'?'Inicio propuesto':'Terminación propuesta'):(n.natural?'Días naturales':'Jornadas de trabajo');
- const newStart=kind==='end'&&n.due.canAppend?'<label>Nuevo inicio propuesto<input id="bn-new-start" type="date" required min="'+activityFocus.firstProposalDate()+'" value="'+activityFocus.firstProposalDate()+'"></label>':'';
+ const newStart=kind==='end'&&n.due.canAppend?'<label>Nuevo inicio propuesto<input id="bn-new-start" type="date" required min="'+earliest+'" value="'+earliest+'"></label>':'';
  $('bn-fields').innerHTML=newStart+'<label>'+label+'<input id="bn-value" type="'+(isDate?'date':'number')+'" '+limits+' required value="'+esc(value)+'"></label>';
 }
 function bnPeer(){
  const n=bnSubject(),id=Number($('bn-peer').value),exists=n.predecessors.includes(id),rule=n.rules[id]||defaultPlanRule;
  const peer=bottleneckSession.source.result.byId.get(id),removeOnly=exists&&(!peer?.included||peer.duration==null);
  $('bn-remove-label').hidden=!exists;$('bn-remove').checked=$('bn-remove').disabled=removeOnly;
- $('bn-type').disabled=$('bn-lag').disabled=removeOnly;$('bn-type').value=rule.type;$('bn-lag').value=rule.lag;
+ $('bn-type').disabled=$('bn-lag').disabled=removeOnly;$('bn-type').value=rule.type;$('bn-lag').min=rule.type==='FS'?0:-999;$('bn-lag').value=rule.type==='FS'?Math.max(0,rule.lag):rule.lag;
 }
 function bnOperation(){
  const kind=$('bn-mode').value;
@@ -196,6 +197,7 @@ $('bn-form').addEventListener('change',e=>{
  if(id==='bn-subject')bnModes();
  if(id==='bn-mode')bnFields();
  if(id==='bn-peer')bnPeer();
+ if(id==='bn-type')$('bn-lag').min=e.target.value==='FS'?0:-999;
  if(id==='bn-remove')$('bn-type').disabled=$('bn-lag').disabled=e.target.checked;
 });
 $('bn-form').onsubmit=e=>{e.preventDefault();bnPreview()};

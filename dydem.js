@@ -1168,10 +1168,10 @@ function proposalHistory(t,due){
  return `<section class="proposal-history" data-proposal-history="${t.id}" data-dates="${proposalKey(due)}">
   <h4>Propuestas por retraso</h4><ul><li><span><strong>Propuesta 1 · Original</strong> ${activityFocus.periodText(activityFocus.periods(due)[0])}</span></li>${rows}</ul>${due.proposals.length>1?'<button type="button" class="btn secondary proposal-remove" data-proposal-action="clear">Eliminar todas las propuestas por retraso</button>':''}</section>`;
 }
-function proposalDateInputs(start,date,previous){
+function proposalDateInputs(start,date,previous,minimum=''){
  const min=activityFocus.firstProposalDate();
  const earliest=(v)=>v&&v<min?v:min;
- return `<div class="row"><div class="field"><label>Inicio propuesto<input type="date" name="proposalStart" min="${earliest(previous?.start)}" value="${start||''}" ${previous&&!previous.start?'':'required'}></label></div>
+ return `<div class="row"><div class="field"><label>Inicio propuesto<input type="date" name="proposalStart" min="${[minimum,earliest(previous?.start)].sort().at(-1)}" value="${start||''}" ${previous&&!previous.start?'':'required'}></label></div>
  <div class="field"><label>Fin propuesto<input type="date" name="proposal" min="${earliest(previous?.date)}" value="${date||''}" required></label></div></div>`;
 }
 function proposalHistoryClick(event){
@@ -1187,7 +1187,7 @@ function proposalHistoryClick(event){
  const ref=record.data.annex||String(id);
  if(action==='edit'){
   modal('Editar propuesta '+n+' · '+ref,'Ajusta el intervalo de esta propuesta.',
-   proposalDateInputs(dates[n-2].start,dates[n-2].date,dates[n-2]),
+   proposalDateInputs(dates[n-2].start,dates[n-2].date,dates[n-2],fsMinimum(record.data)),
    {type:'proposal-date',id,number:n,gantt:!!box.closest('#critical-config-panel'),history:box.dataset.dates});
   $('modal-form').querySelector('[name=proposalStart]').focus();return;
  }
@@ -1212,7 +1212,7 @@ async function saveEditedProposal(action,start,date){
  const attempt=start+','+date;
  if(dates[i]?.date===date&&(dates[i].start||'')===start&&(action.history===proposalKey(due)||action.attempt===attempt))return true;
  if(action.history!==proposalKey(due))throw Error('Las propuestas cambiaron. Cierra y vuelve a abrir la que deseas editar.');
- const period={start,date},error=activityFocus.validatePeriod(period,dates[i]);if(error)throw Error(error);
+ const period={start,date},error=activityFocus.validatePeriod(period,dates[i])||fsStartError(record.data,start||record.data.start);if(error)throw Error(error);
  action.attempt=attempt;dates[i]=period;
  return persistScheduleFields(record,activityFocus.historyFields(dates),'Propuesta '+action.number+' actualizada','proposal-date');
 }
@@ -1221,9 +1221,9 @@ function revisedEndField(t){
  if(!isAdmin())return deadlineNote(t);
  const history=proposalHistory(t,due)+delayNote(due);
  if(!due.canAppend)return history;
- const min=activityFocus.firstProposalDate();
+ const limit=fsStartLimit(t),min=fsMinimum(t,activityFocus.firstProposalDate());
  const number=due.proposals.length+2,draft=deadlineDrafts.get(t.id);
- return history+`<div class="field proposal-next"><strong>Nueva propuesta ${number}</strong>
+ return history+`<div class="field proposal-next"><strong>Nueva propuesta ${number}</strong><small>${esc(fsStartHint(limit))}</small>
   <div><label>Inicio propuesto<input type="date" id="revised-start-${t.id}" data-deadline-for="${t.id}" data-previous="${due.current}" min="${min}" value="${esc(draft?.previous===due.current?(draft.start??min):min)}" required></label><label>Fin propuesto<input type="date" id="revised-end-${t.id}" data-deadline-for="${t.id}" data-previous="${due.current}" min="${min}" value="${esc(draft?.previous===due.current?(draft.date||''):'')}" required></label>
   <button type="button" class="btn secondary" data-append-deadline data-id="${t.id}">Añadir propuesta ${number}</button></div></div>`;
 }
@@ -1238,7 +1238,7 @@ async function appendDeadline(t){
  if(saveBusy){syncState('Guardando cambios. Vuelve a pulsar Añadir propuesta al terminar.');return}
  const id=Number(t.id),snapshot=JSON.parse(lastSynced.get(id));
  if(activityFocus.deadline(snapshot).current!==due.current){alert('Guarda la fecha vigente antes de añadir otra propuesta.');return}
- const period={start:startInput.value,date},error=activityFocus.validatePeriod(period);
+ const period={start:startInput.value,date},error=activityFocus.validatePeriod(period)||fsStartError(t,period.start);
  if(error){alert(error);return}
  const fields=activityFocus.historyFields([...due.proposals,period]);
  await persistScheduleFields({id,data:snapshot,revision:revisions.get(id)},fields,'Propuesta '+(due.proposals.length+2)+' guardada');
@@ -1729,7 +1729,7 @@ function hybridReadOnlyStage(t,i){
 }
 function card(t){if(!isAdmin()&&!isCustom())return viewerCard(t);const steps=names.map((n,i)=>{
  if(approvalStageKey(i)!==null&&!isAdmin())return `<div class="viewer-step approval-stage-readonly ${i===1?'review-with-dudas':''}" data-focus-stage="${i}"><b>${i+1}. ${esc(n)}:</b><div class="viewer-approval-value">${approvalStageSummary(t,i)}</div>${i===1?`<div class="review-dudas-wide">${reviewFilesSection(t)}${dudasSection(t)}</div>`:''}</div>`;
- if(isCustom()&&!canEditStep(i))return hybridReadOnlyStage(t,i);const canEdit=canEditStep(i);let detail='';if(i===0)detail=`<div class="row" style="margin-top:8px"><div class="field"><label>Inicio de la propuesta original</label><input type="date" data-id="${t.id}" data-field="start" ${canEdit&&!activityFocus.deadline(t).proposals.length?'':'disabled'} value="${esc(t.start)}"></div><div class="field"><label>Terminación propuesta original</label><input type="date" data-id="${t.id}" data-field="end" ${canEdit&&!activityFocus.overdue(t)&&!t.revisedEnd?'':'disabled'} value="${esc(t.end)}"></div></div><div class="row" style="margin-top:8px"><div class="field"><label for="after-${t.id}">Puede empezar cuando termine</label><select id="after-${t.id}" data-id="${t.id}" data-field="after" ${canEdit?'':'disabled'}>${selectOptions(t.id,t.after)}</select></div><div class="field"><label for="before-${t.id}">Al terminar, permite iniciar</label><select id="before-${t.id}" data-id="${t.id}" data-field="before" ${canEdit?'':'disabled'}>${selectOptions(t.id,t.before)}</select></div></div>`;
+ if(isCustom()&&!canEditStep(i))return hybridReadOnlyStage(t,i);const canEdit=canEditStep(i);let detail='';if(i===0)detail=`<div class="row" style="margin-top:8px"><div class="field"><label>Inicio de la propuesta original</label><input type="date" data-id="${t.id}" data-field="start" min="${fsMinimum(t)}" ${canEdit&&!activityFocus.deadline(t).proposals.length?'':'disabled'} value="${esc(t.start)}"></div><div class="field"><label>Terminación propuesta original</label><input type="date" data-id="${t.id}" data-field="end" ${canEdit&&!activityFocus.overdue(t)&&!t.revisedEnd?'':'disabled'} value="${esc(t.end)}"></div></div><div class="row" style="margin-top:8px"><div class="field"><label for="after-${t.id}">Puede empezar cuando termine</label><select id="after-${t.id}" data-id="${t.id}" data-field="after" ${canEdit?'':'disabled'}>${selectOptions(t.id,t.after)}</select></div><div class="field"><label for="before-${t.id}">Al terminar, permite iniciar</label><select id="before-${t.id}" data-id="${t.id}" data-field="before" ${canEdit?'':'disabled'}>${selectOptions(t.id,t.before)}</select></div></div>`;
 if(i===0)detail+=revisedEndField(t)+`<div class="field"><label for="proposal-category-${t.id}">Rubro de obra</label><select id="proposal-category-${t.id}" data-id="${t.id}" data-field="workCategory" ${canEdit?'':'disabled'}>${workCategoryOptions(t.workCategory)}</select></div><div class="field proposal-optional-section"><label for="proposal-description-${t.id}">Descripción (opcional)</label><textarea id="proposal-description-${t.id}" data-id="${t.id}" data-field="proposalDescription" rows="3" maxlength="10000" placeholder="Descripción adicional de la propuesta (opcional)" ${canEdit?'':'disabled'}>${esc(t.proposalDescription||'')}</textarea></div>`;
 if(i===3){const v=t.progress;detail=`<div class="row" style="margin-top:6px"><span class="muted">Avance de obra</span><input class="pct" type="number" min="0" max="100" data-id="${t.id}" data-field="progress" ${canEdit?'':'disabled'} value="${v}">%</div><div class="progress"><div style="width:${v}%"></div></div>`}
 if(i===5){
@@ -1752,7 +1752,7 @@ function missing(){return tasks.filter(t=>!requiredDates(t)||t.steps[6]&&!t.comp
 function startup(){
  const incomplete=missing();if(!incomplete.length)return;
  const fields=incomplete.map(t=>`<fieldset style="border:1px solid #dce3ed;border-radius:8px"><legend>#${t.id} — ${esc(t.title.slice(0,75))}</legend><div class="row">
- ${!requiredDates(t)?`<div class="field"><label>Inicio tentativo *</label><input type="date" name="start-${t.id}" value="${esc(t.start)}" required></div><div class="field"><label>Final tentativo *</label><input type="date" name="end-${t.id}" value="${esc(t.end)}" required></div>`:''}
+ ${!requiredDates(t)?`<div class="field"><label>Inicio tentativo *</label><input type="date" name="start-${t.id}" min="${fsMinimum(t)}" value="${esc(t.start)}" required></div><div class="field"><label>Final tentativo *</label><input type="date" name="end-${t.id}" value="${esc(t.end)}" required></div>`:''}
  ${t.steps[6]&&!t.completedDate?`<div class="field"><label>Fecha de finalización *</label><input type="date" name="completedDate-${t.id}" required></div>`:''}
  </div></fieldset>`).join('');
  modal('Completar datos obligatorios',`Hay ${incomplete.length} actividad(es) con fechas pendientes. Puedes cerrarlas y completarlas después.`,fields,{type:'startup',ids:incomplete.map(t=>t.id)});
@@ -2159,6 +2159,7 @@ $('board').addEventListener('change',e=>{
   const field=el.dataset.field,stage=stageForField(field);
   if(!canEditStep(stage))return;
   const value=el.value;
+  if(field==='start'&&value){const error=fsStartError(t,value);if(error){alert(error);el.value=t.start||'';return}}
   if(field==='evidenceProgress'){
    if(!isAdmin())return;
    t.evidenceProgress=Math.max(0,Math.min(100,Number(value)||0));

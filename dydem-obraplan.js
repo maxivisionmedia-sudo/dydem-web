@@ -62,15 +62,51 @@ function planEdgeStart(node,predId,pStart,pEnd,duration=node.duration){
  let anchor=rule.type[0]==='F'?pEnd:pStart;
  if(rule.type==='FS')anchor=moveWork(anchor,1,node.natural);
  anchor=alignWork(anchor,1,node.natural);
- anchor=moveWork(anchor,rule.lag,node.natural);
+ anchor=moveWork(anchor,rule.type==='FS'?Math.max(0,rule.lag):rule.lag,node.natural);
  return rule.type[1]==='F'?scheduledStart(node,anchor,duration):anchor;
+}
+// Apply the same FS release calendar to committed dates and to the diagram.
+function fsStartLimit(t,source){
+ const gantt=typeof criticalMode!=='undefined'&&criticalMode;
+ const records=source?.rows??(gantt?criticalActivities:null);
+ const rows=records?records.map(r=>r.data?{...r.data,id:Number(r.id)}:r):[...allActivityIndex.values()];
+ const configured=source?source.config.get(Number(t.id))?.predecessors:gantt?criticalConfiguration.get(Number(t.id))?.predecessors:configuredLinks?.[t.id]?.ids;
+ const ids=new Set(configured?.map(Number)??[Number(t.after),...rows.filter(r=>Number(r.before)===Number(t.id)).map(r=>Number(r.id))]);
+ ids.delete(0);ids.delete(NaN);ids.delete(Number(t.id));
+ let min='',name='',missing='';
+ const rules=t.fieldPlan?.rules||{},natural=!!t.fieldPlan?.natural;
+ for(const id of ids){
+  if((rules[id]?.type||'FS')!=='FS')continue;
+  const parent=rows.find(r=>Number(r.id)===id);
+  if(!parent){missing='#'+id;continue}
+  const due=activityFocus.deadline(parent);
+  const end=due.actual||(parent.fieldPlan?.milestone?(due.currentStart||parent.fieldPlan.target||due.current):due.current);
+  const label=parent.annex||parent.title||'#'+id;
+  if(!activityFocus.validDate(end)){missing=label;continue}
+  const day=cgDateDay(end),release=cgISO(planEdgeStart({rules,natural},id,day,day,1));
+  if(release>min){min=release;name=label}
+ }
+ return {min,name,missing};
+}
+function fsMinimum(t,other='',source){const {min}=fsStartLimit(t,source);return min>other?min:other}
+function fsStartHint(limit){
+ if(limit.missing)return 'Falta la fecha de fin de la predecesora '+limit.missing+'.';
+ return limit.min?'Inicio permitido desde '+shortDate(limit.min)+' por la predecesora '+limit.name+'.':'';
+}
+function fsStartError(t,start,source){
+ const limit=fsStartLimit(t,source);
+ return limit.missing||limit.min&&(!start||start<limit.min)?fsStartHint(limit):'';
+}
+function fsPlannedFinish(parent,child,finish){
+ if((child.rules[parent.id]?.type||'FS')!=='FS')return finish;
+ return cgDateDay(parent.due.actual)??Math.max(parent.end,finish);
 }
 function latestAllowed(parent,child,upper){
  // The forward constraint is monotone, including mixed calendars and FF/SF relationships.
  let lo=parent.earlyStart,hi=upper;
  while(lo<hi){
   const mid=Math.ceil((lo+hi)/2),start=alignWork(mid,-1,parent.natural);
-  if(planEdgeStart(child,parent.id,start,scheduledEnd(parent,start))<=child.lateStart)lo=mid;else hi=mid-1;
+  if(planEdgeStart(child,parent.id,start,fsPlannedFinish(parent,child,scheduledEnd(parent,start)))<=child.lateStart)lo=mid;else hi=mid-1;
  }
  return alignWork(lo,-1,parent.natural);
 }
@@ -116,7 +152,8 @@ function computeObraSchedule(rows,configuration){
   n.earlyStart=alignWork(n.start,1,n.natural);
   for(const id of n.effectiveDependencies){
    const p=nodes.get(id);
-   n.earlyStart=Math.max(n.earlyStart,planEdgeStart(n,id,p.earlyStart,p.earlyEnd));
+   const finish=fsPlannedFinish(p,n,p.earlyEnd);
+   n.earlyStart=Math.max(n.earlyStart,planEdgeStart(n,id,p.earlyStart,finish));
   }
   n.earlyEnd=scheduledEnd(n,n.earlyStart);
   n.forecastPartial=n.predecessors.length!==n.effectiveDependencies.length||n.effectiveDependencies.some(id=>nodes.get(id).forecastPartial);

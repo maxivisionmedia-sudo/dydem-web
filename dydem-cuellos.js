@@ -80,10 +80,14 @@ function bottleneckChange(source,subject,operation){
   if(!activityFocus.validDate(value))throw Error('Elige una fecha válida.');
   if(mode==='start'&&(n.due.canAppend||value>n.due.current||n.due.revised&&value<activityFocus.firstProposalDate())||mode==='end'&&value<n.due.currentStart)throw Error('Revisa el inicio y el fin de la propuesta vigente. Si ya venció, registra otra propuesta.');
   if(mode==='end'&&(n.due.canAppend||n.due.revised)&&value<activityFocus.firstProposalDate())throw Error('La fecha de propuesta debe ser posterior a hoy.');
-  if(mode==='end'&&n.due.canAppend&&operation.start){
-   const period={start:operation.start,date:value},error=activityFocus.validatePeriod(period);if(error)throw Error(error);
+  if(mode==='end'&&n.due.canAppend){
+   const start=operation.start??fsMinimum(n.t,activityFocus.firstProposalDate(),source);
+   const period={start,date:value},error=activityFocus.validatePeriod(period)||fsStartError(n.t,start,source);if(error)throw Error(error);
    fields=activityFocus.historyFields([...n.due.proposals,period]);
-  }else fields=resizeFields(n.t,n.due,mode,value);
+  }else{
+   const error=fsStartError(n.t,mode==='start'?value:n.due.currentStart,source);if(error)throw Error(error);
+   fields=resizeFields(n.t,n.due,mode,value);
+  }
  }else if(mode==='relation'){
   const peerId=operation.peer,peer=source.result.byId.get(peerId);
   if(!Number.isSafeInteger(peerId)||peerId<=0||peerId===subject)throw Error('Elige otra actividad como predecesora.');
@@ -94,7 +98,7 @@ function bottleneckChange(source,subject,operation){
    ids.delete(peerId);delete ruleMap[peerId];
   }else{
    if(!peer?.included||peer.duration==null)throw Error('La predecesora debe estar incluida y tener fechas.');
-   if(!['FS','SS','FF','SF'].includes(operation.type)||!Number.isInteger(operation.lag)||Math.abs(operation.lag)>999)throw Error('Revisa el tipo de relación y su desfase.');
+   if(!['FS','SS','FF','SF'].includes(operation.type)||!Number.isInteger(operation.lag)||(Math.abs(operation.lag)>999||operation.type==='FS'&&operation.lag<0))throw Error('Revisa el tipo de relación y su desfase.');
    if(!exists&&bottleneckWouldCycle(source.result,subject,peerId))throw Error('Esta dependencia formaría un ciclo.');
    if(exists){const old=n.rules[peer.id]||defaultPlanRule;if(old.type===operation.type&&old.lag===operation.lag)throw Error('Elige un cambio para simular.')}
    ids.add(peer.id);ruleMap[peer.id]={type:operation.type,lag:operation.lag};

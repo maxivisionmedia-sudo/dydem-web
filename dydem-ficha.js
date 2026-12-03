@@ -81,14 +81,14 @@ function acceptSheetRow(row){
 }
 function sheetDatesHTML(t){
  const due=activityFocus.deadline(t),admin=isAdmin(),n=allPlanNodes().byId.get(t.id);
- const newProposal=admin&&due.canAppend,earliest=activityFocus.firstProposalDate();
+ const newProposal=admin&&due.canAppend,limit=fsStartLimit(t),earliest=fsMinimum(t,activityFocus.firstProposalDate());
  const original=due.original,history=due.proposals.map(p=>'<li><span>Propuesta '+p.number+' · '+activityFocus.periodText(p)+'</span>'+(admin?sheetButton('history-edit','Editar','data-number="'+p.number+'"')+sheetButton('history-remove','Quitar','data-number="'+p.number+'"'):'')+'</li>').join('');
  const canCorrect=admin&&!newProposal&&!activityFocus.finished(t);
  const dateInput=(name,label,value,attr='')=>'<label>'+label+'<input type="date" name="'+name+'" value="'+esc(value||'')+'" '+attr+' required></label>';
  const forecast=n?.forecastEnd,mayAdopt=newProposal&&Number.isFinite(forecast)&&cgISO(forecast)>=earliest;
- return '<form data-sheet-form="dates"><div class="sheet-pair">'+dateInput('start',due.revised?'Inicio vigente':'Inicio',due.currentStart,admin&&!newProposal?'':'disabled')+dateInput('end','Fin vigente',due.current,canCorrect?(due.revised?'min="'+earliest+'"':''):'disabled')+'</div>'+
+ return (limit.min||limit.missing?'<p class="muted">'+esc(fsStartHint(limit))+'</p>':'')+'<form data-sheet-form="dates"><div class="sheet-pair">'+dateInput('start',due.revised?'Inicio vigente':'Inicio',due.currentStart,admin&&!newProposal?'min="'+limit.min+'"':'disabled')+dateInput('end','Fin vigente',due.current,canCorrect?(due.revised?'min="'+earliest+'"':''):'disabled')+'</div>'+
   (admin&&!newProposal?'<button class="btn" type="submit">Guardar fechas</button>':'')+'</form>'+
-  (newProposal?'<form data-sheet-form="append"><h3>Añadir propuesta '+(due.proposals.length+2)+'</h3>'+proposalDateInputs(earliest,'')+'<button class="btn" type="submit">Registrar propuesta '+(due.proposals.length+2)+'</button></form>':'')+
+  (newProposal?'<form data-sheet-form="append"><h3>Añadir propuesta '+(due.proposals.length+2)+'</h3>'+proposalDateInputs(earliest,'',null,limit.min)+'<button class="btn" type="submit">Registrar propuesta '+(due.proposals.length+2)+'</button></form>':'')+
   '<details class="sheet-detail"><summary>Historial de fechas</summary><ul><li>Propuesta 1 · Original · '+sheetDate(t.start)+' – '+sheetDate(original)+'</li>'+history+'</ul>'+
   (admin&&due.proposals.length>1?sheetButton('history-clear','Quitar todas las propuestas por retraso'):'')+'</details>'+
   '<details class="sheet-detail"><summary>Comparar fechas</summary><dl><dt>Fin vigente</dt><dd>'+sheetDate(due.current)+'</dd><dt>Línea base aprobada</dt><dd>'+planFmt(n?.baseline?.end)+'</dd><dt>Pronóstico actual</dt><dd>'+planFmt(forecast)+'</dd></dl>'+
@@ -183,7 +183,7 @@ function editSheetHistory(number){
  if(!isAdmin()||!p)return;
  const panel=$('sheet-body').querySelector('.sheet-detail');
  panel.open=true;panel.querySelector('form')?.remove();
- panel.insertAdjacentHTML('beforeend','<form data-sheet-form="history" data-number="'+number+'">' +proposalDateInputs(p.start,p.date,p)+'<button type="submit" class="btn">Guardar propuesta '+number+'</button></form>');panel.querySelector('input').focus();
+ panel.insertAdjacentHTML('beforeend','<form data-sheet-form="history" data-number="'+number+'">' +proposalDateInputs(p.start,p.date,p,fsMinimum(sheetTask()))+'<button type="submit" class="btn">Guardar propuesta '+number+'</button></form>');panel.querySelector('input').focus();
 }
 activitySheet.addEventListener('input',e=>{if(sheet&&$('sheet-body').contains(e.target)&&e.target.matches('input,select,textarea'))sheet.dirty=true});
 activitySheet.addEventListener('change',async e=>{
@@ -221,17 +221,18 @@ activitySheet.addEventListener('submit',e=>{
    if(due.revised){
     const periods=[...due.proposals],old=periods.at(-1);
     const period={start:start===due.currentStart?old.start:start,date:end};
-    const error=activityFocus.validatePeriod(period,old);if(error){sheetMessage(error);return}
+    const error=activityFocus.validatePeriod(period,old)||fsStartError(t,period.start||t.start);if(error){sheetMessage(error);return}
     periods[periods.length-1]=period;fields=activityFocus.historyFields(periods);
    }else{
     if(!activityFocus.validDate(start)||!activityFocus.validDate(end)||start>end){sheetMessage('El fin debe ser igual o posterior al inicio.');return}
+    const error=fsStartError(t,start);if(error){sheetMessage(error);return}
     fields={start,end};
    }
    success='Fechas guardadas.';
   }else{
    const periods=[...due.proposals],i=Number(f.dataset.number)-2;
    const period={start:String(values.get('proposalStart')||''),date:String(values.get('proposal')||'')};
-   const error=activityFocus.validatePeriod(period,mode==='history'?periods[i]:null);if(error){sheetMessage(error);return}
+   const error=activityFocus.validatePeriod(period,mode==='history'?periods[i]:null)||fsStartError(t,period.start||t.start);if(error){sheetMessage(error);return}
    if(mode==='append'&&due.canAppend){periods.push(period);success='Propuesta '+(periods.length+1)+' registrada.'}
    else if(mode==='history'&&periods[i]){periods[i]=period;success='Propuesta '+f.dataset.number+' actualizada.'}
    else return;
