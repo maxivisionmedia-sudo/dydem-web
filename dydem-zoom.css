@@ -95,3 +95,17 @@
 @media print{.cg-divider,.cg-column-toggle,#cg-activity-menu,#critical-context-open{display:none!important}}
 #timeline .is-reprogrammed .tl-project-card{border-radius:5px}
 #critical-gantt .cg-reprogrammed :is(.cg-current,.critical-original){padding-inline:min(5px,calc(var(--zoom-day) / 8))}
+
+/* Estado físico y cierre documental en la lista y la barra vigente del Gantt. */
+.cg-work-dot{display:inline-block;box-sizing:border-box;width:10px;height:10px;flex:0 0 10px;border:1px solid #20384e65;border-radius:50%;background:var(--work-color);box-shadow:0 0 0 1px #fff;pointer-events:none}
+.cg-work-identity{display:flex;align-items:center;flex-wrap:wrap;gap:1px 8px;max-width:100%;font-weight:700;line-height:1.15}
+.cg-work-ref{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%}
+.cg-work-ref>span,.cg-bar-caption{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cg-work-pct{color:#40576b;font-size:.75rem;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+#critical-gantt .critical-row-info{container-type:inline-size}
+@container (max-width:145px){.cg-work-pct>span{display:none}}
+#critical-gantt .cg-work-bar{display:flex;justify-content:center;align-items:center;gap:4px}
+#critical-gantt .cg-work-bar .cg-work-dot{width:8px;height:8px;flex-basis:8px}
+#critical-gantt .cg-work-bar:is(.cg-work-tiny,.cg-milestone){overflow:visible;padding-inline:0;gap:0}
+#critical-gantt .cg-work-tiny:not(.cg-milestone) .cg-bar-caption{display:none}
+#critical-gantt .cg-milestone .cg-work-dot{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:6px;height:6px}

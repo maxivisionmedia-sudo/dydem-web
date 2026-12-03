@@ -125,3 +125,16 @@ test('changing physical progress does not change the current CPM dates or float'
  const b=compute(rows,new Map());
  assert.equal(a.byId.get(2).slack,b.byId.get(2).slack);assert.equal(a.finish,b.finish);
 });
+
+test('El punto del Gantt distingue obra al 100% del cierre final y usa el avance físico',()=>{
+ const states=t=>env.cgWorkState(t);
+ const pending=states({evidenceProgress:100}),active=states({progress:'42',evidenceProgress:100});
+ const built=states({progress:'100'}),finished=states({progress:100,steps:Array(7).fill(true)});
+ assert.deepEqual([pending.label,active.label,built.label,finished.label],[
+  'Por empezar','Obra en progreso','Obra completa · cierre documental pendiente','Actividad terminada'
+ ]);
+ assert.equal(new Set([pending,active,built,finished].map(s=>s.color)).size,4);
+ assert.equal(states({steps:[true,true,true,true]}),built);
+ assert.equal(states({progress:100,steps:[true,true,true,true,true,true,false]}),built);
+ assert.equal(states({steps:[true,true,true,true,true,true,true]}),finished);
+});
