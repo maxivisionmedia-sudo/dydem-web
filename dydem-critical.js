@@ -120,17 +120,21 @@ function cgVisibleActivities(result){
  return result.all.filter(n=>(!included||n.included)&&(!critical||n.critical)&&(!onlyBottlenecks||n.bottleneck)&&
   (!query||[n.id,n.t.annex,n.t.title,cgCategory(n)].join(' ').toLowerCase().includes(query)));
 }
-function renderCriticalGantt(){
+let displayedCriticalPlan=null;
+function renderCriticalGantt(zoomOnly=false){
  if(!criticalMode||!isAdmin())return;
  if(activeDateResize?.host.id==='critical-gantt')finishDateResize(false);
  criticalDisplayDate=activityFocus.todayISO();
- const result=computeCriticalCPM(criticalActivities,criticalConfiguration);
- cgRenderSummary(result);
+ const result=zoomOnly&&displayedCriticalPlan?displayedCriticalPlan:computeCriticalCPM(criticalActivities,criticalConfiguration);
+ displayedCriticalPlan=result;
+ if(!zoomOnly)cgRenderSummary(result);
  const container=$('critical-gantt'),oldLeft=container.scrollLeft,oldTop=container.scrollTop;
  const visible=cgVisibleActivities(result);
  const dateNode=visible.find(n=>n.id===criticalSelectedId);
- renderDateSelection('critical-gantt',dateNode&&{...dateNode.t,id:dateNode.id});
- cgUpdatePrintSummary(cgPrintPlan(result,visible));
+ if(!zoomOnly){
+  renderDateSelection('critical-gantt',dateNode&&{...dateNode.t,id:dateNode.id});
+  cgUpdatePrintSummary(cgPrintPlan(result,visible));
+ }
  const groups=new Map([...workCategories,'Sin rubro asignado'].map(key=>[key,[]]));
  for(const n of visible){
   const key=cgCategory(n);
@@ -142,14 +146,8 @@ function renderCriticalGantt(){
  for(const n of visible)for(const span of cgPlanningSpans(n)){first=Math.min(first,span.start);last=Math.max(last,span.end)}
  const left=first-(new Date(first*CG_DAY_MS).getUTCDay()+6)%7;
  const right=last+6-(new Date(last*CG_DAY_MS).getUTCDay()+6)%7;
- const span=Math.max(28,right-left+1),dayWidth=27;
- const weekdays=['Lu','Ma','Mi','Ju','Vi','Sa','Do'];
- const weekHeader=cgWeekBands(left,right).map(w=>
-  `<div class="critical-week" style="width:${(w.end-w.start+1)*dayWidth}px">Semana ${w.week} · ${w.year}</div>`).join('');
- const header=Array.from({length:span},(_,i)=>{
-  const date=new Date((left+i)*CG_DAY_MS),month=date.toLocaleString('es-MX',{month:'short',timeZone:'UTC'});
-  return `<div class="critical-day ${typeof planIsWorkDay==='function'&&!planIsWorkDay(left+i)?'cg-nonwork':''} ${left+i===nowDay?'cg-today':''} ${Math.floor(i/7)%2===0?'week-shade':''}" title="${cgISO(left+i)}"><span>${esc(weekdays[i%7])}</span><strong>${String(date.getUTCDate()).padStart(2,'0')}</strong>${i%7===0?`<span>${esc(month)}</span>`:''}</div>`;
- }).join('');
+ const zoom=diagramZoom.layout('critical-gantt',left,Math.max(28,right-left+1)),dayWidth=zoom.unit;
+ const header=diagramZoom.header(zoom,nowDay);
  const markToday=()=>{
   const now=cgDateDay(activityFocus.todayISO());
   return now!==null&&now>=left&&now<=right?`<span class="critical-today" style="left:${(now-left+.5)*dayWidth}px" title="Hoy"></span>`:'';
@@ -205,10 +203,10 @@ function renderCriticalGantt(){
   }
  }
  const content=rows.join('')||'<p style="padding:18px">No hay actividades que coincidan con los filtros.</p>';
- container.innerHTML=`<div class="critical-chart" data-today-offset="${(nowDay-left+.5)*dayWidth}" style="position:relative;--cg-day-width:${dayWidth}px;--cg-total-width:${span*dayWidth}px">
- <div class="critical-header"><div class="critical-header-caption"><span class="cg-annex">Anexo</span><span class="cg-desktop">Orden por inicio · Actividad</span></div><div><div class="critical-weeks">${weekHeader}</div><div class="critical-day-header">${header}</div></div></div>
+ container.innerHTML=`<div class="critical-chart" data-today-offset="${(nowDay-left+.5)*dayWidth}" ${diagramZoom.attrs(zoom)}>
+ <div class="critical-header"><div class="critical-header-caption"><span class="cg-annex">Anexo</span><span class="cg-desktop">Orden por inicio · Actividad</span></div><div class="zoom-header">${header}</div></div>
  ${content}<svg class="critical-links" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2"></svg></div>`;
- cgRelationControls(focus);
+ if(!zoomOnly)cgRelationControls(focus);
  criticalLinkObserver?.disconnect();
  {
   const chart=container.firstElementChild;
@@ -217,7 +215,7 @@ function renderCriticalGantt(){
   if(typeof ResizeObserver!=='undefined'){criticalLinkObserver=new ResizeObserver(draw);criticalLinkObserver.observe(chart)}
  }
  container.scrollLeft=oldLeft;container.scrollTop=oldTop;
- renderCriticalInspector(result);
+ if(!zoomOnly)renderCriticalInspector(result);
 }
 $('critical-today').onclick=()=>{
  const host=$('critical-gantt'),chart=host.querySelector('.critical-chart');
@@ -315,6 +313,7 @@ async function showCriticalPath(){
  finally{$('critical-show').disabled=false}
 }
 function closeCriticalPath(){
+ displayedCriticalPlan=null;
  criticalMode=false;dependencyDraft=null;$('critical-path-panel').hidden=true;$('category-workspace').hidden=false;
  renderCategoryPicker();render();syncState('Rubro: '+categoryName());
 }

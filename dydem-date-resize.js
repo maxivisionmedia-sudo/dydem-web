@@ -240,7 +240,7 @@ document.getElementById('timeline').addEventListener('click',event=>{
  if(!pick)return;
  timelineDateSelection=Number(pick.dataset.dateSelect);
  const host=document.getElementById('timeline'),top=host.scrollTop,left=host.scrollLeft;
- host.innerHTML=timelineHTML(false,compactTimeline,isMobileTimeline());host.scrollTop=top;host.scrollLeft=left;
+ host.innerHTML=timelineHTML();host.scrollTop=top;host.scrollLeft=left;
  if(event.detail===0)host.querySelector('.tl-card-link[data-date-select="'+timelineDateSelection+'"]')?.focus({preventScroll:true});
 });
 document.addEventListener('click',event=>{
