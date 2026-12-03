@@ -68,3 +68,16 @@ test('una propuesta puede comenzar y terminar hoy, y vence al día siguiente en 
  assert.equal(focus.deadline(t,tomorrow).canAppend,true);
  assert.equal(focus.deadline(t,today).proposals[0].date,yesterday);
 });
+
+test('La barra intercala propuestas y retrasos, sin duplicar días ni modificar el historial',()=>{
+ const p=(number,startDay,day)=>({number,startDay,day});
+ const segments=(periods,until,closed=false)=>focus.proposalSegments(periods,until,closed).map(s=>[s.kind,s.start,s.end]);
+ assert.deepEqual(segments([p(1,1,4),p(2,7,9),p(3,11,13)],22),[
+  ['original',1,4],['delay',5,6],['previous',7,9],['delay',10,10],['current',11,13]]);
+ assert.deepEqual(segments([p(1,1,4),p(2,5,5)],8),[['original',1,4],['current',5,5]]);
+ const history=[p(1,1,4),p(2,6,10),p(3,8,9)];
+ assert.deepEqual(segments(history,30),[['original',1,4],['delay',5,5],['previous',6,7],['current',8,9]]);
+ assert.equal(history[1].day,10);
+ assert.deepEqual(segments([p(1,1,4),p(2,null,12)],7),[['original',1,4],['delay',5,7],['current',12,12]]);
+ assert.deepEqual(segments([p(1,1,4),p(2,12,15)],7,true),[['original',1,4],['delay',5,7],['current',12,15]]);
+});

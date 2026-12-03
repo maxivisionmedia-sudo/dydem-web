@@ -54,16 +54,13 @@
 }
 @media print{.diagram-zoom{display:none!important}}
 
-.proposal-span{position:absolute;bottom:3px;height:5px;box-sizing:border-box;border:1px solid #866a9f;border-top:0;z-index:2;pointer-events:none}
-#timeline [data-edit-lane] .proposal-span{bottom:25px}.critical-rail.with-edit-lane.has-forecast .proposal-span{bottom:auto;top:56px}
-
-/* Both commitments share a baseline. The taller delay remains visible at overlaps. */
-#critical-gantt .cg-reprogrammed{--revised-top:13px;--revised-h:21px;--plan-top:var(--revised-top);--plan-height:var(--revised-h);min-height:max(var(--zoom-row),66px)}
+/* The original, delay and revised proposals share one calendar track. */
+#critical-gantt .cg-reprogrammed{--revised-top:9px;--revised-h:21px;--plan-top:var(--revised-top);--plan-height:var(--revised-h);min-height:max(var(--zoom-row),66px)}
 #critical-gantt .cg-reprogrammed .critical-original,.tl-original{background:#dbe0e5;color:#364657;border:1px solid #9daab6;border-radius:5px}
 #critical-gantt .cg-reprogrammed .critical-original,#critical-gantt .cg-reprogrammed .cg-current{position:absolute;box-sizing:border-box;top:var(--revised-top);height:var(--revised-h);padding:0 5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:600 11px/1.25 system-ui;display:flex;align-items:center;min-width:0}
 #critical-gantt .cg-reprogrammed .critical-original{z-index:1}
 #critical-gantt .cg-reprogrammed .cg-current,#timeline .tl-row-ref.is-reprogrammed .tl-project-card{z-index:2;border:1px solid #557cae;border-radius:5px;background:#91b4df;color:#142e4e;cursor:pointer}
-#critical-gantt .cg-reprogrammed .critical-delay{z-index:0;top:4px;height:calc(var(--revised-top) + var(--revised-h) - 4px);border-radius:5px;align-items:flex-start;justify-content:flex-start;padding:0 4px;font:600 9px/10px system-ui}
+#critical-gantt .cg-reprogrammed .critical-delay{top:var(--revised-top);height:var(--revised-h);border-radius:5px;justify-content:center;align-items:center;font:600 11px/1.2 system-ui}
 #critical-gantt .cg-reprogrammed .revised-grips{top:var(--revised-top);height:var(--revised-h)}
 #critical-gantt .cg-reprogrammed:not(.cg-extra-schedule) .cg-port{top:calc(var(--revised-top) + var(--revised-h)/2 - 12px)}
 #critical-gantt .cg-extra-schedule{min-height:max(var(--zoom-row),87px)}
@@ -72,11 +69,9 @@
 #critical-gantt .cg-reprogrammed.with-edit-lane{min-height:max(var(--zoom-row),110px)}
 #critical-gantt .cg-reprogrammed.with-edit-lane .proposal-lane{top:61px}
 #critical-gantt .cg-reprogrammed .critical-revised{top:auto;bottom:12px}
-#critical-gantt .cg-reprogrammed .proposal-span{top:auto;bottom:13px}
-#timeline .tl-row-ref.is-reprogrammed{--card-top:14px;--card-height:max(16px,calc(var(--zoom-row) - 36px));height:max(51px,var(--zoom-row));min-height:51px}
+#timeline .tl-row-ref.is-reprogrammed{--card-top:8px;--card-height:max(16px,calc(var(--zoom-row) - 36px));height:max(51px,var(--zoom-row));min-height:51px}
 #timeline .is-reprogrammed .tl-original{position:absolute;top:var(--card-top);height:var(--card-height);z-index:1;padding:0 5px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;display:flex;align-items:center;font:600 11px/1.2 system-ui}
-#timeline .tl-row-ref.is-reprogrammed .tl-delay.tl-overrun{top:4px;height:calc(var(--card-top) + var(--card-height) - 4px);border:1px solid var(--delay-edge);border-radius:5px;z-index:0;align-items:flex-start;justify-content:flex-start;padding:0 4px;font:600 9px/10px system-ui}
-#timeline .tl-row-ref.is-reprogrammed .tl-delay span{font:inherit}
+#timeline .tl-row-ref.is-reprogrammed .tl-delay.tl-overrun{top:var(--card-top);height:var(--card-height);border-radius:5px;display:flex;align-items:center;justify-content:center;white-space:nowrap;overflow:hidden;font:600 11px/1.2 system-ui}
 #timeline .is-reprogrammed[data-edit-lane]{height:calc(max(var(--zoom-row),51px) + 21px)}
 #timeline .is-reprogrammed[data-edit-lane] .proposal-lane{top:calc(max(var(--zoom-row),51px) - 1px)}
 #critical-gantt .critical-header-caption{padding-right:30px}
@@ -97,4 +92,6 @@
 @media print{.cg-divider,.cg-column-toggle,#cg-activity-menu,#critical-context-open{display:none!important}}
 #critical-gantt .cg-reprogrammed .critical-original,#critical-gantt .cg-reprogrammed .cg-current,#timeline .is-reprogrammed .tl-original{justify-content:center}
 #timeline .is-reprogrammed .tl-card-top{justify-content:center}
-#critical-gantt .cg-reprogrammed .proposal-delay-caption,#timeline .is-reprogrammed .tl-delay .proposal-delay-caption{display:grid;place-items:center;height:100%;overflow:hidden;font:600 11px/1.2 system-ui}
+#critical-gantt .cg-reprogrammed :is(.critical-original,.critical-delay,.cg-current),#timeline .tl-row-ref.is-reprogrammed :is(.tl-original,.tl-project-card,.tl-delay.tl-overrun){box-sizing:border-box;padding-inline:0;border-width:0}
+#timeline .tl-row-ref.is-reprogrammed .tl-project-card{border-radius:5px}
+#critical-gantt .cg-reprogrammed .proposal-previous,#timeline .is-reprogrammed .proposal-previous{background:#b6cce6;color:#23384d}

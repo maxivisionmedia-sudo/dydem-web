@@ -21,6 +21,7 @@ test('El PDF alinea las dos propuestas con el retraso incluso al cortar la fila 
  const tracks=ctx.cgRowTracks(n,25,40,14);
  function render(first,last){
   const svg=ctx.cgDeadlineSVG(n,first,last,d=>(d-first)*24,tracks);
+  assert.doesNotMatch(svg,/data-proposal="1"/);
   const rects={};
   for(const [,kind,x,y,w,h] of svg.matchAll(/<rect data-(\w+)="1" x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/g))
    rects[kind]={x:+x,right:+x+(+w),y:+y,bottom:+y+(+h)};
@@ -28,15 +29,15 @@ test('El PDF alinea las dos propuestas con el retraso incluso al cortar la fila 
  }
  const all=render(1,12);
  assert.equal(all.original.right,all.delay.x);
- assert(all.current.x<all.delay.right);
+ assert.equal(all.current.x,all.delay.right);
  assert.equal(all.original.y,all.current.y);
- assert(all.delay.y<all.current.y);
+ assert.equal(all.delay.y,all.current.y);
  assert.equal(all.delay.bottom,all.current.bottom);
  assert.equal(render(1,7).current,undefined);
  const page2=render(8,12);
  assert.equal(page2.original,undefined);
  assert.equal(page2.current.x,0);
- assert.equal(page2.delay.right,2*24);
+ assert.equal(page2.delay,undefined);
  revised.startDay=null;revised.start='';
  assert.equal(render(8,12).current.x,4*24);
 });

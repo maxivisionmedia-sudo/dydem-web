@@ -19,7 +19,7 @@ function criticalLegendHTML(){
  <div><dt>Dependencias</dt><dd>El vínculo puede relacionar el inicio o el fin de ambas actividades y llevar un desfase. Al seleccionar una actividad se muestran sus entradas en azul continuo y sus salidas en ocre discontinuo. En el PDF se distinguen por trazo, color y referencia a la hoja.</dd></div>
  <div><dt>Posible cuello de botella [!]</dt><dd>El Gantt marca una actividad pendiente cuando su dependencia determina la fecha de otra y hay una señal de riesgo: una entrega rebasa su compromiso, la actividad tiene un plazo vencido o un bloqueo abierto, o varias actividades dependen de la misma fecha. Pulsa el signo de admiración para ver qué entregas afecta.</dd></div>
  <div><dt>Línea base y pronóstico</dt><dd>La línea gris muestra el intervalo aprobado guardado. La línea verde discontinua proyecta el trabajo pendiente. El objetivo marca la fecha comprometida. La desviación compara el final calculado o pronosticado con la fecha de referencia.</dd></div>
- <div><dt>Retraso y propuestas</dt><dd>El tramo rosa abarca los días transcurridos desde el fin original. Los marcadores morados numerados identifican las propuestas sucesivas. El avance y las fechas originales se consultan en la ficha.</dd></div>
+ <div><dt>Retraso y propuestas</dt><dd>El tramo gris muestra la propuesta original. El rosa une el fin de una propuesta con el inicio de la siguiente y el azul muestra el periodo reprogramado. Los marcadores ②, ③ y siguientes señalan sus fechas de fin. Sin una nueva propuesta, el retraso llega hasta hoy o hasta el fin real.</dd></div>
  </dl></details>`;
 }
 function computeCriticalCPM(rows,configuration){return computeObraSchedule(rows,configuration)}
@@ -240,8 +240,10 @@ function renderCriticalGantt(zoomOnly=false){
    const ownLane=editable&&(period?!Number.isFinite(period.startDay):shifted&&(!separate||n.revised!==null));
    const lane=ownLane?'proposal-lane':period?'revised-grips':separate&&!shifted?'forecast-grips':separate?'original-grips':'';
    const editRange=editable?dateResizeRange({...n.t,id:n.id},n.due,planned.left+'px',planned.width+'px',lane):'';
-   const original=separate?trackRect(n.originalStart,n.original):null;
-   const baseline=original?`<span class="critical-original" style="left:${original.left}px;width:${original.width}px" title="Propuesta original · ${n.t.start} – ${n.due.original}">${period?'Propuesta original':esc(n.t.annex)}${!period&&original.width>110?' · '+esc(n.t.title):''}</span>`:'';
+   const original=separate&&!period?trackRect(n.originalStart,n.original):null;
+   const band=period?proposalBandHTML(cgRevisedSegments(n),trackRect,'px',
+    {original:'critical-original',previous:'critical-original proposal-previous',delay:'critical-delay'}):'';
+   const baseline=original?`<span class="critical-original" style="left:${original.left}px;width:${original.width}px" title="Propuesta original · ${n.t.start} – ${n.due.original}">${esc(n.t.annex)}${original.width>110?' · '+esc(n.t.title):''}</span>`:'';
    const proposalLabel=period?(Number.isFinite(period.startDay)?'Propuesta ':'Fin de propuesta ')+period.number:'';
    const proposalTitle=period?proposalLabel+' · '+activityFocus.periodText(period):'';
    const sameProposal=proposal&&effective&&!extraSchedule;
@@ -249,17 +251,17 @@ function renderCriticalGantt(zoomOnly=false){
    const bar=effective?`<button type="button" class="critical-bar ${color} ${n.milestone?'cg-milestone':''} ${sameProposal?'cg-current':''}" aria-label="${n.milestone?'Hito · ':''}${esc(alertText||activityRef(n.t))}" data-critical-pick="${n.id}" style="left:${effective.left}px;width:${effective.width}px" title="${esc(n.t.annex)}: ${esc(n.t.title)} · ${esc(sameProposal?proposalTitle:n.earlyStart!==null?'CPM '+cgISO(n.earlyStart)+' – '+cgISO(n.earlyEnd):'Fechas previstas')}">${n.milestone?'◆':scheduleLabel}${!n.milestone&&effective.width>110&&!period?' · '+esc(n.t.title):''}</button>`:'';
    const current=proposal&&!sameProposal?`<button type="button" class="cg-current" data-critical-pick="${n.id}" style="left:${proposal.left}px;width:${proposal.width}px" title="${esc(proposalTitle)}">${proposalLabel}</button>`:'';
    const ghost=!period&&!ownLane&&!separate&&planned&&n.included&&n.earlyStart!==null&&n.earlyStart!==n.start?`<span class="critical-planned" title="Fechas propuestas vigentes" style="left:${planned.left}px;width:${planned.width}px"></span>`:'';
-   const delayRect=trackRect(n.delayStart,n.delayEnd);
+   const delayRect=!period&&trackRect(n.delayStart,n.delayEnd);
    const delayText=cgDigits(n.due.days)+' desde el fin original';
-   const delay=delayRect?`<span class="critical-delay" style="left:${delayRect.left}px;width:${delayRect.width}px" title="${delayText} · ${n.due.original} a ${n.due.until}">${period?proposalDelayCaption(n.delayStart,n.due.days,period.startDay??period.day,dayWidth):delayRect.width>=105?delayText:''}</span>`:'';
-   const revision=proposalRangeLines(n.periods,left,right,day=>(day-left)*dayWidth,'px')+proposalMarkers(n.periods,'critical-revised',p=>((p.day-left+.5)*dayWidth)+'px');
+   const delay=delayRect?`<span class="critical-delay" style="left:${delayRect.left}px;width:${delayRect.width}px" title="${delayText} · ${n.due.original} a ${n.due.until}">${delayRect.width>=105?delayText:''}</span>`:'';
+   const revision=proposalMarkers(n.periods,'critical-revised',p=>((p.day-left+.5)*dayWidth)+'px');
    const line=n.critical?'Crítica · Holgura: 0 días':!n.included?'Excluida':n.duration===null?'Sin fechas':n.slack===null?'Sin calcular':'Holgura: '+cgDigits(n.slack);
    rows.push(`<div class="critical-activity-row ${n.bottleneck?'cg-bn-row':''} ${!n.included?'is-blocked':''} ${selected}" data-critical-row="${n.id}">
     <div class="critical-row-info"><input type="checkbox" data-critical-include="${n.id}" aria-label="Incluir actividad ${esc(n.t.annex)}" ${n.included?'checked':''}>
       <button type="button" class="critical-row-label" data-critical-pick="${n.id}" aria-label="${esc(n.t.annex)} · ${esc(n.t.title)}" title="${esc(n.t.title)}">
        <span class="cg-annex" aria-hidden="true">${esc(n.t.annex||n.id)}</span><b>ID ${n.id} · ${esc(n.t.annex)} · ${esc(n.t.title)}</b><small>${role?`<strong style="color:${accent}">${role}</strong> · `:""}<span>${esc(line)}</span>${n.due.days?'<span class="deadline-note">'+n.due.days+' d desde el fin original</span>':''}${n.duration!==null?'<span>Duración: '+cgDigits(n.duration)+'</span>':''}${n.milestone?'<span>Hito</span>':''}${summary?'<span>'+esc(summary)+'</span>':''}</small>
       </button>${riskButton}${n.critical?'<span class="critical-flag">CRÍTICA</span>':''}<button type="button" class="cg-open-activity" aria-haspopup="dialog" aria-controls="activity-sheet" data-open-activity="${n.id}" aria-label="Abrir ${esc(n.t.annex||n.id)} · ${esc(cgCategory(n))}" title="Abrir ficha de ${esc(n.t.title)}">Ficha</button></div>
-    <div class="critical-rail${period?' cg-reprogrammed':''}${extraSchedule?' cg-extra-schedule':''}${spans.length?' cg-has-layers':''}${ownLane?' with-edit-lane':''}${separate?' has-forecast':delayRect?' ends-at-delay':''}" data-critical-pick="${n.id}">${ghost}${bar}${ganttNodes.ports(n,effective)}${baseline}${delay}${current}${revision}${markToday()}${editRange}${cgLayerHTML(spans,left,dayWidth)}</div></div>`);
+    <div class="critical-rail${period?' cg-reprogrammed':''}${extraSchedule?' cg-extra-schedule':''}${spans.length?' cg-has-layers':''}${ownLane?' with-edit-lane':''}${separate?' has-forecast':delayRect?' ends-at-delay':''}" data-critical-pick="${n.id}">${ghost}${bar}${ganttNodes.ports(n,effective)}${baseline}${delay}${band}${current}${revision}${markToday()}${editRange}${cgLayerHTML(spans,left,dayWidth)}</div></div>`);
   }
  }
  const content=rows.join('')||'<p style="padding:18px">No hay actividades que coincidan con los filtros.</p>';
@@ -614,16 +616,21 @@ function cgPrintDirectPaths(local,bars,roles,h){
 function cgLatestPeriod(n){
  return n.due?.revised&&Number.isFinite(n.originalStart)?n.periods?.at(-1):null;
 }
+function cgRevisedSegments(n){
+ return activityFocus.proposalSegments(n.periods,n.delayEnd,!!n.due.actual);
+}
 function cgSeparatePlan(n){
  if(cgLatestPeriod(n))return true;
  return n.delayStart!==null&&(n.originalStart??n.start)!==null&&n.original!==null&&(n.originalStart??n.start)<=n.original&&
   ((n.earlyStart??n.start)!==n.start||(n.earlyEnd??n.end)!==n.original);
 }
 function cgRowTracks(n,middle,rowHeight,barHeight){
- if(cgLatestPeriod(n)){
-  // Keep CPM anchors on their own fine track and the two proposals on one baseline.
-  return {scheduleY:middle-rowHeight*.31,scheduleH:rowHeight*.13,planY:middle+rowHeight*.045,
-   planH:rowHeight*.29,cap:rowHeight*.10,markerY:middle+rowHeight*.32};
+ const latest=cgLatestPeriod(n);
+ if(latest){
+  const shared=!n.milestone&&(n.earlyStart??n.start)===(latest.startDay??latest.day)&&(n.earlyEnd??n.end)===latest.day;
+  const planY=middle,planH=rowHeight*(shared ? .43 : .29);
+  return {shared,scheduleY:shared?planY:middle-rowHeight*.31,scheduleH:shared?planH:rowHeight*.13,
+   planY,planH,markerY:middle+rowHeight*.34};
  }
  if(!cgSeparatePlan(n))return {scheduleY:middle,scheduleH:barHeight,planY:middle,planH:barHeight};
  return {scheduleY:middle-rowHeight*.23,scheduleH:Math.min(barHeight,rowHeight*.24),
@@ -631,19 +638,18 @@ function cgRowTracks(n,middle,rowHeight,barHeight){
 }
 function cgDeadlineSVG(n,first,last,x,tracks){
  const {planY:y,planH:h}=tracks,latest=cgLatestPeriod(n);
- function segment(start,end,kind,fill,edge){
+ function segment(start,end,kind,fill,edge,part=null){
   if(start===null||end===null)return '';
   const a=Math.max(first,start),b=Math.min(last,end);
   if(a>b)return '';
-  const left=x(a),right=x(b+1),top=y-h/2-(kind==='delay'?(tracks.cap||0):0),bottom=y+h/2;
-  const label=kind==='delay'?cgDigits(n.due.days)+' desde el fin original':kind==='current'?'Propuesta '+latest.number:'Propuesta original';
-  if(latest){
-   const height=bottom-top,r=Math.min(2,height*.18,(right-left)/4);
-   const rect=`<rect data-${kind}="${n.id}" x="${left}" y="${top}" width="${right-left}" height="${height}" rx="${r}" fill="${fill}"><title>${label}</title></rect>`;
-   const caption=kind==='delay'?'Retraso':label;
-   const textEnd=kind==='delay'?Math.min(right,x(latest.startDay??latest.day)):right,font=Math.min(h*.75,12);
-   if(textEnd-left<font*caption.length*.58+4)return rect;
-   return rect+`<text x="${(left+textEnd)/2}" y="${(top+bottom)/2+font*.33}" text-anchor="middle" font-family="Arial,sans-serif" font-size="${font}" fill="${kind==='delay'?'#714e4c':'#23384d'}">${caption}</text>`;
+  const left=x(a),right=x(b+1),top=y-h/2,bottom=y+h/2;
+  const label=part?activityFocus.segmentTitle(part):kind==='delay'?cgDigits(n.due.days)+' desde el fin original':'Propuesta original';
+  if(part){
+   const r=Math.min(2,h*.18,(right-left)/4);
+   const rect=`<rect data-${kind}="${n.id}" x="${left}" y="${top}" width="${right-left}" height="${h}" rx="${r}" fill="${fill}"><title>${label}</title></rect>`;
+   const caption=activityFocus.segmentLabel(part),font=Math.min(h*.75,12);
+   if(right-left<font*caption.length*.58+4)return rect;
+   return rect+`<text x="${(left+right)/2}" y="${y+font*.33}" text-anchor="middle" font-family="Arial,sans-serif" font-size="${font}" fill="${kind==='delay'?'#714e4c':'#23384d'}">${caption}</text>`;
   }
   // Keep the fills edge-to-edge, including on single-day and clipped segments.
   const border=Math.min(.9,h*.14),inset=border/2;
@@ -652,19 +658,18 @@ function cgDeadlineSVG(n,first,last,x,tracks){
    (end<=last?` M ${right-inset} ${top} V ${bottom}`:'');
   return `<rect data-${kind}="${n.id}" x="${left}" y="${top}" width="${right-left}" height="${h}" fill="${fill}"><title>${label}</title></rect><path d="${outline}" fill="none" stroke="${edge}" stroke-width="${border}"/>`;
  }
- const original=cgSeparatePlan(n)?segment(n.originalStart??n.start,n.original,'original',latest?'#dbe0e5':'#d8e3ef','#8da1b7'):'';
- const delay=segment(n.delayStart,n.delayEnd,'delay','#ecd6d2','#af807a');
- const current=latest?segment(latest.startDay??latest.day,latest.day,'current','#91b4df','#557cae'):'';
- return delay+original+current+cgProposalMarkers(n,first,last,x,tracks.markerY??y,h);
+ const markers=cgProposalMarkers(n,first,last,x,tracks.markerY??y,h);
+ if(latest){
+  const fills={original:'#dbe0e5',delay:'#ecd6d2',previous:'#b6cce6',current:'#91b4df'};
+  return cgRevisedSegments(n).map(p=>segment(p.start,p.end,p.kind,fills[p.kind],null,p)).join('')+markers;
+ }
+ const original=cgSeparatePlan(n)?segment(n.originalStart??n.start,n.original,'original','#d8e3ef','#8da1b7'):'';
+ return original+segment(n.delayStart,n.delayEnd,'delay','#ecd6d2','#af807a')+markers;
 }
 function cgProposalMarkers(n,first,last,x,y,h){
  const periods=n.periods??n.proposals;
- const lines=periods.filter(p=>Number.isFinite(p.startDay)&&p.startDay<=last&&p.day>=first).map(p=>{
-  const a=x(Math.max(p.startDay,first)),b=x(Math.min(p.day+1,last+1)),base=y+h*.7;
-  return `<path d="M ${a} ${base-2} V ${base} H ${b}" fill="none" stroke="#785c91" stroke-width=".8"><title>Propuesta ${p.number} · ${activityFocus.periodText(p)}</title></path>`;
- }).join('');
- const visible=periods.filter(p=>p.day>=first&&p.day<=last).sort((a,b)=>a.day-b.day||a.number-b.number);
- if(!visible.length)return lines;
+ const visible=periods.filter(p=>p.number>1&&p.day>=first&&p.day<=last).sort((a,b)=>a.day-b.day||a.number-b.number);
+ if(!visible.length)return '';
  const left=x(first),right=x(last+1);
  const radius=Math.min(7,Math.max(3.5,h*.59),(right-left)/(2*visible.length));
  const spacing=Math.min(2*radius+1,(right-left)/visible.length);
@@ -688,9 +693,9 @@ function cgProposalMarkers(n,first,last,x,y,h){
   }
   badges.push(`<g data-revised="${n.id}" data-proposal="${p.number}"><title>Propuesta ${p.number} · ${activityFocus.periodText(p)}</title><circle cx="${cx}" cy="${y}" r="${radius}" fill="#faf6ff" stroke="#764a9e" stroke-width=".9"/><text x="${cx}" y="${y+font*.33}" text-anchor="middle" font-family="Arial,sans-serif" font-weight="bold" font-size="${font}" fill="#542e81">${p.number}</text></g>`);
  }
- return lines+leaders.join('')+badges.join('');
+ return leaders.join('')+badges.join('');
 }
-const cgDeadlineLegend='<b style="color:#714e4c"><span style="display:inline-block;width:2.7mm;height:1.6mm;background:#ecd6d2;border:.5pt solid #af807a"></span> Retraso desde el fin original</b> · <b style="color:#663ba0">① Original · ② ③ … Reprogramaciones</b> · Gris: original · Rojo suave: retraso · Azul: propuesta vigente · CPM en pista propia cuando corresponde';
+const cgDeadlineLegend='<b style="color:#714e4c"><span style="display:inline-block;width:2.7mm;height:1.6mm;background:#ecd6d2;border:.5pt solid #af807a"></span> Retraso</b> · <b style="color:#663ba0">② ③ … Reprogramaciones</b> · Gris: original · Rojo suave: retraso · Azul: propuestas ajustadas · CPM en pista propia cuando corresponde';
 function cgPrintActivityName(n){return (n.bottleneck?'[!] ':'')+(n.t.title||'Actividad')}
 function cgLinkedChart(page,plan,h,detail){
  const L=cgLinkedLayout,rows=page.nodes,days=page.last-page.first+1;
@@ -714,7 +719,9 @@ function cgLinkedChart(page,plan,h,detail){
   const dated=hasDates&&a<=page.last&&b>=page.first;
   const middle=(L.firstX+L.lastX)/2;
   const tracks=cgRowTracks(n,y,h,Math.min(h*.47,17));
-  const from=Math.max(page.first,(cgSeparatePlan(n)?(n.originalStart??n.start):n.delayStart)??Infinity),to=Math.min(page.last,Math.max(n.delayEnd??-Infinity,cgLatestPeriod(n)?.day??-Infinity));
+  const parts=cgLatestPeriod(n)?cgRevisedSegments(n):null;
+  const from=Math.max(page.first,parts?parts[0].start:(cgSeparatePlan(n)?(n.originalStart??n.start):n.delayStart)??Infinity);
+  const to=Math.min(page.last,parts?parts.at(-1).end:n.delayEnd??-Infinity);
   const planBounds=from<=to?{left:x(from),right:x(to+1)}:null;
   return {id:n.id,milestone:!!n.milestone,rowY:y,y:tracks.scheduleY,tracks,planBounds,hasDates,half:tracks.scheduleH/2,dated,
    x1:dated?x(Math.max(a,page.first)):middle-48,
@@ -792,7 +799,7 @@ function cgLinkedChart(page,plan,h,detail){
   const sy=b.y;
   if(b.dated&&n.milestone){
    markup+=cgDiamondSVG(n,n.earlyStart??n.start,page.first,page.last,x,sy,b.half*2,color);
-  }else if(b.dated){
+  }else if(b.dated&&!b.tracks.shared){
    markup+=`<rect data-bar="${n.id}" x="${b.x1}" y="${sy-b.half}" width="${b.x2-b.x1}" height="${2*b.half}" fill="${color}"/>`;
    if(detail){
     const progress=Math.min(100,Math.max(0,Number(n.t.progress)||0));
@@ -847,9 +854,13 @@ function cgPrintPlan(result,visible=cgVisibleActivities(result)){
   const undated=start===null||end===null||end<start;
   const spans=cgPlanningSpans(n).map(s=>[s.start,s.end]);
   if(!undated)spans.push([start,end]);
-  if(cgSeparatePlan(n))spans.push([n.originalStart??n.start,n.original]);
-  if(n.delayStart!==null&&n.delayEnd!==null)spans.push([n.delayStart,n.delayEnd]);
-  for(const p of n.periods??n.proposals)if(p.day!==null)spans.push([p.startDay??p.day,p.day]);
+  if(cgLatestPeriod(n)){
+   for(const part of cgRevisedSegments(n))spans.push([part.start,part.end]);
+  }else{
+   if(cgSeparatePlan(n))spans.push([n.originalStart??n.start,n.original]);
+   if(n.delayStart!==null&&n.delayEnd!==null)spans.push([n.delayStart,n.delayEnd]);
+  }
+  for(const p of n.periods??n.proposals)if(p.number>1&&p.day!==null)spans.push([p.day,p.day]);
   for(const [a,b] of spans){first=Math.min(first,a);last=Math.max(last,b)}
   return {n,spans,undated};
  });
@@ -921,7 +932,7 @@ function printCriticalGanttPdf({result:cpm,items,scopeLabel,showLinks,sheets}){
      const progress=Math.max(0,Math.min(100,Number(n.t.progress)||0));
      const tracks=cgRowTracks(n,14,28,17);
      const barTop=(tracks.scheduleY-tracks.scheduleH/2)*100/28,barHeight=tracks.scheduleH*100/28;
-     const rectHTML=rect&&!n.milestone?`<div class="cp-bar ${n.delayStart!==null&&n.delayStart===b+1&&!rect.continuedRight?'cp-joined':''} ${cls} ${rect.continuedLeft?'cp-carry-in':''} ${rect.continuedRight?'cp-carry-out':''}" style="top:${barTop}%;height:${barHeight}%;left:${rect.left}%;width:${rect.width}%"><span class="cp-fill" style="width:${progress}%"></span></div>`:'';
+     const rectHTML=rect&&!n.milestone&&!tracks.shared?`<div class="cp-bar ${n.delayStart!==null&&n.delayStart===b+1&&!rect.continuedRight?'cp-joined':''} ${cls} ${rect.continuedLeft?'cp-carry-in':''} ${rect.continuedRight?'cp-carry-out':''}" style="top:${barTop}%;height:${barHeight}%;left:${rect.left}%;width:${rect.width}%"><span class="cp-fill" style="width:${progress}%"></span></div>`:'';
      const note=n.duration===null?'<span class="cp-nodate">Sin fechas válidas</span>':'';
      const at=day=>(day-start)*28;
      const overlays=cgDeadlineSVG(n,start,end,at,tracks)+cgPlanningSVG(n,start,end,at,14,28)
@@ -1045,7 +1056,7 @@ function printCriticalOverview({result,items,scopeLabel,showLinks,first,last,she
     const a=startOf(n),b=endOf(n),valid=a!==null&&b!==null&&b>=a;
     const color=!n.included?'#718096':n.critical?'#ab2639':'#357cb4';
     const tracks=cgRowTracks(n,y+rowHeight*.5,rowHeight,rowHeight*.50);
-    const bar=valid&&n.milestone?cgDiamondSVG(n,a,first,last,chartX,tracks.scheduleY,tracks.scheduleH,color):valid?`<rect data-bar="${n.id}" x="${chartX(a)}" y="${tracks.scheduleY-tracks.scheduleH/2}" width="${chartX(b+1)-chartX(a)}" height="${tracks.scheduleH}" fill="${color}"/>`:label(left+5,baseline,'Sin fechas válidas',font,width);
+    const bar=valid&&n.milestone?cgDiamondSVG(n,a,first,last,chartX,tracks.scheduleY,tracks.scheduleH,color):valid?(tracks.shared?'':`<rect data-bar="${n.id}" x="${chartX(a)}" y="${tracks.scheduleY-tracks.scheduleH/2}" width="${chartX(b+1)-chartX(a)}" height="${tracks.scheduleH}" fill="${color}"/>`):label(left+5,baseline,'Sin fechas válidas',font,width);
     const boundary=(j===0||cgCategory(rows[j-1])!==cgCategory(n));
     return `<g data-activity="${n.id}">${boundary?`<line x1="0" x2="1400" y1="${y}" y2="${y}" stroke="#587593" stroke-width="1.5"/>`:'' }<line x1="0" x2="1400" y1="${y+rowHeight}" y2="${y+rowHeight}" stroke="#dce3e9"/>`+
      label(1,baseline,n.id,font,32)+label(36,baseline,cgCategory(n),font,183)+

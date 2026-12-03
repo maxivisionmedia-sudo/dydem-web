@@ -49,6 +49,40 @@
  function periods(due){
   return due.proposals.length?[{number:1,start:due.originalStart,date:due.original},...due.proposals]:[];
  }
+ // Use inclusive calendar days. A newer proposal takes over on its recorded start.
+ function proposalSegments(periods,delayUntil,closed=false){
+  const proposals=[];
+  let nextStart=Infinity;
+  for(let i=periods.length-1;i>=0;i--){
+   const p=periods[i],start=p.startDay??p.day,end=Math.min(p.day,nextStart-1);
+   if(!Number.isFinite(start)||!Number.isFinite(end)||end<start)continue;
+   const kind=i===periods.length-1?'current':p.number===1?'original':'previous';
+   proposals.push({start,end,kind,period:p});
+   nextStart=start;
+  }
+  const result=[];
+  for(const part of proposals.reverse()){
+   const previous=result.at(-1);
+   if(previous){
+    const start=previous.end+1;
+    // Without a known restart, show only the recorded delay. Never infer a start from a due date.
+    const end=closed||part.period.startDay==null?Math.min(part.start-1,delayUntil??-Infinity):part.start-1;
+    if(end>=start)result.push({start,end,kind:'delay'});
+   }
+   result.push(part);
+  }
+  return result;
+ }
+ function segmentLabel(part){
+  if(part.kind==='delay')return 'Retraso';
+  if(part.kind==='original')return 'Propuesta original';
+  return (part.period.startDay==null?'Fin de propuesta ':'Propuesta ')+part.period.number;
+ }
+ function segmentTitle(part){
+  if(part.period)return segmentLabel(part)+' · '+periodText(part.period);
+  const iso=day=>new Date(day*86400000).toISOString().slice(0,10);
+  return 'Retraso entre propuestas · '+periodText({start:iso(part.start),date:iso(part.end)});
+ }
  function periodText(p){
   const format=d=>d.split('-').reverse().join('/');
   return (p.start?format(p.start):'Inicio sin registrar')+' – '+format(p.date);
@@ -72,7 +106,7 @@
   if(filter==='closure')return closure(t);
   return true;
  }
- const api=Object.freeze({historyFields,periods,periodText,validatePeriod,filters,progress,finished,workDone,validDate,todayISO,firstProposalDate,closure,deadline,overdue,stage,matchesSearch,matchesFilter});
+ const api=Object.freeze({historyFields,periods,proposalSegments,segmentLabel,segmentTitle,periodText,validatePeriod,filters,progress,finished,workDone,validDate,todayISO,firstProposalDate,closure,deadline,overdue,stage,matchesSearch,matchesFilter});
  if(typeof module==='object'&&module.exports)module.exports=api;
  else root.DydemActivityFocus=api;
 })(typeof globalThis==='undefined'?this:globalThis);
