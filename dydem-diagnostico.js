@@ -6,13 +6,15 @@ function bnSource(){
  return {rows,config,result:computeCriticalCPM(rows,config),fingerprint:bottleneckFingerprint(rows,config)};
 }
 function bnOpen(id){
- if(!criticalMode||!isAdmin())return;
+ if(!criticalMode||!isAdmin()||bottleneckSession?.busy)return;
  if(hasUnsavedCriticalDraft()){syncState('Guarda o descarta la edición de dependencias para diagnosticar el programa vigente.');return}
  const source=bnSource(),d=bottleneckDiagnosis(source.result,id);
  if(!d.target)return;
  bottleneckSession={id,account:currentAccount,source,diagnosis:d,busy:false,trial:null};
  $('bn-form').reset();$('bn-form').hidden=true;$('bn-preview').hidden=true;$('bn-status').textContent='';
- bnOverview();$('bn-dialog').showModal();
+ bnOverview();
+ if(!$('bn-dialog').open)$('bn-dialog').showModal();
+ else{$('bn-title').focus();$('bn-dialog').scrollTop=0}
 }
 function bnDrivers(d,result){
  if(!d.target?.included)return 'La entrega está excluida del cálculo.';
@@ -37,7 +39,7 @@ function bnOverview(){
   }
  }
  const fact=(label,value)=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>';
- let html='<dl class="bn-metrics">'+fact('Fin pronosticado',forecast)+(Number.isFinite(n.target)?fact('Objetivo',planFmt(n.target)):'')+
+ let html=bnImpact(n,r)+'<dl class="bn-metrics">'+fact('Fin pronosticado',forecast)+(Number.isFinite(n.target)?fact('Objetivo',planFmt(n.target)):'')+
   (Number.isFinite(n.forecastResume)?fact('Primera jornada pendiente',planFmt(n.forecastResume)):'')+'</dl>'+extra+
   '<p class="bn-cause">'+esc(bnDrivers(d,r))+'</p>'+(explanation?'<p>'+esc(explanation)+'</p>':'');
  if(d.drivers.length+d.other.length){
@@ -56,6 +58,23 @@ function bnOverview(){
  }
  if(obstacles.length)html+='<details><summary>Bloqueos y coincidencias de cuadrilla ('+obstacles.length+')</summary><ul>'+obstacles.map(v=>'<li>'+esc(v)+'</li>').join('')+'</ul></details>';
  $('bn-overview').innerHTML=html;$('bn-simulate').hidden=!n.included||bottleneckClosed(n);
+}
+function bnImpact(node,result){
+ const signal=node.bottleneck;
+ if(!signal)return '';
+ const reasons=[];
+ if(signal.deliveries.length>1)reasons.push('Su fecha condiciona '+signal.deliveries.length+' actividades.');
+ if(signal.overdue)reasons.push('Su propuesta de terminación vigente ya venció.');
+ if(signal.blocked)reasons.push('Tiene bloqueos abiertos.');
+ const items=signal.deliveries.map(edge=>{
+  const child=result.byId.get(edge.id),notes=[];
+  if(edge.shared)notes.push('Otra predecesora también determina la fecha.');
+  if(edge.pastCommitment)notes.push('El fin pronosticado ('+planFmt(child.forecastEnd)+') rebasa '+(child.target!==null?'el objetivo':'la propuesta vigente')+' del '+planFmt(edge.commitment)+'.');
+  if(child.forecastPartial)notes.push('Pronóstico parcial por dependencias sin datos.');
+  return '<li><button type="button" class="bn-delivery-link" data-bottleneck="'+child.id+'">'+esc(bnName(child))+'</button><small>'+esc(notes.join(' '))+'</small></li>';
+ }).join('');
+ return '<section class="bn-impact"><h3>Por qué se resalta esta actividad</h3>'+
+  (reasons.length?'<p>'+esc(reasons.join(' '))+'</p>':'')+'<p>Abre una actividad afectada para revisar su entrega.</p><ul>'+items+'</ul></section>';
 }
 function bnSubjects(){
  const s=bottleneckSession,d=s.diagnosis;

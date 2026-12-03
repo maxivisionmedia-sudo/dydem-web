@@ -3,6 +3,7 @@ let obraRecords=[],obraRecordOwner=null,obraReadGeneration=0,obraReady=false;
 let chosenBaseline='',displayBaseline=true;
 const planRecords=kind=>obraRecords.filter(r=>r.kind===kind);
 const planShowBaseline=()=>displayBaseline;
+const openIssues=t=>(t.fieldPlan?.blockers||[]).filter(i=>i.status!=='closed');
 const calendarDefaults={week:[1,2,3,4,5,6,0],closed:[]};
 let obraCalendar=calendarDefaults;
 function clearObraRecords(){
@@ -86,7 +87,7 @@ function computeObraSchedule(rows,configuration){
   return {id,t,conf,due,original,revised,start,end,natural,duration,milestone,target,baseline,rules:f.rules||{},
    delayStart:due.days?original+1:null,delayEnd:cgDateDay(due.until),proposals:due.proposals.map(p=>({...p,day:cgDateDay(p.date)})),
    included:conf.included!==false,predecessors:[...(conf.predecessors||[])].map(Number),successors:[],effectiveDependencies:[],
-   earlyStart:null,earlyEnd:null,lateStart:null,lateEnd:null,slack:null,critical:false,forecastStart:null,forecastEnd:null,forecastFloor:null,forecastResume:null,remaining:null};
+   earlyStart:null,earlyEnd:null,lateStart:null,lateEnd:null,slack:null,critical:false,forecastStart:null,forecastEnd:null,forecastFloor:null,forecastResume:null,remaining:null,bottleneck:null,forecastPartial:false};
  });
  const byId=new Map(all.map(n=>[n.id,n]));
  for(const p of all){
@@ -108,6 +109,7 @@ function computeObraSchedule(rows,configuration){
  const degrees=new Map(scheduled.map(n=>[n.id,n.effectiveDependencies.length]));
  const ready=scheduled.filter(n=>degrees.get(n.id)===0).sort((a,b)=>a.start-b.start||a.id-b.id);
  const ordered=[];
+ const constrainedBy=new Map();
  for(let i=0;i<ready.length;i++){
   const n=ready[i],done=!!n.due.actual||activityFocus.workDone(n.t)||activityFocus.finished(n.t);
   n.earlyStart=alignWork(n.start,1,n.natural);
@@ -116,6 +118,7 @@ function computeObraSchedule(rows,configuration){
    n.earlyStart=Math.max(n.earlyStart,planEdgeStart(n,id,p.earlyStart,p.earlyEnd));
   }
   n.earlyEnd=scheduledEnd(n,n.earlyStart);
+  n.forecastPartial=n.predecessors.length!==n.effectiveDependencies.length||n.effectiveDependencies.some(id=>nodes.get(id).forecastPartial);
   // Actual completion controls the forecast. The approved schedule remains comparable.
   if(done){
    n.forecastStart=n.start;n.forecastEnd=cgDateDay(n.due.actual)??Math.min(n.earlyEnd,today);
@@ -126,17 +129,38 @@ function computeObraSchedule(rows,configuration){
    n.remaining=remaining;
    n.forecastFloor=alignWork(Math.max(today,n.start),1,n.natural);
    let resume=n.forecastFloor;
+   const drivers=[];
    for(const id of n.effectiveDependencies){
     const p=nodes.get(id);
-    resume=Math.max(resume,planEdgeStart(n,id,p.forecastStart,p.forecastEnd,remaining));
+    const release=planEdgeStart(n,id,p.forecastStart,p.forecastEnd,remaining);
+    if(release<resume)continue;
+    if(release>resume){drivers.length=0;resume=release}
+    // A finished job or an already recorded start cannot slip in the future.
+    const rule=n.rules[id]||defaultPlanRule;
+    const fixedStart=rule.type[0]==='S'&&activityFocus.progress(p.t)>0&&p.start<=today;
+    if(p.forecastResume!==null&&!fixedStart)drivers.push(id);
    }
    n.forecastResume=resume;
    n.forecastStart=pct>0&&n.start<today?n.start:resume;n.forecastEnd=scheduledEnd(n,resume,remaining);
+   const commitment=n.target??cgDateDay(n.due.current);
+   const pastCommitment=commitment!==null&&n.forecastEnd>commitment;
+   for(const id of drivers){
+    if(!constrainedBy.has(id))constrainedBy.set(id,[]);
+    constrainedBy.get(id).push({id:n.id,shared:drivers.length>1,pastCommitment,commitment});
+   }
   }
   ordered.push(n);
   for(const id of n.successors){degrees.set(id,degrees.get(id)-1);if(!degrees.get(id))ready.push(nodes.get(id))}
  }
  const cyclic=ordered.length!==scheduled.length;
+ let bottleneckCount=0;
+ for(const [id,deliveries] of constrainedBy){
+  const n=nodes.get(id),overdue=n.due.canAppend,blocked=openIssues(n.t).length>0;
+  if(overdue||blocked||deliveries.length>1||deliveries.some(d=>d.shared||d.pastCommitment)){
+   n.bottleneck={deliveries,overdue,blocked};
+   bottleneckCount++;
+  }
+ }
  const finish=ordered.length?Math.max(...ordered.map(n=>n.earlyEnd)):null;
  if(!cyclic&&finish!==null){
   for(const n of ordered.slice().reverse()){
@@ -162,6 +186,6 @@ function computeObraSchedule(rows,configuration){
  }
  const span=all.flatMap(n=>[n.start,n.end,n.earlyStart,n.earlyEnd,n.forecastStart,n.forecastEnd,n.target,n.delayStart,n.delayEnd,...(planShowBaseline()?[n.baseline?.start,n.baseline?.end]:[]),...n.proposals.map(p=>p.day)]).filter(Number.isFinite);
  const start=span.length?Math.min(...span):today;
- return {all,byId,selected,scheduled,ordered,cyclic,links,missingLinks,criticalCount:scheduled.filter(n=>n.critical).length,
+ return {all,byId,selected,scheduled,ordered,cyclic,links,missingLinks,bottleneckCount,criticalCount:scheduled.filter(n=>n.critical).length,
   omittedDates:selected.length-scheduled.length,finish,start,last:Math.max(start+27,...span),provisional:!links||!!missingLinks||scheduled.length!==selected.length||cyclic};
 }

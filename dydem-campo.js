@@ -1,7 +1,6 @@
 const obraUI={tab:'calendar',activity:null,revision:null,recordVersion:null,blocker:null,category:'',epoch:0,busy:false};
 const planFmt=day=>Number.isFinite(day)?shortDate(cgISO(day)):'Sin fecha';
 const planCurrency=new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'});
-const openIssues=t=>(t.fieldPlan?.blockers||[]).filter(i=>i.status!=='closed');
 const crewKey=v=>String(v||'').trim().normalize('NFKC').toLocaleLowerCase('es-MX');
 const planRecord=(kind,key)=>planRecords(kind).find(r=>r.key===key);
 const obraButton=(cmd,label,extra='')=>'<button type="button" class="btn secondary" data-obra="'+cmd+'" '+extra+'>'+esc(label)+'</button>';

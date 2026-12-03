@@ -257,3 +257,66 @@ actualCase('Una actividad excluida intermedia no permite crear un ciclo',()=>{
  const source={rows,config,result:schedule(rows,config)};
  assert.throws(()=>context.bottleneckScenario(source,1,{kind:'relation',peer:3,type:'FS',lag:0}),/ciclo/i);
 });
+
+test('El resaltado distingue un cuello compartido de una cadena sana o una actividad retrasada aislada',()=>{
+ const rows=[activity(1,4,6),activity(2,4,7,{remaining:1}),activity(3,4,7,{remaining:1}),activity(4,'2026-11-01','2026-11-20')];
+ const branch=configs({2:[1],3:[1]});
+ const r=schedule(rows,branch);
+ assert.deepEqual(Array.from(r.byId.get(1).bottleneck.deliveries,e=>e.id),[2,3]);
+ assert.equal(r.bottleneckCount,1);
+ assert.equal(schedule(rows,configs({2:[1]})).bottleneckCount,0);
+ assert.equal(schedule(rows,configs({2:[1],3:[1]},[3])).bottleneckCount,0);
+});
+
+test('El objetivo y la propuesta vigente se respetan al identificar una entrega comprometida',()=>{
+ const rows=[activity(1,4,6),activity(2,4,5,{remaining:1}),activity(3,4,10)];
+ const conf=configs({2:[1]});
+ let r=schedule(rows,conf);assert.equal(r.bottleneckCount,1);
+ const edge=r.byId.get(1).bottleneck.deliveries[0];assert(edge.pastCommitment);assert.equal(iso(edge.commitment),date(5));
+ rows[1].data.revisedEnd=date(9);
+ assert.equal(schedule(rows,conf).bottleneckCount,0);
+ rows[1].data.fieldPlan.target=date(6);
+ assert.equal(schedule(rows,conf).bottleneckCount,1);
+ rows[1].data.start=date(8); // The child's own start now governs its remaining work.
+ assert.equal(schedule(rows,conf).bottleneckCount,0);
+});
+
+test('El empate identifica ambas predecesoras aunque pertenezcan a rubros diferentes',()=>{
+ const rows=[activity(1,4,6),activity(2,4,6,{}, {workCategory:'HVAC'}),activity(3,4,10,{remaining:1}),activity(4,4,5)];
+ const r=schedule(rows,configs({3:[1,2,4]}));
+ assert.equal(r.bottleneckCount,2);
+ assert(r.byId.get(1).bottleneck.deliveries[0].shared);
+ assert(r.byId.get(2).bottleneck.deliveries[0].shared);
+ assert.equal(r.byId.get(4).bottleneck,null);
+});
+
+test('El bloqueo o vencimiento solo resalta trabajos que aún condicionan otra actividad',()=>{
+ const conf=configs({2:[1]});
+ const rows=[activity(1,3,4,{blockers:[{status:'open'}]}),activity(2,3,10,{remaining:1})];
+ assert(schedule(rows,conf).byId.get(1).bottleneck.blocked);
+ rows[0].data.fieldPlan.blockers[0].status='closed';
+ assert.equal(schedule(rows,conf).bottleneckCount,0);
+ rows[0]=activity(1,'2026-11-25','2026-12-01',{remaining:2});
+ assert(schedule(rows,conf).byId.get(1).bottleneck.overdue);
+ rows[0].data.progress=100;rows[0].data.workCompletedDate=date(3);
+ assert.equal(schedule(rows,conf).bottleneckCount,0);
+});
+
+test('Una dependencia sobre un inicio registrado o una entrega terminada no genera alerta',()=>{
+ const rows=[activity(1,'2026-11-30',5,{remaining:3},{progress:50}),activity(2,3,4,{rules:{1:{type:'SS',lag:7}}}),activity(3,3,4,{rules:{1:{type:'SF',lag:8}}})];
+ const conf=configs({2:[1],3:[1]});
+ assert.equal(schedule(rows,conf).bottleneckCount,0);
+ rows[1].data.fieldPlan.rules[1]={type:'FF',lag:3};
+ assert.equal(schedule(rows,conf).bottleneckCount,1);
+ rows[1].data.progress=100;rows[1].data.workCompletedDate=date(3);
+ assert.equal(schedule(rows,conf).bottleneckCount,0);
+});
+
+test('Las alertas respetan los cierres del calendario y señalan un pronóstico incompleto',()=>{
+ const rows=[activity(1,4,6,{natural:true}),activity(2,3,7,{remaining:1}),activity(3,'','')];
+ const r=schedule(rows,configs({2:[1,3]}),calendar);
+ assert.equal(iso(r.byId.get(2).forecastEnd),date(8));
+ assert.equal(r.byId.get(2).forecastPartial,true);
+ assert.equal(r.bottleneckCount,1);
+ assert.equal(schedule(rows,configs({1:[2],2:[1]})).bottleneckCount,0);
+});
