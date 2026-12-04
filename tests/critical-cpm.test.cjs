@@ -138,3 +138,18 @@ test('El punto del Gantt distingue obra al 100% del cierre final y usa el avance
  assert.equal(states({progress:100,steps:[true,true,true,true,true,true,false]}),built);
  assert.equal(states({steps:[true,true,true,true,true,true,true]}),finished);
 });
+
+test('El PDF reserva sitio para los rubros de la hoja más llena y fija una escala para todas',()=>{
+ const ctx=vm.createContext({cgCategory:n=>n.category,activityFocus:env.activityFocus});
+ vm.runInContext(source.slice(source.indexOf('function cgLatestPeriod('),source.indexOf('function cgRowTracks(')),ctx);
+ vm.runInContext(source.slice(source.indexOf('const cgPrintWidthMm='),source.indexOf('function cgLinkedChart(')),ctx);
+ const rows=Array.from({length:70},(_,i)=>({id:i,category:i<35?'HVAC':'Rubro '+i,delayStart:null}));
+ rows[0]={...rows[0],originalStart:1,start:1,original:10,end:10,earlyStart:5,earlyEnd:14,delayStart:11,delayEnd:12};
+ const sheets=[{nodes:rows.slice(0,35)},{nodes:rows.slice(35)}];
+ const overview=ctx.cgPrintDimensions(sheets,rows,false);
+ assert.equal(overview.barMm,overview.rowMm*.30);
+ assert(overview.rowMm<8 && (35+35/2)*overview.rowMm<=154.00001);
+ assert.deepEqual(ctx.cgPrintDimensions(sheets.slice().reverse(),rows,false),overview);
+ const detail=ctx.cgPrintDimensions(sheets,rows,true);
+ assert.equal(detail.rowMm,8);assert.equal(detail.barMm,2.4);
+});

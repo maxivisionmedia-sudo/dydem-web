@@ -660,7 +660,7 @@ function cgSchedulePlacement(n){
  return occupied?'stacked':'inline';
 }
 function cgPrintBarHeight(rows,rowHeight,usual){
- // Use one scale throughout the sheet, even for rows with a second track.
+ // Reserve room for the most demanding activity in the entire export.
  if(rows.some(n=>cgSchedulePlacement(n)==='stacked'))return Math.min(usual,rowHeight*.30);
  if(rows.some(n=>cgLatestPeriod(n)))return Math.min(usual,rowHeight*.46);
  return usual;
@@ -745,20 +745,32 @@ function cgPrintBarDot(n,left,right,y,height){
 }
 const cgPrintWorkKey=Object.values(cgWorkStates).map(state=>`<span style="white-space:nowrap"><b style="color:${state.color}">●</b> ${state.label}</span>`).join('　');
 function cgPrintActivityName(n){return (n.bottleneck?'[!] ':'')+(n.t.title||'Actividad')}
-function cgLinkedChart(page,plan,h,detail){
+const cgPrintWidthMm=283,cgOverviewHeightMm=164;
+function cgPrintDimensions(sheets,items,detail){
+ let rowMm=8;
+ if(!detail){
+  // Both panorama variants use the same density. Each rubro heading takes half a row.
+  for(const {nodes} of sheets){
+   const groups=nodes.filter((n,i)=>i===0||cgCategory(nodes[i-1])!==cgCategory(n)).length;
+   const slots=nodes.length+groups/2;
+   if(slots)rowMm=Math.min(rowMm,(cgOverviewHeightMm-10)/slots);
+  }
+ }
+ return {rowMm,barMm:cgPrintBarHeight(items,rowMm,Math.min(3,rowMm/2))};
+}
+function cgLinkedChart(page,plan,dimensions,detail){
  const L=cgLinkedLayout,rows=page.nodes,days=page.last-page.first+1;
+ const unitsPerMm=L.width/cgPrintWidthMm;
+ const h=dimensions.rowMm*unitsPerMm,barHeight=dimensions.barMm*unitsPerMm;
  const measure=document.createElement('canvas').getContext('2d');
  const label=(...args)=>cgPrintLinkLabel(measure,...args);
  const x=day=>L.firstX+(day-page.first)*(L.lastX-L.firstX)/days;
- const top=L.header,height=top+Math.max(rows.length,1)*h+4;
+ const top=L.header;
  const groupStarts=rows.map((n,i)=>!detail&&(i===0||cgCategory(rows[i-1])!==cgCategory(n)));
- const groupCount=groupStarts.filter(Boolean).length;
- const groupHeight=Math.min(17,h*.90);
- // Even a sheet containing only new rubros must leave room for the activity rows.
- const headingHeight=Math.min(groupHeight,Math.max(0,(height-top-4)/(rows.length+groupCount||1))*.92);
- if(rows.length)h=(height-top-4-groupCount*headingHeight)/rows.length;
+ const headingHeight=h/2;
+ const height=top+Math.max(rows.length,1)*h+groupStarts.filter(Boolean).length*headingHeight+4;
+ const viewHeight=detail?height:cgOverviewHeightMm*unitsPerMm;
  const font=Math.min(14,h*.72),band=detail?19:17;
- const barHeight=cgPrintBarHeight(rows,h,Math.min(h*.47,17));
  let cursor=top;
  const bars=rows.map((n,i)=>{
   if(groupStarts[i])cursor+=headingHeight;
@@ -859,8 +871,9 @@ function cgLinkedChart(page,plan,h,detail){
      markup+=`<path d="M ${cx-1} ${sy+3} l 2 -6 m 1 6 l 2 -6" stroke="white" fill="none"/>`;
    }
   }else if(!b.hasDates){
-   markup+=`<rect data-undated="${n.id}" x="${b.x1}" y="${y-h*.38}" width="${b.x2-b.x1}" height="${h*.76}" rx="2" stroke="#9c895b" fill="#fff8df"/>`+
-    label((b.x1+b.x2)/2,baseline,'Sin fechas',font,90,{center:true});
+   const size=Math.min(font,barHeight*.82);
+   markup+=`<rect data-undated="${n.id}" x="${b.x1}" y="${sy-b.half}" width="${b.x2-b.x1}" height="${barHeight}" rx="2" fill="#fff8df"/>`+
+    label((b.x1+b.x2)/2,sy+size*.34,'Sin fechas',size,90,{center:true});
   }
   markup+=cgDeadlineSVG(n,page.first,page.last,x,b.tracks)+cgPlanningSVG(n,page.first,page.last,x,y,h);
   if(b.dated&&!b.carryOut)markup+=cgPrintBarDot(n,b.x1,b.x2,sy,b.half*2);
@@ -886,7 +899,7 @@ function cgLinkedChart(page,plan,h,detail){
   }
   return `<g data-activity="${n.id}">${markup}</g>`;
  }).join('');
- return `<svg class="cg-linked-chart" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${L.width} ${height}" preserveAspectRatio="xMinYMin meet" font-family="Arial, sans-serif" aria-label="Gantt con predecesoras y sucesoras"><rect width="${L.width}" height="${height}" fill="white"/><rect x="${L.labelsEnd}" width="${L.inPort-L.labelsEnd}" height="${height}" fill="#edf5fb"/><rect x="${L.outPort}" width="${L.width-L.outPort}" height="${height}" fill="#fff3e6"/>${calendar}${ticks.join('')}${headers}${body}${cgPrintDirectPaths(plan.local,bars,plan.rows,h)}${rows.length?'':label(5,top+20,'No hay actividades en este periodo con los filtros actuales.',14,600)}</svg>`;
+ return `<svg class="cg-linked-chart" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${L.width} ${viewHeight}" preserveAspectRatio="xMinYMin meet" font-family="Arial, sans-serif" aria-label="Gantt con predecesoras y sucesoras"><rect width="${L.width}" height="${height}" fill="white"/><rect x="${L.labelsEnd}" width="${L.inPort-L.labelsEnd}" height="${height}" fill="#edf5fb"/><rect x="${L.outPort}" width="${L.width-L.outPort}" height="${height}" fill="#fff3e6"/>${calendar}${ticks.join('')}${headers}${body}${cgPrintDirectPaths(plan.local,bars,plan.rows,h)}${rows.length?'':label(5,top+20,'No hay actividades en este periodo con los filtros actuales.',14,600)}</svg>`;
 }
 
 const cgPlanLegend='[!] Posible cuello de botella · ◆ Hito · Gris: línea base · Verde discontinua: pronóstico · Triángulo ocre: objetivo';
@@ -954,6 +967,8 @@ function cgUpdatePrintSummary(plan){
  $('critical-print-summary').textContent=[scopeLabel,count,categories,pages,showLinks?'Con flechas':'Sin flechas'].join(' · ')+help;
 }
 function printCriticalGanttPdf({result:cpm,items,scopeLabel,showLinks,sheets}){
+ const dimensions=cgPrintDimensions(sheets,items,true);
+ const thickness=dimensions.barMm*28/dimensions.rowMm;
  const DAY=cgPrintDays;
  const today=cgDateDay(activityFocus.todayISO());
  const percent=x=>(x*100/DAY).toFixed(5);
@@ -979,7 +994,6 @@ function printCriticalGanttPdf({result:cpm,items,scopeLabel,showLinks,sheets}){
      return `<div style="${typeof planIsWorkDay==='function'&&!planIsWorkDay(day)&&!todayFlag?'background:#e5e6e9':''}" class="cp-date ${Math.floor(i/7)%2?'cp-light':'cp-shade'} ${todayFlag?'cp-date-today':''}">${dateLabel(day).slice(0,2)}</div>`;
     }).join('');
     const bg=Array.from({length:DAY},(_,i)=>`<span class="cp-cell ${Math.floor(i/7)%2?'cp-light':'cp-shade'} ${i%7===0?'cp-boundary':''}"></span>`).join('');
-    const thickness=cgPrintBarHeight(nodes,28,17);
     const rows=nodes.map(n=>{
      const a=n.included&&n.earlyStart!==null?n.earlyStart:n.start,b=n.included&&n.earlyEnd!==null?n.earlyEnd:n.end;
      const rect=range(a,b,start);
@@ -1002,7 +1016,7 @@ function printCriticalGanttPdf({result:cpm,items,scopeLabel,showLinks,sheets}){
     return `<div class="cp-chart"><div class="cp-header"><div class="cp-caption">RUBRO · ANEXO · ACTIVIDAD · DEPENDENCIAS</div>
      <div class="cp-calendar"><div class="cp-weeks">${weeks}</div><div class="cp-dates">${dates}</div></div></div><div class="cp-rows">${rows}</div></div>`;
    };
-   const chart=plan?cgLinkedChart(sheet,plan,42,true):plainChart();
+   const chart=plan?cgLinkedChart(sheet,plan,dimensions,true):plainChart();
    const partial=groups>1?` · Grupo ${group+1} de ${groups}`:'';
    const warning=cpm.cyclic?'Advertencia: hay dependencias circulares.':cpm.provisional?'Cálculo provisional: verifica fechas y dependencias.':'Ruta crítica calculada por CPM.';
    return `<section class="cp-sheet${plan?' cp-with-links':''}">
@@ -1025,13 +1039,13 @@ function printCriticalGanttPdf({result:cpm,items,scopeLabel,showLinks,sheets}){
  @page{size:A4 landscape;margin:7mm}
  *{box-sizing:border-box;-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
  html,body{margin:0!important;padding:0!important;font-family:Arial,Helvetica,sans-serif;color:#22344e;background:#fff!important}
- .cp-sheet{width:283mm;height:196mm;overflow:hidden;position:relative;page-break-inside:avoid;break-inside:avoid;background:white}
+ .cp-sheet{width:${cgPrintWidthMm}mm;height:196mm;overflow:hidden;position:relative;page-break-inside:avoid;break-inside:avoid;background:white}
  .cp-sheet:not(:last-child){page-break-after:always;break-after:page}
  .cp-heading{height:18mm;display:flex;justify-content:space-between;align-items:flex-start;gap:5mm}
  .cp-heading h1{font-size:15pt;margin:.5mm 0 1mm}.cp-heading p{font-size:9pt;margin:0}
  .cp-heading aside{text-align:right;font-size:8pt;max-width:100mm;color:#536781;line-height:1.55}
  .cp-metrics{height:9mm;border-bottom:.6px solid #9cacc0;font-size:8.5pt;color:#33557b;padding:2mm 0}
- .cp-chart{margin-top:6mm;border:1px solid #b2c2d5;overflow:hidden}
+ .cp-chart{margin-top:3mm;border:1px solid #b2c2d5;overflow:hidden}
  .cp-header,.cp-row{display:grid;grid-template-columns:80mm minmax(0,1fr)}
  .cp-header{height:17mm;border-bottom:1px solid #7c93b0}
  .cp-caption{font-size:8.3pt;font-weight:700;background:#edf4fc;padding:5mm 2mm;border-right:1px solid #8ca0b9}
@@ -1042,10 +1056,11 @@ function printCriticalGanttPdf({result:cpm,items,scopeLabel,showLinks,sheets}){
  .cp-date{text-align:center;padding:2.2mm 0;font-size:6.7pt;border-right:.5px solid #bac8d6}
  .cp-date-today{background:#70dbad!important}
  .cp-rows{width:100%;position:relative}
- .cp-with-links .cg-linked-chart{display:block;width:100%;height:auto;max-height:147mm;margin:4mm 0 0}
+ .cp-with-links .cg-linked-chart{display:block;width:100%;height:auto;margin:4mm 0 0}
  .cp-with-links .cp-footer{height:auto;bottom:1mm}
- .cp-row{height:8mm;position:relative;break-inside:avoid;border-bottom:.4px solid #cbd7e3}
- .cp-label{overflow:hidden;background:#fafcff;display:flex;flex-direction:column;justify-content:center;padding:.5mm 1.2mm;border-right:1px solid #acbbcd}
+ .cp-row{height:${dimensions.rowMm}mm;grid-template-rows:minmax(0,1fr);position:relative;break-inside:avoid}
+ .cp-row::after{content:"";position:absolute;inset:auto 0 0;border-bottom:.4px solid #cbd7e3}
+ .cp-label{overflow:hidden;background:#fafcff;display:flex;flex-direction:column;justify-content:center;padding:0 1.2mm;border-right:1px solid #acbbcd}
  .cp-label b{font-size:7.3pt;line-height:1.12;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
  .cp-label .cp-name{font-size:7.1pt;line-height:1.15;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
  .cp-label .cg-work-dot{display:inline-block;width:calc(1.8mm + 5px);height:calc(1.8mm + 5px);border-radius:50%;background:var(--work-color);vertical-align:middle}
@@ -1093,8 +1108,9 @@ function printCriticalOverview({result,items,scopeLabel,showLinks,first,last,she
  const monday=first+(8-new Date(first*CG_DAY_MS).getUTCDay())%7;
  for(let day=monday;day<=last;day+=stride)ticks.push(day);
  const titleX=224;
- const rowsPerPage=Math.ceil(items.length/pages);
- const rowHeight=Math.min(29,810/rowsPerPage),font=Math.min(14,rowHeight*.72);
+ const dimensions=cgPrintDimensions(pageRows,items,false),unitsPerMm=1400/cgPrintWidthMm;
+ const rowHeight=dimensions.rowMm*unitsPerMm,barHeight=dimensions.barMm*unitsPerMm;
+ const font=Math.min(14,rowHeight*.72);
  const plans=showLinks?cgPrintRelations(pageRows,result.all):null;
  const sheets=pageRows.map((page,i)=>{
   const {begin,end,nodes:rows}=page,plan=plans?.[i];
@@ -1108,7 +1124,6 @@ function printCriticalOverview({result,items,scopeLabel,showLinks,first,last,she
    }).join('');
    const grid=ticks.map(d=>`<line x1="${chartX(d)}" x2="${chartX(d)}" y1="25" y2="${height}" stroke="#cad5e1"/>`+
     (chartX(d)<1364?label(chartX(d)+2,30,cgDateText(d),12,40):'')).join('');
-   const barHeight=cgPrintBarHeight(rows,rowHeight,rowHeight*.50);
    const body=rows.map((n,j)=>{
     const y=36+j*rowHeight,baseline=y+rowHeight*.72;
     const a=startOf(n),b=endOf(n),valid=a!==null&&b!==null&&b>=a;
@@ -1121,10 +1136,10 @@ function printCriticalOverview({result,items,scopeLabel,showLinks,first,last,she
      cgPrintWorkDot(n,titleX+4,y+rowHeight*.5,Math.min(6.5,rowHeight*.36))+
      label(titleX+12,baseline,(n.t.annex||n.id)+' · '+activityFocus.progress(n.t)+'% · '+(n.milestone?'◆ ':'')+cgPrintActivityName(n)+(cgPlanningSummary(n)?' · '+cgPlanningSummary(n):''),font,579-titleX)+label(598,baseline,n.predecessors.join(', ')||'—',font,144)+bar+cgDeadlineSVG(n,first,last,chartX,tracks)+cgPlanningSVG(n,first,last,chartX,y+rowHeight*.5,rowHeight)+(valid?cgPrintBarDot(n,chartX(a),chartX(b+1),tracks.scheduleY,tracks.scheduleH):'')+'</g>';
    }).join('');
-   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 855" preserveAspectRatio="xMinYMin meet">
+   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 ${cgOverviewHeightMm*unitsPerMm}" preserveAspectRatio="xMinYMin meet">
     ${label(1,17,'ID',13,32,true)}${label(36,17,'Rubro',13,183,true)}${label(titleX,17,'Actividad',13,591-titleX,true)}${label(598,17,'Predecesoras (ID)',13,145,true)}${weekHeader}${grid}${body}</svg>`;
   };
-  const chart=plan?cgLinkedChart(page,plan,Math.min(36,848/rowsPerPage),false):plainChart();
+  const chart=plan?cgLinkedChart(page,plan,dimensions,false):plainChart();
   return `<section><header><h1>DYDEM · Ruta crítica general</h1><b>Hoja ${i+1} de ${pages}</b></header>
    <p>${scopeLabel} · ${cgISO(first)} – ${cgISO(last)} · Actividades ${begin+1} a ${end} de ${items.length} · ${result.cyclic?'Dependencias circulares':result.provisional?'Cálculo provisional':'Fechas calculadas por CPM'}</p>
    ${chart}
@@ -1132,9 +1147,9 @@ function printCriticalOverview({result,items,scopeLabel,showLinks,first,last,she
  }).join('');
  printWindow('DYDEM · Gantt panorámico',sheets,`@page{size:A4 landscape;margin:7mm}
  *{box-sizing:border-box;print-color-adjust:exact;-webkit-print-color-adjust:exact}
- body{margin:0;font-family:Arial,sans-serif;background:white}section{height:195mm;display:flex;flex-direction:column;break-inside:avoid}
+ body{margin:0;font-family:Arial,sans-serif;background:white}section{width:${cgPrintWidthMm}mm;height:195mm;display:flex;flex-direction:column;break-inside:avoid}
  section+section{break-before:page;page-break-before:always}header{display:flex;justify-content:space-between;align-items:center}
- h1{font-size:14pt;margin:0}p,footer{font-size:8pt;margin:1.5mm 0}svg{width:100%;height:173mm;display:block}footer{margin-top:auto}`,true);
+ h1{font-size:14pt;margin:0}p,footer{font-size:8pt;margin:1.5mm 0}svg{width:100%;height:${cgOverviewHeightMm}mm;flex:none;display:block}footer{margin-top:auto}`,true);
 }
 function cgRefreshPrintPlan(){
  const plan=cgPrintPlan(computeCriticalCPM(criticalActivities,criticalConfiguration));
