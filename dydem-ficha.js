@@ -97,13 +97,16 @@ function sheetDatesHTML(t){
  const due=activityFocus.deadline(t),admin=isAdmin(),n=allPlanNodes().byId.get(t.id);
  const newProposal=admin&&due.canAppend,limit=fsStartLimit(t),earliest=fsMinimum(t,activityFocus.firstProposalDate());
  const original=due.original,history=due.proposals.map(p=>'<li><span>Propuesta '+p.number+' · '+activityFocus.periodText(p)+'</span>'+(admin?sheetButton('history-edit','Editar','data-number="'+p.number+'"')+sheetButton('history-remove','Quitar','data-number="'+p.number+'"'):'')+'</li>').join('');
+ const references=Array.isArray(t.flexReferences)?t.flexReferences:[];
+ const firstLabel=references.some(p=>p.number===1)?'Ajustada por dependencia':'Original';
+ const flexHistory=references.map(p=>'<li>Propuesta '+Number(p.number)+' antes del ajuste por dependencia · '+sheetDate(p.start)+' – '+sheetDate(p.end)+'</li>').join('');
  const canCorrect=admin&&!newProposal&&!activityFocus.finished(t);
  const dateInput=(name,label,value,attr='')=>'<label>'+label+'<input type="date" name="'+name+'" value="'+esc(value||'')+'" '+attr+' required></label>';
  const forecast=n?.forecastEnd,mayAdopt=newProposal&&Number.isFinite(forecast)&&cgISO(forecast)>=earliest;
  return (limit.min||limit.missing?'<p class="muted">'+esc(fsStartHint(limit))+'</p>':'')+'<form data-sheet-form="dates"><div class="sheet-pair">'+dateInput('start',due.revised?'Inicio vigente':'Inicio',due.currentStart,admin&&!newProposal?'min="'+limit.min+'"':'disabled')+dateInput('end','Fin vigente',due.current,canCorrect?(due.revised?'min="'+earliest+'"':''):'disabled')+'</div>'+
   (admin&&!newProposal?'<button class="btn" type="submit">Guardar fechas</button>':'')+'</form>'+
   (newProposal?'<form data-sheet-form="append"><h3>Añadir propuesta '+(due.proposals.length+2)+'</h3>'+proposalDateInputs(earliest,'',null,limit.min)+'<button class="btn" type="submit">Registrar propuesta '+(due.proposals.length+2)+'</button></form>':'')+
-  '<details class="sheet-detail"><summary>Historial de fechas</summary><ul><li>Propuesta 1 · Original · '+sheetDate(t.start)+' – '+sheetDate(original)+'</li>'+history+'</ul>'+
+  '<details class="sheet-detail"><summary>Historial de fechas</summary><ul><li>Propuesta 1 · '+firstLabel+' · '+sheetDate(t.start)+' – '+sheetDate(original)+'</li>'+history+flexHistory+'</ul>'+
   (admin&&due.proposals.length>1?sheetButton('history-clear','Quitar todas las propuestas por retraso'):'')+'</details>'+
   '<details class="sheet-detail"><summary>Comparar fechas</summary><dl><dt>Fin vigente</dt><dd>'+sheetDate(due.current)+'</dd><dt>Línea base aprobada</dt><dd>'+planFmt(n?.baseline?.end)+'</dd><dt>Pronóstico actual</dt><dd>'+planFmt(forecast)+'</dd></dl>'+
   (mayAdopt?sheetButton('use-forecast','Usar este pronóstico en la nueva propuesta','data-date="'+cgISO(forecast)+'"'):'')+'</details>';

@@ -83,7 +83,7 @@ function submitDateEdit(d){
  const error=fsStartError(d.record.data,start);if(error){syncState(error,true);return}
  const impact=previewDateImpact(d,fields);
  if(impact.editError){syncState(impact.editError,true);return}
- if(d.due.canAppend||impact.names.length||impact.finishChanged||impact.uncertain){
+ if(d.due.canAppend||impact.flexible?.length||impact.names.length||impact.finishChanged||impact.uncertain){
   showImpactDialog(d,fields,dateEditLabel(d),impact);return;
  }
  void persistScheduleFields(d.record,fields,'Fecha guardada · '+shortDate(date),d.host.id);

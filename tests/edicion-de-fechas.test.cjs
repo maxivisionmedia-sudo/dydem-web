@@ -22,7 +22,36 @@ const c=vm.createContext({
 for(const [file,root] of [['dydem-date-resize.js',dir],['dydem-seguimiento.js',dir],['dydem-obraplan.js',app]])vm.runInContext(fs.readFileSync(root+file,'utf8'),c);
 vm.runInContext('var computeCriticalCPM=computeObraSchedule; var displayedCriticalPlan=computeCriticalCPM(criticalActivities,criticalConfiguration); configuredLinks={};',c);c.initImpactUI();
 const read=k=>vm.runInContext(k,c);
+function checkFlexibleDates(){
+ const items=[t(21,1,4),t(22,9,11),t(23,16,17),t(24,2,5),t(25,18,21),
+  t(26,-15,-11,{revisedEnd:after(15),proposalStarts:[after(12)]}),
+  t(27,8,10,{progress:25}),t(28,16,17,{after:27}),
+  t(29,2,4,{fieldPlan:{rules:{21:{type:'SS',lag:1}}}}),
+  t(30,3,5,{fieldPlan:{rules:{21:{type:'FF',lag:0}}}}),
+  t(31,2,3,{fieldPlan:{rules:{21:{type:'SF',lag:2}}}})];
+ const source=items.map(data=>({id:data.id,data})),cfg=new Map([
+  [22,{predecessors:[21]}],[23,{predecessors:[22,24]}],[25,{predecessors:[22,23]}],
+  [26,{predecessors:[21]}],[27,{predecessors:[21]}],[29,{predecessors:[21]}],
+  [30,{predecessors:[21]}],[31,{predecessors:[21]}]]);
+ const baseline=c.computeObraSchedule(source,cfg);
+ const preview=fields=>c.flexibleDatePreview(source,baseline,21,fields);
+ const later=preview({end:after(7)}),result=id=>later.rows.find(r=>r.id===id).data;
+ assert.equal(result(22).start,after(12));assert.equal(result(22).end,after(14));
+ assert.equal(result(23).start,after(19));assert.equal(result(25).end,after(24));
+ assert.equal(result(26).start,after(-15));assert.equal(result(26).end,after(-11));
+ assert.equal(result(26).revisedEnd,after(18));assert.equal(result(26).proposalStarts[0],after(15));
+ assert.equal(result(26).additionalEnds,undefined);assert.equal(result(27).start,after(8));
+ assert.equal(result(28).start,after(16));assert.equal(result(29).start,after(2));
+ assert.equal(result(30).start,after(6));assert.equal(result(31).start,after(2));
+ const shiftedStart=preview({start:after(3)});
+ assert.deepEqual(Array.from(shiftedStart.moves,x=>x.id),[29,31]);
+ assert.equal(shiftedStart.moves[0].nextStart,after(4));
+ const earlier=preview({end:after(3)});assert.equal(earlier.moves.find(r=>r.id===25).nextEnd,after(20));
+ const nonDriving=c.flexibleDatePreview(source,baseline,24,{end:after(6)});
+ assert.equal(nonDriving.moves.length,0);assert.equal(items[1].start,after(9));
+}
 async function check(){
+ checkFlexibleDates();
  const results=c.scheduleImpact(rows,new Map(),1,{end:after(8)});
  assert.match(results.description,/1 sucesora cambia de pronóstico/);assert.match(results.description,/hito «Actividad 2» se retrasa 2 días/);assert.match(results.names[0],/Hito.*A2/);
  for(const host of ['timeline','critical-gantt']){

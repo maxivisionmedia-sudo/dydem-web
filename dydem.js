@@ -1272,7 +1272,7 @@ async function persistScheduleFields(record,fields,success,place='proposal',onEr
   if(previous){revisions.set(id,data.revision);lastSynced.set(id,JSON.stringify(saved))}
   const row=criticalActivities.find(r=>r.id===id);
   if(row){row.data=data.data;row.revision=data.revision}
-  deadlineDrafts.delete(id);syncState(success);note('saved',success);return true;
+  deadlineDrafts.delete(id);syncState(success);note('saved',success);refreshQueued=true;return true;
  }catch(error){
   if(currentAccount===account){
    const reason=messageError(error);

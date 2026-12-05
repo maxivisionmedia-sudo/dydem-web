@@ -153,15 +153,73 @@ function initPlanningUI(){
  };
 }
 
+// Mirror the committed dependency cascade for the confirmation dialog, including activities outside the CPM.
+function flexibleDatePreview(rows,baseline,id,fields){
+ const previous=baseline.byId,root=previous.get(id),overrides=new Map(),moves=[];
+ if(!root)return {rows,moves};
+ const today=activityFocus.todayISO(),patched={...root.t,...fields};
+ overrides.set(id,patched);
+ const finish=t=>{
+  const due=activityFocus.deadline(t,today);
+  return cgDateDay(due.actual||(t.fieldPlan?.milestone?(due.currentStart||t.fieldPlan.target||due.current):due.current));
+ };
+ const begin=t=>{const due=activityFocus.deadline(t,today);return cgDateDay(due.currentStart||(t.fieldPlan?.milestone?(t.fieldPlan.target||due.current):''))};
+ if(finish(root.t)!==finish(patched)||begin(root.t)!==begin(patched)){
+  const parents=new Map(),children=new Map();
+  for(const n of baseline.all){
+   const ids=n.predecessors.filter(p=>previous.has(p));
+   parents.set(n.id,ids);
+   for(const p of ids){if(!children.has(p))children.set(p,[]);children.get(p).push(n.id)}
+  }
+  const todo=[id],seen=new Set(todo);
+  for(let i=0;i<todo.length;i++)for(const child of children.get(todo[i])||[]){
+   if(!seen.has(child)){seen.add(child);todo.push(child)}
+  }
+  const pending=new Set(todo.slice(1));
+  while(pending.size){
+   const ready=[...pending].filter(child=>parents.get(child).every(p=>!pending.has(p)));
+   if(!ready.length)break;
+   for(const child of ready){
+    pending.delete(child);
+    const n=previous.get(child),t=n.t;
+    if(activityFocus.progress(t)>0||activityFocus.workDone(t)||activityFocus.finished(t)||t.workCompletedDate)continue;
+    const duration=n.milestone?1:Math.max(1,workCount(n.start,n.end,n.natural));
+    const release=changes=>{
+     const days=parents.get(child).map(p=>{
+      const parent=changes?.get(p)||previous.get(p).t,start=begin(parent),end=finish(parent);
+      const type=n.rules[p]?.type||'FS';
+      return (type[0]==='F'?end:start)===null?null:planEdgeStart(n,p,start,end,duration);
+     });
+     return days.some(x=>x===null)?null:Math.max(...days);
+    };
+    const old=release(),next=release(overrides);
+    if(next===null||old===next||n.start===null||n.end===null||old===null&&n.start>=next)continue;
+    const gap=old===null?0:workCount(old,n.start-1,n.natural);
+    let start=moveWork(next,gap,n.natural);
+    if(n.due.revised)start=Math.max(start,moveWork(n.original,1,n.natural),alignWork(cgDateDay(today),1,n.natural));
+    const end=moveWork(start,duration-1,n.natural);
+    if(start===n.start&&end===n.end)continue;
+    const a=cgISO(start),b=cgISO(end),periods=n.due.proposals.slice();
+    let dates={start:a,end:b};
+    if(periods.length){periods[periods.length-1]={start:a,date:b};dates=activityFocus.historyFields(periods)}
+    overrides.set(child,{...t,...dates});
+    moves.push({id:child,name:activityRef({...t,id:child}),start:cgISO(n.start),end:cgISO(n.end),nextStart:a,nextEnd:b});
+   }
+  }
+ }
+ return {rows:rows.map(r=>overrides.has(r.id)?{...r,data:overrides.get(r.id)}:r),moves:moves.sort((a,b)=>a.id-b.id)};
+}
+
 function scheduleImpact(rows,configuration,id,fields,baseline=computeCriticalCPM(rows,configuration),cpm=null){
- const next=computeCriticalCPM(rows.map(r=>r.id===id?{...r,data:{...r.data,...fields}}:r),configuration);
+ const preview=flexibleDatePreview(rows,baseline,id,fields),flexible=preview.moves;
+ const next=computeCriticalCPM(preview.rows,configuration);
  const source=baseline.byId.get(id),updated=next.byId.get(id);
  if(cpm&&(updated?.earlyStart!==cgDateDay(cpm.start)||updated?.earlyEnd!==cgDateDay(cpm.end)))
   return {names:[],editError:'El intervalo elegido no coincide con el CPM. Revisa las dependencias y elige días laborables del calendario de la actividad.'};
  if(fields.fieldPlan?.plannedDays>3650)return {names:[],editError:'La duración planeada máxima es de 3650 jornadas.'};
- if(!source?.included||!updated?.included)return {description:'Actividad excluida del cálculo de ruta.',names:[]};
+ if(!source?.included||!updated?.included)return {description:'Actividad excluida del cálculo de ruta.',names:[],flexible};
  if(baseline.cyclic||next.cyclic||source.earlyStart==null||updated.earlyStart==null||baseline.finish===null||next.finish===null)
-  return {description:'Impacto indeterminado. Revisa fechas o dependencias circulares.',names:[],uncertain:true};
+  return {description:'Impacto indeterminado. Revisa fechas o dependencias circulares.',names:[],uncertain:true,flexible};
  const forecastStart=n=>n.forecastStart??n.earlyStart,forecastEnd=n=>n.forecastEnd??n.earlyEnd;
  const moved=next.ordered.filter(n=>{
   const old=baseline.byId.get(n.id);
@@ -182,13 +240,17 @@ function scheduleImpact(rows,configuration,id,fields,baseline=computeCriticalCPM
   const from=changedEnd?forecastEnd(old):forecastStart(old),to=changedEnd?forecastEnd(n):forecastStart(n);
   return (n.milestone?'Hito · ':'')+activityRef(n.t)+' · '+(changedEnd?'Fin':'Inicio')+' '+resizeShiftLabel(from,to);
  });
- return {description:count+'. '+effect+' ('+shortDate(cgISO(end))+').'+milestoneEffect+(next.provisional?' Cálculo provisional.':''),names:details,finishChanged:delta!==0};
+ return {description:count+'. '+effect+' ('+shortDate(cgISO(end))+').'+milestoneEffect+(next.provisional?' Cálculo provisional.':''),names:details,finishChanged:delta!==0,flexible};
 
 }
 let pendingImpact=null;
 function refreshImpactDialog(p){
  $('impact-name').textContent=activityRef(p.record.data);
  $('impact-dates').textContent=p.proposal?p.label+' · '+shortDate(p.fields.proposalStarts.at(-1))+' – '+shortDate(p.proposalEnd):p.label+' · '+shortDate(p.before)+' → '+shortDate(p.after);
+ const moved=p.impact.flexible||[];
+ $('impact-flex').hidden=!moved.length;
+ $('impact-flex-count').textContent=moved.length+(moved.length===1?' sucesora ajustará sus fechas vigentes':' sucesoras ajustarán sus fechas vigentes');
+ $('impact-flex-list').innerHTML=moved.map(n=>'<li>'+esc(n.name)+' · '+shortDate(n.start)+' – '+shortDate(n.end)+' → '+shortDate(n.nextStart)+' – '+shortDate(n.nextEnd)+'</li>').join('');
  $('impact-effect').textContent=p.impact.description;
  $('impact-list').innerHTML=p.impact.names.map(name=>'<li>'+esc(name)+'</li>').join('');
  $('impact-affected').hidden=p.impact.names.length===0;
