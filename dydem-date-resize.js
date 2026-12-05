@@ -1,5 +1,3 @@
-// Chart grips edit the dates against the calendar of the proposal, even when
-// dependency calculations put the CPM bar on different days.
 let activeDateResize=null,timelineDateSelection=null,datePickerEdit=null;
 const resizeDayMs=86400000;
 const resizeDay=iso=>Date.parse(iso+'T00:00:00Z')/resizeDayMs;
@@ -8,17 +6,30 @@ function dateResizeAllowed(t,due){
  return !t.fieldPlan?.milestone&&canEditStep(0)&&activityFocus.validDate(t.start)&&due.original>=t.start&&
   !activityFocus.finished(t)&&!activityFocus.workDone(t)&&!due.actual;
 }
+// Resolve both dates from the same interval the user sees in this diagram.
+function diagramDateInterval(host,t,due){
+ if(host==='critical-gantt'){
+  const latest=due.proposals.at(-1);
+  if(latest)return {kind:'revision',endOnly:!latest.start,start:latest.start||latest.date,end:latest.date,label:'Propuesta '+latest.number};
+  const node=displayedCriticalPlan?.byId.get(Number(t.id));
+  if(Number.isFinite(node?.earlyStart)&&Number.isFinite(node.earlyEnd))
+   return {kind:'cpm',start:cgISO(node.earlyStart),end:cgISO(node.earlyEnd),label:'CPM'};
+ }
+ return {kind:'plan',start:due.currentStart,end:due.current,label:''};
+}
+function sameEditInterval(a,b){return a.kind===b.kind&&a.start===b.start&&a.end===b.end&&a.endOnly===b.endOnly}
 function renderDateSelection(host,t){
  const box=document.getElementById(host+'-date-controls');
  if(!box)return;
  box.hidden=!t;
  if(!t){box.replaceChildren();return}
  const due=activityFocus.deadline(t),editable=dateResizeAllowed(t,due);
- const buttons=editable?['start','end'].filter(edge=>edge!=='start'||!due.canAppend).map(edge=>{
-  const date=shortDate(edge==='start'?due.currentStart:due.current);
-  return '<button type="button" class="btn secondary selected-date" data-date-calendar="'+edge+'" data-date-owner="'+Number(t.id)+'" data-date-host="'+host+'">'+(edge==='start'?'Inicio':'Fin vigente')+' · '+esc(date)+'</button>';
+ const interval=diagramDateInterval(host,t,due);
+ const buttons=editable?['start','end'].filter(edge=>edge!=='start'||!due.canAppend||host==='critical-gantt').map(edge=>{
+  const date=edge==='start'&&interval.endOnly?'Definir inicio':(edge==='start'?'Inicio':'Fin vigente')+' · '+shortDate(interval[edge]);
+  return '<button type="button" class="btn secondary selected-date" data-date-calendar="'+edge+'" data-date-owner="'+Number(t.id)+'" data-date-host="'+host+'">' +esc(date)+'</button>';
  }).join(''):'';
- box.innerHTML='<strong>'+esc(activityRef(t))+'</strong>'+buttons+(host==='timeline'?'<button type="button" class="btn secondary" data-open-unified="'+Number(t.id)+'">Ficha</button>':'');
+ box.innerHTML='<strong>'+esc(activityRef(t))+(editable&&interval.label?' · '+esc(interval.label):'')+'</strong>'+buttons+(host==='timeline'?'<button type="button" class="btn secondary" data-open-unified="'+Number(t.id)+'">Ficha</button>':'');
 }
 function resizeScheduleSource(host){
  if(host.id==='critical-gantt')return {rows:criticalActivities,config:criticalConfiguration,known:true};
@@ -29,24 +40,50 @@ function previewDateImpact(d,fields){
  if(!d.schedule)d.schedule=resizeScheduleSource(d.host);
  if(!d.schedule.known)return {description:'Dependencias pendientes de verificar.',names:[],uncertain:true};
  if(!d.baseline)d.baseline=computeCriticalCPM(d.schedule.rows,d.schedule.config);
- return scheduleImpact(d.schedule.rows,d.schedule.config,d.record.id,fields,d.baseline);
+ const cpm=d.interval?.kind==='cpm'&&!d.due.canAppend?{start:fields.start,end:fields.end}:null;
+ return scheduleImpact(d.schedule.rows,d.schedule.config,d.record.id,fields,d.baseline,cpm);
 }
 function dateEditLabel(d){
- if(d.edge==='start')return 'Ajustar inicio';
  if(d.due.canAppend)return 'Registrar propuesta '+(d.due.proposals.length+2);
+ if(d.interval?.label)return 'Ajustar '+(d.edge==='start'?'inicio':'fin')+' · '+d.interval.label;
+ if(d.edge==='start')return 'Ajustar inicio';
  return d.due.revised?'Ajustar fin de propuesta '+(d.due.proposals.length+1):'Ajustar fin';
 }
 function resizeShiftLabel(before,after){
  const days=after-before,quantity=Math.abs(days);
  return shortDate(resizeISO(before))+' → '+shortDate(resizeISO(after))+' ('+(days>0?'+':'')+days+' '+(quantity===1?'día':'días')+')';
 }
+function dateEditBounds(d){
+ const {record,due,interval,edge}=d,t=record.data;
+ const floor=fsMinimum(t,due.revised||due.canAppend?activityFocus.firstProposalDate():'');
+ if(edge==='start')return {min:floor,max:due.canAppend?'':interval.end};
+ if(interval.endOnly||due.canAppend&&d.host.id!=='critical-gantt')return {min:floor,max:''};
+ return {min:[floor,interval.start].sort().at(-1),max:''};
+}
+function diagramEditFields(d,date){
+ const {record,due,edge,interval}=d,t=record.data;
+ if(d.host.id!=='critical-gantt')return resizeFields(t,due,edge,date);
+ if(due.canAppend){
+  const start=edge==='start'?date:[fsMinimum(t,activityFocus.firstProposalDate()),interval.start].sort().at(-1);
+  const end=edge==='end'?date:[start,interval.end].sort().at(-1);
+  return activityFocus.historyFields([...due.proposals,{start,date:end}]);
+ }
+ if(interval.kind!=='cpm')return resizeFields(t,due,edge,date);
+ // Materialize the displayed CPM interval, keeping the opposite edge in place.
+ const fields={start:interval.start,end:interval.end,[edge]:date};
+ if(Number.isInteger(t.fieldPlan?.plannedDays)){
+  const days=Math.max(1,workCount(resizeDay(fields.start),resizeDay(fields.end),!!t.fieldPlan.natural));
+  if(days!==t.fieldPlan.plannedDays)fields.fieldPlan={...t.fieldPlan,plannedDays:days};
+ }
+ return fields;
+}
 function submitDateEdit(d){
- const date=resizeISO(d.target);
- const start=d.edge==='start'?date:d.due.canAppend?fsMinimum(d.record.data,activityFocus.firstProposalDate()):d.due.currentStart;
+ const date=resizeISO(d.target),fields=diagramEditFields(d,date);
+ const start=fields.start||fields.proposalStarts?.at(-1)||d.due.currentStart;
  const error=fsStartError(d.record.data,start);if(error){syncState(error,true);return}
- const fields=resizeFields(d.record.data,d.due,d.edge,date);
- const impact=previewDateImpact(d,fields),proposal=d.edge==='end'&&d.due.canAppend;
- if(proposal||impact.names.length||impact.finishChanged||impact.uncertain){
+ const impact=previewDateImpact(d,fields);
+ if(impact.editError){syncState(impact.editError,true);return}
+ if(d.due.canAppend||impact.names.length||impact.finishChanged||impact.uncertain){
   showImpactDialog(d,fields,dateEditLabel(d),impact);return;
  }
  void persistScheduleFields(d.record,fields,'Fecha guardada · '+shortDate(date),d.host.id);
@@ -55,19 +92,17 @@ function openDatePicker(host,id,edge){
  if(saveBusy||datePickerEdit||activeDateResize)return;
  const record=resizeRecord(id,host.id==='critical-gantt');
  if(!record||!Number.isInteger(record.revision))return;
- const due=activityFocus.deadline(record.data);
- if(!dateResizeAllowed(record.data,due))return;
- const start=edge==='start',original=start?due.currentStart:due.current;
- if(start&&due.canAppend)return;
- const input=$('diagram-picker-date');
- const earliest=fsMinimum(record.data,activityFocus.firstProposalDate());
- input.min=start?(due.revised?earliest:fsMinimum(record.data)):due.canAppend?earliest:due.revised?[earliest,due.currentStart].sort().at(-1):due.currentStart;
- input.max=start?due.current:'';
- input.value=!start&&due.canAppend?earliest:original;
- datePickerEdit={host,record,edge,due,base:resizeDay(original),target:resizeDay(input.value)};
+ const due=activityFocus.deadline(record.data),start=edge==='start';
+ if(!dateResizeAllowed(record.data,due)||start&&due.canAppend&&host.id!=='critical-gantt')return;
+ const interval=diagramDateInterval(host.id,{...record.data,id},due);
+ const d={host,record,edge,due,interval,base:resizeDay(interval[edge])};
+ const input=$('diagram-picker-date'),bounds=dateEditBounds(d);
+ input.min=bounds.min;input.max=bounds.max;
+ input.value=due.canAppend?[bounds.min,interval[edge]].sort().at(-1):interval[edge];
+ datePickerEdit=d;
  $('diagram-picker-name').textContent=activityRef({...record.data,id});
- $('diagram-picker-title').textContent=dateEditLabel(datePickerEdit);
- $('diagram-picker-label').textContent=start?'Inicio propuesto':due.canAppend?'Fin de la nueva propuesta':'Fin vigente';
+ $('diagram-picker-title').textContent=dateEditLabel(d);
+ $('diagram-picker-label').textContent=due.canAppend?(start?'Inicio':'Fin')+' de la nueva propuesta':(start?'Inicio':'Fin')+' · '+(interval.label||'Propuesta vigente');
  updateDatePicker();$('diagram-picker').showModal();
 }
 function updateDatePicker(){
@@ -75,17 +110,18 @@ function updateDatePicker(){
  if(!d)return;
  const valid=input.validity.valid&&activityFocus.validDate(input.value);
  d.target=valid?resizeDay(input.value):d.base;
- const active=valid&&d.target!==d.base;
- $('diagram-picker-submit').disabled=!active;
- $('diagram-picker-submit').textContent=d.edge==='end'&&d.due.canAppend?'Revisar nueva propuesta':'Aplicar ajuste';
- $('diagram-picker-summary').textContent=active?resizeShiftLabel(d.base,d.target)+' · '+previewDateImpact(d,resizeFields(d.record.data,d.due,d.edge,input.value)).description:'';
+ const active=valid&&(d.target!==d.base||d.due.canAppend||d.edge==='start'&&d.interval.endOnly);
+ const impact=active?previewDateImpact(d,diagramEditFields(d,input.value)):null;
+ $('diagram-picker-submit').disabled=!active||!!impact?.editError;
+ $('diagram-picker-submit').textContent=d.due.canAppend?'Revisar nueva propuesta':'Aplicar ajuste';
+ $('diagram-picker-summary').textContent=active?resizeShiftLabel(d.base,d.target)+' · '+(impact.editError||impact.description):'';
 }
-function dateResizeRange(t,due,left,width,lane=''){
- const grips=['start','end'].filter(edge=>edge!=='start'||!due.canAppend).map(edge=>{
-  const label=(edge==='start'?'Ajustar inicio':'Ajustar fin')+' · '+(t.annex||t.title);
+function dateResizeRange(t,due,left,width,lane='',interval=null){
+ const grips=['start','end'].filter(edge=>edge!=='start'||!due.canAppend||interval).map(edge=>{
+  const label=(edge==='start'?'Ajustar inicio':'Ajustar fin')+(interval?.label?' · '+interval.label:'')+' · '+(t.annex||t.title);
   return `<button type="button" class="date-grip grip-${edge}" data-date-edge="${edge}" aria-label="${esc(label)}" title="${esc(label)} · Arrastra o usa ← →"></button>`;
  }).join('');
- return `<div class="date-resize-range ${lane}" data-resize-id="${t.id}" data-plan-start="${due.currentStart}" data-plan-end="${due.current}" style="left:${left};width:${width}">${lane==='proposal-lane'?'<span class="date-plan-name">Propuesta '+(due.proposals.length+1)+'</span>':''}${grips}</div>`;
+ return `<div class="date-resize-range ${lane}" data-resize-id="${t.id}" data-plan-start="${interval?.start??due.currentStart}" data-plan-end="${interval?.end??due.current}" data-edit-kind="${interval?.kind||'plan'}" style="left:${left};width:${width}">${lane==='proposal-lane'?'<span class="date-plan-name">Propuesta '+(due.proposals.length+1)+'</span>':''}${grips}</div>`;
 }
 function resizeRecord(id,gantt){
  if(gantt)return criticalActivities.find(r=>r.id===id);
@@ -93,16 +129,11 @@ function resizeRecord(id,gantt){
  return cached?{id,data:JSON.parse(cached),revision:revisions.get(id)}:null;
 }
 // Grip positions and bounds follow the currently editable interval.
-function resizeTarget(t,due,edge,delta){
- const start=resizeDay(due.currentStart),end=resizeDay(due.current);
- if(!delta)return edge==='start'?start:end;
- if(edge==='start'){
-  const min=fsMinimum(t,due.revised?activityFocus.firstProposalDate():'');
-  return min&&resizeDay(min)>end?start:Math.min(end,Math.max(start+delta,min?resizeDay(min):-Infinity));
- }
- const minimum=due.canAppend?resizeDay(fsMinimum(t,activityFocus.firstProposalDate())):due.revised?Math.max(start,resizeDay(activityFocus.firstProposalDate())):start;
- if(delta<0&&end<minimum)return end;
- return Math.max(end+delta,minimum);
+function resizeTarget(d,delta){
+ if(!delta)return d.base;
+ const bounds=dateEditBounds(d),min=bounds.min?resizeDay(bounds.min):-Infinity,max=bounds.max?resizeDay(bounds.max):Infinity;
+ if(min>max||delta<0&&d.base<min)return d.base;
+ return Math.max(min,Math.min(max,d.base+delta));
 }
 function resizeFields(t,due,edge,date){
  if(edge==='start'){
@@ -124,15 +155,16 @@ function beginDateResize(button,event){
  if(!record||!Number.isInteger(record.revision))return null;
  const due=activityFocus.deadline(record.data);
  if(!dateResizeAllowed(record.data,due))return null;
- if(range.dataset.planStart!==due.currentStart||range.dataset.planEnd!==due.current){
+ const interval=diagramDateInterval(host.id,{...record.data,id:record.id},due);
+ if(range.dataset.planStart!==interval.start||range.dataset.planEnd!==interval.end||range.dataset.editKind!==interval.kind){
   syncState('Actualiza o guarda las fechas antes de ajustar esta barra.');return null;
  }
- const edge=button.dataset.dateEdge,base=resizeDay(edge==='start'?due.currentStart:due.current);
- const box=range.getBoundingClientRect(),unit=box.width/(resizeDay(due.current)-resizeDay(due.currentStart)+1);
+ const edge=button.dataset.dateEdge,base=resizeDay(interval[edge]);
+ const box=range.getBoundingClientRect(),unit=box.width/(resizeDay(interval.end)-resizeDay(interval.start)+1);
  if(!(unit>0))return null;
  const tip=document.createElement('output');
  tip.className='date-resize-tip';tip.setAttribute('role','status');document.body.appendChild(tip);
- const drag={range,button,host,record,due,edge,base,target:base,unit,width:box.width,
+ const drag={range,button,host,record,due,interval,edge,base,target:base,unit,width:box.width,
   left:box.left-range.parentElement.getBoundingClientRect().left,css:range.style.cssText,
   tip,pointer:event?.pointerId,x:event?.clientX??box.left,originX:event?.clientX??box.left,
   scroll:host.scrollLeft,overflow:0,raf:0,lastFrame:0,moved:false};
@@ -146,20 +178,27 @@ function beginDateResize(button,event){
  return drag;
 }
 function showResize(d,delta){
- d.target=resizeTarget(d.record.data,d.due,d.edge,delta);
- const shift=(d.target-d.base)*d.unit,start=d.edge==='start';
- d.range.style.left=(d.left+(start?shift:0))+'px';
- d.range.style.width=(d.width+(start?-shift:shift))+'px';
+ d.target=resizeTarget(d,delta);
+ const start=d.edge==='start';
  d.ghost.hidden=d.target===d.base;
  const label=d.target===d.base?(start?'Inicio':'Fin vigente'):dateEditLabel(d);
  let text=label+' · '+shortDate(resizeISO(d.base));
  if(d.target!==d.base){
   if(d.lastImpactTarget!==d.target){
    d.lastImpactTarget=d.target;
-   d.impact=previewDateImpact(d,resizeFields(d.record.data,d.due,d.edge,resizeISO(d.target)));
+   const fields=diagramEditFields(d,resizeISO(d.target));
+   d.impact=previewDateImpact(d,fields);
+   let first=start?d.target:resizeDay(d.interval.start),last=start?resizeDay(d.interval.end):d.target;
+   if(d.host.id==='critical-gantt'&&d.due.canAppend){
+    first=resizeDay(fields.proposalStarts.at(-1));last=resizeDay(fields.additionalEnds?.at(-1)||fields.revisedEnd);
+   }else if(d.interval.endOnly&&!start){first=last}
+   d.previewLeft=d.left+(first-resizeDay(d.interval.start))*d.unit;
+   d.previewWidth=(last-first+1)*d.unit;
   }
-  text=label+' · '+resizeShiftLabel(d.base,d.target)+' · '+d.impact.description;
+  text=label+' · '+resizeShiftLabel(d.base,d.target)+' · '+(d.impact.editError||d.impact.description);
  }
+ d.range.style.left=(d.target===d.base?d.left:d.previewLeft)+'px';
+ d.range.style.width=(d.target===d.base?d.width:d.previewWidth)+'px';
  if(d.tip.textContent!==text)d.tip.textContent=text;
  const box=d.button.getBoundingClientRect(),x=d.pointer==null?box.left:d.x;
  d.tip.style.left=Math.max(4,Math.min(innerWidth-d.tip.offsetWidth-4,x-d.tip.offsetWidth/2))+'px';
@@ -266,9 +305,10 @@ document.getElementById('diagram-picker').addEventListener('close',()=>{if(!docu
 document.getElementById('diagram-picker-form').onsubmit=event=>{
  event.preventDefault();
  const d=datePickerEdit,input=$('diagram-picker-date');
- if(!d||!input.reportValidity()||d.base===d.target||saveBusy)return;
+ if(!d||!input.reportValidity()||$('diagram-picker-submit').disabled||saveBusy)return;
  const now=resizeRecord(d.record.id,d.host.id==='critical-gantt');
- if(!now||now.revision!==d.record.revision||!dateResizeAllowed(now.data,activityFocus.deadline(now.data))||activityFocus.deadline(now.data).canAppend!==d.due.canAppend){
+ const due=now&&activityFocus.deadline(now.data);
+ if(!now||now.revision!==d.record.revision||!dateResizeAllowed(now.data,due)||due.canAppend!==d.due.canAppend||!sameEditInterval(d.interval,diagramDateInterval(d.host.id,{...now.data,id:now.id},due))){
   $('diagram-picker-summary').textContent='La actividad cambió. Cierra y vuelve a seleccionar la fecha.';return;
  }
  $('diagram-picker').close();datePickerEdit=null;submitDateEdit(d);

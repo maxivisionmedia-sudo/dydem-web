@@ -253,11 +253,10 @@ function renderCriticalGantt(zoomOnly=false){
    const period=cgLatestPeriod(n),separate=cgSeparatePlan(n);
    const proposal=period&&trackRect(period.startDay??period.day,period.day);
    const placement=cgSchedulePlacement(n);
-   const editable=n.id===criticalSelectedId&&planned&&dateResizeAllowed(n.t,n.due);
-   const shifted=!effective||effective.left!==planned?.left||effective.width!==planned?.width;
-   const ownLane=editable&&(period?!Number.isFinite(period.startDay):shifted&&(!separate||n.revised!==null));
-   const lane=ownLane?'proposal-lane':period?'revised-grips':separate&&!shifted?'forecast-grips':separate?'original-grips':'';
-   const editRange=editable?dateResizeRange({...n.t,id:n.id},n.due,planned.left+'px',planned.width+'px',lane):'';
+   const editable=n.id===criticalSelectedId&&dateResizeAllowed(n.t,n.due);
+   const editBar=proposal??effective;
+   const editRange=editable&&editBar?dateResizeRange({...n.t,id:n.id},n.due,editBar.left+'px',editBar.width+'px',
+    period?'revised-grips':'forecast-grips',diagramDateInterval('critical-gantt',{...n.t,id:n.id},n.due)):'';
    const original=separate&&!period?trackRect(n.originalStart,n.original):null;
    const delayText=cgDigits(n.due.days)+' desde el fin original';
    const caption=width=>esc(n.t.annex)+(width>110?' · '+esc(n.t.title):'');
@@ -270,11 +269,11 @@ function renderCriticalGantt(zoomOnly=false){
    const baseline=original?`<span class="critical-original" style="left:${original.left}px;width:${original.width}px" title="Propuesta original · ${n.t.start} – ${n.due.original}">${caption(original.width)}</span>`:'';
    const proposalTitle=period?titleFor({period,kind:'current'}):'';
    const sameProposal=proposal&&effective&&placement==='shared';
-   const scheduleLabel=separate||ownLane?(n.earlyStart!==null?'CPM':'Prevista'):esc(n.t.annex);
+   const scheduleLabel=separate||calculated&&(n.earlyStart!==n.start||n.earlyEnd!==n.end)?(n.earlyStart!==null?'CPM':'Prevista'):esc(n.t.annex);
    const barContent=label=>`<span class="cg-bar-caption">${label}</span>${dot}`;
    const bar=effective?`<button type="button" class="critical-bar cg-work-bar ${effective.width<24?'cg-work-tiny':''} ${color} ${n.milestone?'cg-milestone':''} ${sameProposal?'cg-current':''}" aria-label="${n.milestone?'Hito · ':''}${esc(alertText||activityRef(n.t))} · ${workSummary}" data-critical-pick="${n.id}" style="left:${effective.left}px;width:${effective.width}px" title="${esc(n.t.annex)}: ${esc(n.t.title)} · ${workSummary} · ${esc(n.earlyStart!==null?'CPM '+cgISO(n.earlyStart)+' – '+cgISO(n.earlyEnd):'Fechas previstas')}${sameProposal?' · '+esc(activityFocus.segmentTitle({kind:'current',period})):''}">${barContent(n.milestone?'◆':scheduleLabel+(effective.width>110?' · '+esc(n.t.title):''))}</button>`:'';
    const current=proposal&&!sameProposal?`<button type="button" class="cg-current critical-original ${!effective?'cg-work-bar'+(proposal.width<24?' cg-work-tiny':''):''}" data-critical-pick="${n.id}" style="left:${proposal.left}px;width:${proposal.width}px" title="${proposalTitle}${!effective?' · '+workSummary:''}">${effective?caption(proposal.width):barContent(caption(proposal.width))}</button>`:'';
-   const ghost=!period&&!ownLane&&!separate&&planned&&n.included&&n.earlyStart!==null&&n.earlyStart!==n.start?`<span class="critical-planned" title="Fechas propuestas vigentes" style="left:${planned.left}px;width:${planned.width}px"></span>`:'';
+   const ghost=!period&&!separate&&planned&&n.included&&n.earlyStart!==null&&n.earlyStart!==n.start?`<span class="critical-planned" title="Fechas propuestas vigentes" style="left:${planned.left}px;width:${planned.width}px"></span>`:'';
    const delayRect=!period&&trackRect(n.delayStart,n.delayEnd);
    const delay=delayRect?`<span class="critical-delay" style="left:${delayRect.left}px;width:${delayRect.width}px" title="${delayText} · ${n.due.original} a ${n.due.until}">${delayRect.width>=105?delayText:''}</span>`:'';
    const revision=proposalMarkers(n.periods,'critical-revised',p=>((p.day-left+.5)*dayWidth)+'px');
@@ -284,7 +283,7 @@ function renderCriticalGantt(zoomOnly=false){
       <button type="button" class="critical-row-label" data-critical-pick="${n.id}" aria-label="${annex} · ${esc(n.t.title)} · ${workSummary}" title="${esc(n.t.title)} · ${workSummary}">
        <span class="cg-work-identity"><span class="cg-work-ref">${dot}<span>${annex}</span></span><span class="cg-work-pct"><span>Avance </span>${progress}%</span></span><b>ID ${n.id} · ${esc(n.t.title)}</b><small>${role?`<strong style="color:${accent}">${role}</strong> · `:""}<span>${esc(line)}</span>${n.due.days?'<span class="deadline-note">'+n.due.days+' d desde el fin original</span>':''}${n.duration!==null?'<span>Duración: '+cgDigits(n.duration)+'</span>':''}${n.milestone?'<span>Hito</span>':''}${summary?'<span>'+esc(summary)+'</span>':''}</small>
       </button>${riskButton}${n.critical?'<span class="critical-flag">CRÍTICA</span>':''}<button type="button" class="cg-open-activity" aria-haspopup="dialog" aria-controls="activity-sheet" data-open-activity="${n.id}" aria-label="Abrir ${esc(n.t.annex||n.id)} · ${esc(cgCategory(n))}" title="Abrir ficha de ${esc(n.t.title)}">Ficha</button></div>
-    <div class="critical-rail${period?' cg-reprogrammed':''}${effective&&placement==='stacked'?' cg-stacked':''}${spans.length?' cg-has-layers':''}${ownLane?' with-edit-lane':''}${separate?' has-forecast':delayRect?' ends-at-delay':''}" data-critical-pick="${n.id}">${ghost}${bar}${ganttNodes.ports(n,effective)}${baseline}${delay}${band}${current}${revision}${markToday()}${editRange}${cgLayerHTML(spans,left,dayWidth)}</div></div>`);
+    <div class="critical-rail${period?' cg-reprogrammed':''}${effective&&placement==='stacked'?' cg-stacked':''}${spans.length?' cg-has-layers':''}${separate?' has-forecast':delayRect?' ends-at-delay':''}" data-critical-pick="${n.id}">${ghost}${bar}${ganttNodes.ports(n,effective)}${baseline}${delay}${band}${current}${revision}${markToday()}${editRange}${cgLayerHTML(spans,left,dayWidth)}</div></div>`);
   }
  }
  const content=rows.join('')||'<p style="padding:18px">No hay actividades que coincidan con los filtros.</p>';

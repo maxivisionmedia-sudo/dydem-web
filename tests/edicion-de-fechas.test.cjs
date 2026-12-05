@@ -20,7 +20,7 @@ const c=vm.createContext({
   loadCriticalPath:async()=>{},reloadActivities:async()=>{},persistScheduleFields:async(...args)=>{actions.push(args);return true}
 });
 for(const [file,root] of [['dydem-date-resize.js',dir],['dydem-seguimiento.js',dir],['dydem-obraplan.js',app]])vm.runInContext(fs.readFileSync(root+file,'utf8'),c);
-vm.runInContext('var computeCriticalCPM=computeObraSchedule; configuredLinks={};',c);c.initImpactUI();
+vm.runInContext('var computeCriticalCPM=computeObraSchedule; var displayedCriticalPlan=computeCriticalCPM(criticalActivities,criticalConfiguration); configuredLinks={};',c);c.initImpactUI();
 const read=k=>vm.runInContext(k,c);
 async function check(){
  const results=c.scheduleImpact(rows,new Map(),1,{end:after(8)});
@@ -48,7 +48,7 @@ async function check(){
   const host=el(hostName);host.scrollLeft=0;
   const bounds=()=>({left:60,top:80,width:60});
   let ghost,capture=null;
-  const range={dataset:{resizeId:1,planStart:initial[0].start,planEnd:initial[0].end},closest:()=>host,
+  const range={dataset:{editKind:hostName==='critical-gantt'?'cpm':'plan',resizeId:1,planStart:initial[0].start,planEnd:initial[0].end},closest:()=>host,
    isConnected:true,className:'date-resize-range',classList:{add(){},remove(){}},style:{cssText:'left:30px;width:60px'},
    getBoundingClientRect:bounds,parentElement:{getBoundingClientRect:()=>({left:30})},before(ele){ghost=ele}};
   const button={dataset:{dateEdge:'end'},parentElement:range,getBoundingClientRect:bounds,
@@ -60,6 +60,32 @@ async function check(){
  }
  const due=c.activityFocus.deadline(initial[0]);assert(c.dateResizeAllowed(initial[0],due));assert(!c.dateResizeAllowed(initial[1],c.activityFocus.deadline(initial[1])));
  const ongoing=t(5,-9,-3,{revisedEnd:after(8)});assert.deepEqual(Object.keys(c.resizeFields(ongoing,c.activityFocus.deadline(ongoing),'end',after(5))),['revisedEnd']);
+ // Editing a dependency-shifted CPM bar uses both displayed dates and its working duration.
+ const gantt=el('critical-gantt'),child=t(5,1,4,{after:1,fieldPlan:{plannedDays:3,crew:'HVAC'}});
+ const history=t(6,-30,-20,{revisedEnd:after(-8),additionalEnds:[after(8)],proposalStarts:[after(-10),after(3)]});
+ const legacy=t(7,-20,-10,{revisedEnd:after(7)});
+ const expired=t(8,-6,-4,{after:1});
+ rows.push(...[child,history,legacy,expired].map(data=>({id:data.id,data,revision:2})));
+ vm.runInContext('displayedCriticalPlan=computeCriticalCPM(criticalActivities,criticalConfiguration)',c);
+ function edit(t,edge,value){
+  const due=actualFocus.deadline(t),record=rows.find(r=>r.id===t.id);
+  const interval=c.diagramDateInterval(gantt.id,t,due);
+  const state={host:gantt,record,due,interval,edge};
+  return {interval,fields:c.diagramEditFields(state,value),bounds:c.dateEditBounds(state),state};
+ }
+ const extended=edit(child,'end',after(11));
+ assert.equal(extended.interval.start,after(7));assert.equal(extended.interval.end,after(9));
+ assert.equal(extended.fields.start,after(7));assert.equal(extended.fields.fieldPlan.plannedDays,5);
+ assert.equal(extended.fields.fieldPlan.crew,'HVAC');
+ assert(!c.previewDateImpact(extended.state,extended.fields).editError);
+ const earlier=edit(child,'start',after(2));assert(c.previewDateImpact(earlier.state,earlier.fields).editError);
+ const shorter=edit(child,'start',after(8));assert.equal(shorter.fields.end,after(9));assert.equal(shorter.fields.fieldPlan.plannedDays,2);
+ const last=edit(history,'end',after(9));assert.equal(last.interval.start,after(3));assert.equal(last.interval.label,'Propuesta 3');
+ assert.deepEqual(Object.keys(last.fields),['additionalEnds']);assert.deepEqual(Array.from(last.fields.additionalEnds),[after(9)]);
+ const point=edit(legacy,'end',after(4));assert.equal(point.interval.start,after(7));assert.equal(point.bounds.min,today);
+ assert.deepEqual(Object.keys(point.fields),['revisedEnd']);
+ const next=edit(expired,'start',after(8));assert.deepEqual(Array.from(next.fields.proposalStarts),[after(8)]);
+ assert.equal(next.fields.revisedEnd,after(9));assert(!('start' in next.fields));assert(!('end' in next.fields));
  admin=false;c.renderDateSelection('timeline',initial[0]);assert(!el('timeline-date-controls').innerHTML.includes('data-date-calendar'));
  console.log('Verified admin and viewer selections, dates for both diagrams, calendar and midpoint, milestone forecast, and explicit third proposal confirmation.');
 }

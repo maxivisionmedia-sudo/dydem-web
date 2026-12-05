@@ -153,9 +153,12 @@ function initPlanningUI(){
  };
 }
 
-function scheduleImpact(rows,configuration,id,fields,baseline=computeCriticalCPM(rows,configuration)){
+function scheduleImpact(rows,configuration,id,fields,baseline=computeCriticalCPM(rows,configuration),cpm=null){
  const next=computeCriticalCPM(rows.map(r=>r.id===id?{...r,data:{...r.data,...fields}}:r),configuration);
  const source=baseline.byId.get(id),updated=next.byId.get(id);
+ if(cpm&&(updated?.earlyStart!==cgDateDay(cpm.start)||updated?.earlyEnd!==cgDateDay(cpm.end)))
+  return {names:[],editError:'El intervalo elegido no coincide con el CPM. Revisa las dependencias y elige días laborables del calendario de la actividad.'};
+ if(fields.fieldPlan?.plannedDays>3650)return {names:[],editError:'La duración planeada máxima es de 3650 jornadas.'};
  if(!source?.included||!updated?.included)return {description:'Actividad excluida del cálculo de ruta.',names:[]};
  if(baseline.cyclic||next.cyclic||source.earlyStart==null||updated.earlyStart==null||baseline.finish===null||next.finish===null)
   return {description:'Impacto indeterminado. Revisa fechas o dependencias circulares.',names:[],uncertain:true};
@@ -185,22 +188,22 @@ function scheduleImpact(rows,configuration,id,fields,baseline=computeCriticalCPM
 let pendingImpact=null;
 function refreshImpactDialog(p){
  $('impact-name').textContent=activityRef(p.record.data);
- $('impact-dates').textContent=p.label+' · '+shortDate(p.before)+' → '+shortDate(p.after);
+ $('impact-dates').textContent=p.proposal?p.label+' · '+shortDate(p.fields.proposalStarts.at(-1))+' – '+shortDate(p.proposalEnd):p.label+' · '+shortDate(p.before)+' → '+shortDate(p.after);
  $('impact-effect').textContent=p.impact.description;
  $('impact-list').innerHTML=p.impact.names.map(name=>'<li>'+esc(name)+'</li>').join('');
  $('impact-affected').hidden=p.impact.names.length===0;
 }
 function showImpactDialog(d,fields,label,impact){
- pendingImpact={host:d.host,edge:d.edge,proposal:d.edge==='end'&&d.due.canAppend,record:d.record,fields,label,before:resizeISO(d.base),after:resizeISO(d.target),impact,account:currentAccount};
+ pendingImpact={host:d.host,edge:d.edge,proposal:d.due.canAppend,proposalEnd:d.due.canAppend?(fields.additionalEnds?.at(-1)||fields.revisedEnd):'',interval:d.interval,due:d.due,record:d.record,fields,label,before:resizeISO(d.base),after:resizeISO(d.target),impact,account:currentAccount};
  const input=$('impact-start');$('impact-start-field').hidden=!pendingImpact.proposal;
- if(pendingImpact.proposal){input.min=fsMinimum(d.record.data,activityFocus.firstProposalDate());input.max=pendingImpact.after;input.value=fields.proposalStarts.at(-1)}
- refreshImpactDialog(pendingImpact);$('impact-affected').open=false;$('impact-accept').textContent=pendingImpact.proposal?label+' para el '+shortDate(pendingImpact.after):'Guardar ajuste';$('impact-note').textContent='';$('impact-accept').disabled=false;$('impact-dialog').showModal();
+ if(pendingImpact.proposal){input.min=fsMinimum(d.record.data,activityFocus.firstProposalDate());input.max=pendingImpact.proposalEnd;input.value=fields.proposalStarts.at(-1)}
+ refreshImpactDialog(pendingImpact);$('impact-affected').open=false;$('impact-accept').textContent=pendingImpact.proposal?label+' para el '+shortDate(pendingImpact.proposalEnd):'Guardar ajuste';$('impact-note').textContent='';$('impact-accept').disabled=false;$('impact-dialog').showModal();
 }
 function initImpactUI(){
  const dialog=$('impact-dialog'),accept=$('impact-accept');
  $('impact-start').oninput=()=>{
   const p=pendingImpact,input=$('impact-start');if(!p?.proposal)return;
-  const period={start:input.value,date:p.after},error=activityFocus.validatePeriod(period)||fsStartError(p.record.data,period.start);
+  const period={start:input.value,date:p.proposalEnd},error=activityFocus.validatePeriod(period)||fsStartError(p.record.data,period.start);
   accept.disabled=!!error;$('impact-note').textContent=error;if(error)return;
   p.fields=activityFocus.historyFields([...activityFocus.deadline(p.record.data).proposals,period]);
   p.impact=previewDateImpact({host:p.host,record:p.record},p.fields);refreshImpactDialog(p);
@@ -215,14 +218,20 @@ function initImpactUI(){
    if(gantt)await loadCriticalPath();else await reloadActivities();
    if(pendingImpact!==p||p.account!==currentAccount||!isAdmin()||(gantt&&!criticalMode)||!dialog.open)return;
    const record=resizeRecord(p.record.id,gantt);
-   if(!record||record.revision!==p.record.revision||!dateResizeAllowed(record.data,activityFocus.deadline(record.data))||p.edge==='end'&&(activityFocus.deadline(record.data).canAppend!==p.proposal||p.proposal&&p.after<activityFocus.firstProposalDate())){
+   const due=record&&activityFocus.deadline(record.data);
+   if(!record||record.revision!==p.record.revision||!dateResizeAllowed(record.data,due)||due.canAppend!==p.proposal||
+      p.interval&&!sameEditInterval(p.interval,diagramDateInterval(p.host.id,{...record.data,id:record.id},due))||
+      p.proposal&&(p.proposalEnd<activityFocus.firstProposalDate()||p.fields.proposalStarts.at(-1)<activityFocus.firstProposalDate())){
     $('impact-note').textContent='La actividad cambió. Cancela y vuelve a ajustar la barra.';return;
    }
-   const fresh=previewDateImpact({record,host:p.host},p.fields);
+   const start=p.fields.start||p.fields.proposalStarts?.at(-1)||due.currentStart;
+   const error=fsStartError(record.data,start);if(error){$('impact-note').textContent=error;return}
+   const fresh=previewDateImpact({...p,record},p.fields);
+   if(fresh.editError){$('impact-note').textContent=fresh.editError;return}
    if(JSON.stringify(fresh)!==JSON.stringify(p.impact)){
     p.impact=fresh;refreshImpactDialog(p);$('impact-note').textContent='El cronograma cambió. Revisa el nuevo cálculo y confirma.';accept.disabled=false;return;
    }
-   const saved=await persistScheduleFields(record,p.fields,p.proposal?'Propuesta registrada · '+shortDate(p.after):'Fecha guardada · '+shortDate(p.after),p.host.id);
+   const saved=await persistScheduleFields(record,p.fields,p.proposal?'Propuesta registrada · '+shortDate(p.proposalEnd):'Fecha guardada · '+shortDate(p.after),p.host.id);
    if(pendingImpact!==p||!dialog.open)return;
    if(saved)dialog.close();else{$('impact-note').textContent='No se confirmó el cambio. Verifica la actividad o reintenta.';accept.disabled=false}
   }catch(err){if(pendingImpact===p){$('impact-note').textContent='No se pudo verificar el cronograma. '+messageError(err);accept.disabled=false}}
