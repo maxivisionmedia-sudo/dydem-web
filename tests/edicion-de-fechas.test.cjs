@@ -40,6 +40,23 @@ async function check(){
   c.openDatePicker(el(host),1,'end');el('diagram-picker-date').value=after(8);c.updateDatePicker();el('diagram-picker-form').onsubmit({preventDefault(){}});assert(el('impact-dialog').open);
   assert.match(el('impact-list').innerHTML,/Hito.*Actividad 2/);el('impact-cancel').onclick();
  }
+ // A rejected write keeps the draft open and displays the server's specific reason.
+ const persist=c.persistScheduleFields;
+ const reason='La actividad A2 puede iniciar a partir del '+after(9)+' por su predecesora A1.';
+ const main=fs.readFileSync(app+'dydem.js','utf8');
+ const saveSource=main.slice(main.indexOf('async function persistScheduleFields('),main.indexOf('function timelineData('));
+ const queries=[];
+ Object.assign(c,{cloud:{rpc:async(name,input)=>{queries.push([name,input]);return {error:{message:reason,code:'23514'}}}},
+  syncState(){},setEditFeedback(){},render(){},renderCriticalGantt(){},isDirty:()=>false,savePending:false,refreshQueued:false,
+  messageError:error=>error.message});
+ vm.runInContext(saveSource,c);
+ c.openDatePicker(el('critical-gantt'),4,'end');el('diagram-picker-date').value=today;c.updateDatePicker();
+ el('diagram-picker-form').onsubmit({preventDefault(){}});
+ const draft=el('impact-dates').textContent;
+ await el('impact-accept').onclick();
+ assert.equal(el('impact-note').textContent,reason);assert.equal(queries.length,1);assert.equal(queries[0][0],'update_activity');
+ assert(el('impact-dialog').open);assert.equal(el('impact-dates').textContent,draft);assert.equal(el('impact-accept').disabled,false);
+ c.persistScheduleFields=persist;el('impact-cancel').onclick();
  // Drag previews the same forecast as the point-and-click calendar.
  Object.assign(c,{innerWidth:900,requestAnimationFrame:()=>1,cancelAnimationFrame(){},refreshQueued:false});
  c.document.body={appendChild(){}};

@@ -231,9 +231,10 @@ function initImpactUI(){
    if(JSON.stringify(fresh)!==JSON.stringify(p.impact)){
     p.impact=fresh;refreshImpactDialog(p);$('impact-note').textContent='El cronograma cambió. Revisa el nuevo cálculo y confirma.';accept.disabled=false;return;
    }
-   const saved=await persistScheduleFields(record,p.fields,p.proposal?'Propuesta registrada · '+shortDate(p.proposalEnd):'Fecha guardada · '+shortDate(p.after),p.host.id);
+   let reason='';
+   const saved=await persistScheduleFields(record,p.fields,p.proposal?'Propuesta registrada · '+shortDate(p.proposalEnd):'Fecha guardada · '+shortDate(p.after),p.host.id,message=>{reason=message});
    if(pendingImpact!==p||!dialog.open)return;
-   if(saved)dialog.close();else{$('impact-note').textContent='No se confirmó el cambio. Verifica la actividad o reintenta.';accept.disabled=false}
+   if(saved)dialog.close();else{$('impact-note').textContent=reason||'No se recibió confirmación del servidor. Actualiza la actividad para comprobar sus fechas.';accept.disabled=false}
   }catch(err){if(pendingImpact===p){$('impact-note').textContent='No se pudo verificar el cronograma. '+messageError(err);accept.disabled=false}}
  };
 }

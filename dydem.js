@@ -1246,8 +1246,11 @@ async function appendDeadline(t){
  const fields=activityFocus.historyFields([...due.proposals,period]);
  await persistScheduleFields({id,data:snapshot,revision:revisions.get(id)},fields,'Propuesta '+(due.proposals.length+2)+' guardada');
 }
-async function persistScheduleFields(record,fields,success,place='proposal'){
- if(saveBusy||!canEditStep(0))return;
+async function persistScheduleFields(record,fields,success,place='proposal',onError=null){
+ if(saveBusy||!canEditStep(0)){
+  onError?.(saveBusy?'Hay otro cambio guardándose. Espera un momento.':'Tu cuenta requiere permiso para editar las fechas.');
+  return;
+ }
  const {id}=record,account=currentAccount;
  const key='schedule-'+place+(place==='timeline'||place==='critical-gantt'?'':'-'+id);
  const ref=record.data.annex||id;
@@ -1272,6 +1275,8 @@ async function persistScheduleFields(record,fields,success,place='proposal'){
   deadlineDrafts.delete(id);syncState(success);note('saved',success);return true;
  }catch(error){
   if(currentAccount===account){
+   const reason=messageError(error);
+   onError?.(/failed to fetch|networkerror|load failed/i.test(reason)?'Se perdió la comunicación con el servidor. Actualiza la actividad para comprobar si se guardaron las fechas.':reason);
    syncState('No se pudieron confirmar las fechas',true);
    const retry=async()=>{
     if(saveBusy||!canEditStep(0)||currentAccount!==account)return;
