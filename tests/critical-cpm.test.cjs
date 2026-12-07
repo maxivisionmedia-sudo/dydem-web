@@ -153,3 +153,51 @@ test('El PDF reserva sitio para los rubros de la hoja más llena y fija una esca
  const detail=ctx.cgPrintDimensions(sheets,rows,true);
  assert.equal(detail.rowMm,8);assert.equal(detail.barMm,2.4);
 });
+
+test('La pantalla y el PDF comienzan en la primera semana de alta y recortan los tramos anteriores',()=>{
+ const els=new Map(),$=id=>{
+  if(!els.has(id))els.set(id,{value:'',checked:false,dataset:{},classList:{contains:()=>false},addEventListener(){}});
+  return els.get(id);
+ };
+ const rows=[
+  {id:1,data:{annex:'43_1',weekStart:'2026-10-19',start:'2026-03-12',end:'2026-03-12'}},
+  {id:2,data:{annex:'47_15',weekCode:'2026-S47',start:'2026-10-17',end:'2026-10-21'}},
+  {id:3,data:{annex:'47_4',weekCode:'2026-S47',start:'2026-11-20',end:'2026-11-20'}}
+ ];
+ for(const {id,data} of rows)Object.assign(data,{title:'Trabajo '+id,workCategory:'Eléctrico',progress:100,fieldPlan:{natural:true},workCompletedDate:data.end});
+ const ctx=vm.createContext({$,esc:String,activityFocus:require('../dydem-activity-focus.js'),
+  criticalActivities:rows,criticalConfiguration:new Map(),criticalMode:true,criticalSelectedId:null,
+  activeDateResize:null,isAdmin:()=>true,workCategories:['Eléctrico'],activityRef:t=>t.annex,
+  proposalHistoryClick(){},window:{addEventListener(){}},cgRelationPaths(){},proposalMarkers:()=>'',
+  ganttNodes:{order:()=>0,ports:()=>'<i data-port></i>',redraw(){}},
+  diagramZoom:{layout(id,first,total){ctx.screenStart=first;return {unit:10,total,level:50}},header:()=>'',attrs:()=>'',columnHeader:()=>''},
+  document:{getElementById:$,addEventListener(){},createElement:()=>({getContext:()=>({measureText:s=>({width:s.length*7})})})},
+  printWindow(title,html){ctx.printed=html}
+ });
+ const read=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
+ vm.runInContext(read('dydem-obraplan.js'),ctx);vm.runInContext(source,ctx);
+ const core=read('dydem.js');
+ vm.runInContext(core.slice(core.indexOf('function weekInfo('),core.indexOf('function assignAnnexes(')),ctx);
+ assert.equal(ctx.cgEntryMonday({weekCode:'2020-S53'}),day('2020-12-28'));
+ assert.equal(ctx.cgEntryMonday({weekCode:'2026-S01'}),day('2025-12-29'));
+ assert.equal(ctx.cgEntryMonday({weekCode:'2025-S53'}),null);
+ const result=ctx.computeCriticalCPM(rows,ctx.criticalConfiguration);
+ assert.equal(result.firstEntryMonday,day('2026-10-19'));
+ assert.equal(result.byId.get(1).start,day('2026-03-12'));
+ ctx.renderCriticalGantt(true);
+ assert.equal(ctx.screenStart,day('2026-10-19'));
+ const rail=id=>$('critical-gantt').innerHTML.split('data-critical-row="'+id+'"')[1].split('class="critical-activity-row')[0];
+ assert.doesNotMatch(rail(1),/class="critical-bar |data-port/);
+ assert.match(rail(2),/class="critical-bar [^"]*"[^>]*style="left:0px;width:30px"/);
+ for(const format of [0,2,3,4])for(const links of [false,true]){
+  $('critical-print-format').value=String(format);$('critical-print-links').checked=links;
+  const plan=ctx.cgPrintPlan(result,result.all);
+  assert.equal(plan.first,day('2026-10-19'));
+  assert(plan.sheets.every(p=>p.first>=plan.first));
+  if(format)ctx.printCriticalOverview(plan);else ctx.printCriticalGanttPdf(plan);
+  assert.doesNotMatch(ctx.printed,/data-bar="1"|NaN/);
+  if(format)assert.match(ctx.printed,new RegExp('data-bar="2" x="'+(links?675:748)+'"'));
+ }
+ const filtered=ctx.cgPrintPlan(result,[result.byId.get(2)]);
+ assert.equal(filtered.first,result.firstEntryMonday);
+});
