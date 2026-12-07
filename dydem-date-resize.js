@@ -3,22 +3,27 @@ const resizeDayMs=86400000;
 const resizeDay=iso=>Date.parse(iso+'T00:00:00Z')/resizeDayMs;
 const resizeISO=day=>new Date(day*resizeDayMs).toISOString().slice(0,10);
 function dateResizeAllowed(t,due){
- return !(due.waiting&&activityFocus.deadline(t,activityFocus.todayISO(),null).canAppend)&&!t.fieldPlan?.milestone&&canEditStep(0)&&activityFocus.validDate(t.start)&&due.original>=t.start&&
+ return !t.fieldPlan?.milestone&&canEditStep(0)&&activityFocus.validDate(t.start)&&due.original>=t.start&&
   !activityFocus.finished(t)&&!activityFocus.workDone(t)&&!due.actual;
 }
 // Resolve both dates from the same interval the user sees in this diagram.
 function diagramDateInterval(host,t,due){
- if(host==='critical-gantt'){
-  const latest=due.proposals.at(-1);
-  if(latest)return {kind:'revision',endOnly:!latest.start,start:latest.start||latest.date,end:latest.date,label:'Propuesta '+latest.number};
-  const node=displayedCriticalPlan?.byId.get(Number(t.id));
-  if(node?.reference?.projected)return {kind:'plan',start:due.currentStart,end:due.current,label:'Fechas registradas'};
-  if(Number.isFinite(node?.earlyStart)&&Number.isFinite(node.earlyEnd))
-   return {kind:'cpm',start:cgISO(node.earlyStart),end:cgISO(node.earlyEnd),label:'CPM'};
- }
- return {kind:'plan',start:due.currentStart,end:due.current,label:''};
+ const gantt=host==='critical-gantt',node=gantt?displayedCriticalPlan?.byId.get(Number(t.id)):null;
+ const ref=node?.reference??activityFocus.referenceFor(t);
+ const latest=due.proposals.at(-1);
+ const expiredWaiting=due.waiting&&due.current<activityFocus.todayISO();
+ const flexible=!!ref&&(ref.variable||ref.projected||expiredWaiting)&&Number.isFinite(ref.release);
+ const basis=flexible?{flexible:true,release:ref.release}:{flexible:false};
+ const shiftedCPM=latest&&due.waiting&&Number.isFinite(node?.earlyStart)&&
+  (node.earlyStart>cgDateDay(latest.start||latest.date)||node.earlyEnd>cgDateDay(latest.date));
+ const projected=ref?.projected||expiredWaiting||shiftedCPM;
+ if(latest&&!projected)return {kind:'revision',endOnly:!latest.start,start:latest.start||latest.date,end:latest.date,label:'Propuesta '+latest.number,...basis};
+ if(gantt&&Number.isFinite(node?.earlyStart)&&Number.isFinite(node.earlyEnd))
+  return {kind:'cpm',start:cgISO(node.earlyStart),end:cgISO(node.earlyEnd),label:'CPM',...basis};
+ if(ref?.projected)return {kind:'projection',start:cgISO(ref.from),end:cgISO(ref.to),label:'Fechas previstas',...basis};
+ return {kind:'plan',start:due.currentStart,end:due.current,label:'',...basis};
 }
-function sameEditInterval(a,b){return a.kind===b.kind&&a.start===b.start&&a.end===b.end&&a.endOnly===b.endOnly}
+function sameEditInterval(a,b){return a.kind===b.kind&&a.start===b.start&&a.end===b.end&&a.endOnly===b.endOnly&&!!a.flexible===!!b.flexible&&a.release===b.release}
 function renderDateSelection(host,t){
  const box=document.getElementById(host+'-date-controls');
  if(!box)return;
@@ -41,8 +46,9 @@ function previewDateImpact(d,fields){
  if(!d.schedule)d.schedule=resizeScheduleSource(d.host);
  if(!d.schedule.known)return {description:'Dependencias pendientes de verificar.',names:[],uncertain:true};
  if(!d.baseline)d.baseline=computeCriticalCPM(d.schedule.rows,d.schedule.config);
- const cpm=d.interval?.kind==='cpm'&&!d.due.canAppend?{start:fields.start,end:fields.end}:null;
- return scheduleImpact(d.schedule.rows,d.schedule.config,d.record.id,fields,d.baseline,cpm);
+ const expected=['cpm','projection'].includes(d.interval?.kind)&&!d.due.canAppend?{kind:d.interval.kind,
+  start:fields.proposalStarts?.at(-1)??fields.start,end:fields.additionalEnds?.at(-1)??fields.revisedEnd??fields.end}:null;
+ return scheduleImpact(d.schedule.rows,d.schedule.config,d.record.id,fields,d.baseline,expected);
 }
 function dateEditLabel(d){
  if(d.due.canAppend)return 'Registrar propuesta '+(d.due.proposals.length+2);
@@ -63,18 +69,36 @@ function dateEditBounds(d){
 }
 function diagramEditFields(d,date){
  const {record,due,edge,interval}=d,t=record.data;
- if(d.host.id!=='critical-gantt')return resizeFields(t,due,edge,date);
- if(due.canAppend){
-  const start=edge==='start'?date:[fsMinimum(t,activityFocus.firstProposalDate()),interval.start].sort().at(-1);
-  const end=edge==='end'?date:[start,interval.end].sort().at(-1);
-  return activityFocus.historyFields([...due.proposals,{start,date:end}]);
- }
- if(interval.kind!=='cpm')return resizeFields(t,due,edge,date);
- // Materialize the displayed CPM interval, keeping the opposite edge in place.
- const fields={start:interval.start,end:interval.end,[edge]:date};
- if(Number.isInteger(t.fieldPlan?.plannedDays)){
-  const days=Math.max(1,workCount(resizeDay(fields.start),resizeDay(fields.end),!!t.fieldPlan.natural));
-  if(days!==t.fieldPlan.plannedDays)fields.fieldPlan={...t.fieldPlan,plannedDays:days};
+ const start=edge==='start'?date:interval.start,end=edge==='end'?date:interval.end;
+ let fields;
+ if(due.canAppend&&d.host.id==='critical-gantt'){
+  const a=edge==='start'?date:[fsMinimum(t,activityFocus.firstProposalDate()),start].sort().at(-1);
+  fields=activityFocus.historyFields([...due.proposals,{start:a,date:edge==='end'?date:[a,end].sort().at(-1)}]);
+ }else if((interval.kind==='cpm'||interval.kind==='projection')&&!due.canAppend){
+  if(due.revised){
+   const periods=due.proposals.slice();periods[periods.length-1]={start,date:end};
+   fields=activityFocus.historyFields(periods);
+  }else{
+   fields={start,end};
+   if(Number.isInteger(t.fieldPlan?.plannedDays)){
+    const days=Math.max(1,workCount(resizeDay(start),resizeDay(end),!!t.fieldPlan.natural));
+    if(days!==t.fieldPlan.plannedDays)fields.fieldPlan={...t.fieldPlan,plannedDays:days};
+   }
+  }
+ }else fields=resizeFields(t,due,edge,date);
+ if(interval.flexible&&!due.canAppend){
+  const source=d.schedule??=resizeScheduleSource(d.host),patched={...t,...fields};
+  const rows=source.rows.map(r=>Number(r.id)===Number(record.id)?{id:record.id,data:patched}:r);
+  const ref=dependencyReferences(rows,source.config,activityFocus.todayISO()).get(Number(record.id));
+  const next=activityFocus.deadline(patched);
+  if(Number.isFinite(ref?.release)){
+   fields.diagramBasis={number:next.proposals.length+1,start:next.currentStart,end:next.current,release:cgISO(ref.release)};
+   const references=Array.isArray(t.flexReferences)?t.flexReferences:[],last=references.at(-1);
+   const num=due.proposals.length+1;
+   const continuing=last?.number===num&&last.lastStart===due.currentStart&&last.lastEnd===due.current;
+   const original=continuing?last:{number:num,start:due.currentStart,end:due.current};
+   fields.flexReferences=[...(continuing?references.slice(0,-1):references),{...original,lastStart:next.currentStart,lastEnd:next.current}];
+  }
  }
  return fields;
 }
@@ -84,7 +108,7 @@ function submitDateEdit(d){
  const error=fsStartError(d.record.data,start);if(error){syncState(error,true);return}
  const impact=previewDateImpact(d,fields);
  if(impact.editError){syncState(impact.editError,true);return}
- if(d.due.canAppend||impact.flexible?.length||impact.names.length||impact.finishChanged||impact.uncertain){
+ if(d.interval.flexible||d.due.canAppend||impact.flexible?.length||impact.names.length||impact.finishChanged||impact.uncertain){
   showImpactDialog(d,fields,dateEditLabel(d),impact);return;
  }
  void persistScheduleFields(d.record,fields,'Fecha guardada · '+shortDate(date),d.host.id);
@@ -117,8 +141,8 @@ function updateDatePicker(){
  $('diagram-picker-submit').textContent=d.due.canAppend?'Revisar nueva propuesta':'Aplicar ajuste';
  $('diagram-picker-summary').textContent=active?resizeShiftLabel(d.base,d.target)+' · '+(impact.editError||impact.description):'';
 }
-function dateResizeRange(t,due,left,width,lane='',interval=null){
- const grips=['start','end'].filter(edge=>edge!=='start'||!due.canAppend||interval).map(edge=>{
+function dateResizeRange(t,due,left,width,lane='',interval=null,allowLateStart=interval!==null){
+ const grips=['start','end'].filter(edge=>edge!=='start'||!due.canAppend||allowLateStart).map(edge=>{
   const label=(edge==='start'?'Ajustar inicio':'Ajustar fin')+(interval?.label?' · '+interval.label:'')+' · '+(t.annex||t.title);
   return `<button type="button" class="date-grip grip-${edge}" data-date-edge="${edge}" aria-label="${esc(label)}" title="${esc(label)} · Arrastra o usa ← →"></button>`;
  }).join('');

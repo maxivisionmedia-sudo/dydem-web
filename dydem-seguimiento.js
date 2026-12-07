@@ -194,7 +194,8 @@ function flexibleDatePreview(rows,baseline,id,fields){
     };
     const old=release(),next=release(overrides);
     if(next===null||old===next||n.start===null||n.end===null||old===null&&n.start>=next)continue;
-    const gap=old===null?0:workCount(old,n.start-1,n.natural);
+    const basis=savedDiagramRelease(t,n.due)??old;
+    const gap=basis===null?0:workCount(basis,n.start-1,n.natural);
     let start=moveWork(next,gap,n.natural);
     if(n.due.revised)start=Math.max(start,moveWork(n.original,1,n.natural),alignWork(cgDateDay(today),1,n.natural));
     const end=moveWork(start,duration-1,n.natural);
@@ -214,8 +215,12 @@ function scheduleImpact(rows,configuration,id,fields,baseline=computeCriticalCPM
  const preview=flexibleDatePreview(rows,baseline,id,fields),flexible=preview.moves;
  const next=computeCriticalCPM(preview.rows,configuration);
  const source=baseline.byId.get(id),updated=next.byId.get(id);
- if(cpm&&(updated?.earlyStart!==cgDateDay(cpm.start)||updated?.earlyEnd!==cgDateDay(cpm.end)))
-  return {names:[],editError:'El intervalo elegido no coincide con el CPM. Revisa las dependencias y elige días laborables del calendario de la actividad.'};
+ if(cpm){
+  const start=cpm.kind==='projection'?updated?.reference.from:updated?.earlyStart;
+  const end=cpm.kind==='projection'?updated?.reference.to:updated?.earlyEnd;
+  if(start!==cgDateDay(cpm.start)||end!==cgDateDay(cpm.end))
+   return {names:[],editError:'El intervalo elegido no coincide con el calendario de la actividad. Revisa los días laborables y las dependencias.'};
+ }
  if(fields.fieldPlan?.plannedDays>3650)return {names:[],editError:'La duración planeada máxima es de 3650 jornadas.'};
  if(!source?.included||!updated?.included)return {description:'Actividad excluida del cálculo de ruta.',names:[],flexible};
  if(baseline.cyclic||next.cyclic||source.earlyStart==null||updated.earlyStart==null||baseline.finish===null||next.finish===null)

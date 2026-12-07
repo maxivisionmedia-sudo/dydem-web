@@ -50,8 +50,47 @@ function checkFlexibleDates(){
  const nonDriving=c.flexibleDatePreview(source,baseline,24,{end:after(6)});
  assert.equal(nonDriving.moves.length,0);assert.equal(items[1].start,after(9));
 }
+function checkWaitingHandles(){
+ const source=[t(41,-15,-8),t(42,-7,-4,{after:41}),t(43,-20,-12,{after:42,revisedEnd:after(-1),proposalStarts:[after(-3)]})].map(data=>({id:data.id,data,revision:1}));
+ const config=new Map(),plan=c.computeCriticalCPM(source,config),schedule={rows:source,config,known:true};
+ c.handlePlan=plan;vm.runInContext('displayedCriticalPlan=handlePlan',c);
+ actualFocus.setReferences(plan.references,today);
+ for(const record of source.slice(1)){
+  const n=plan.byId.get(record.id),due=n.due;
+  assert(due.waiting&&n.reference.projected&&!due.canAppend);
+  assert(c.dateResizeAllowed(record.data,due));
+  for(const host of ['critical-gantt','timeline']){
+   const interval=c.diagramDateInterval(host,record.data,due);
+   assert.equal(interval.start,c.cgISO(n.reference.from));assert.equal(interval.end,c.cgISO(n.reference.to));
+   assert.equal(interval.kind,host==='critical-gantt'?'cpm':'projection');
+   const markup=c.dateResizeRange(record.data,due,'24px','72px','forecast-grips',interval);
+   assert.match(markup,/data-date-edge="start"/);assert.match(markup,/data-date-edge="end"/);
+   assert(markup.includes('data-plan-start="'+interval.start+'" data-plan-end="'+interval.end+'"'));
+   for(const edge of ['start','end']){
+    const date=c.cgISO(c.cgDateDay(interval[edge])+1),d={record,due,interval,edge,host:el(host),schedule,baseline:plan};
+    const fields=c.diagramEditFields(d,date);
+    assert(!c.previewDateImpact(d,fields).editError);
+    const patched={...record.data,...fields},saved=actualFocus.deadline(patched,today,null);
+    assert.equal(saved.proposals.length,due.proposals.length);
+    assert.equal(saved.currentStart,edge==='start'?date:interval.start);
+    assert.equal(saved.current,edge==='end'?date:interval.end);
+    if(due.revised)assert.deepEqual([patched.start,patched.end],[record.data.start,record.data.end]);
+    const view=c.flexibleDatePreview(source,plan,record.id,fields);
+    const refs=c.dependencyReferences(view.rows,config,today);
+    assert.equal(c.cgISO(refs.get(record.id).from),saved.currentStart);
+    assert.equal(c.cgISO(refs.get(record.id).to),saved.current);
+    assert.equal(fields.flexReferences.at(-1).end,due.current);
+    const tomorrow=c.dependencyReferences(view.rows,config,after(1));
+    assert.equal(tomorrow.get(record.id).from,refs.get(record.id).from+1);
+   }
+  }
+ }
+ actualFocus.setReferences(new Map(),'');
+ vm.runInContext('displayedCriticalPlan=computeCriticalCPM(criticalActivities,criticalConfiguration)',c);
+}
+
 async function check(){
- checkFlexibleDates();
+ checkFlexibleDates();checkWaitingHandles();
  const results=c.scheduleImpact(rows,new Map(),1,{end:after(8)});
  assert.match(results.description,/1 sucesora cambia de pronóstico/);assert.match(results.description,/hito «Actividad 2» se retrasa 2 días/);assert.match(results.names[0],/Hito.*A2/);
  for(const host of ['timeline','critical-gantt']){

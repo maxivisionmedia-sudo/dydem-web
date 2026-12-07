@@ -256,9 +256,10 @@ function renderCriticalGantt(zoomOnly=false){
    const proposal=period&&trackRect(period.startDay??period.day,period.day);
    const placement=cgSchedulePlacement(n);
    const editable=n.id===criticalSelectedId&&dateResizeAllowed(n.t,n.due);
-   const editBar=proposal??(n.reference?.projected?planned:effective);
-   const editRange=editable&&editBar?dateResizeRange({...n.t,id:n.id},n.due,editBar.left+'px',editBar.width+'px',
-    period?'revised-grips':'forecast-grips',diagramDateInterval('critical-gantt',{...n.t,id:n.id},n.due)):'';
+   const interval=editable?diagramDateInterval('critical-gantt',{...n.t,id:n.id},n.due):null;
+   const editBar=interval&&(effective||proposal)?trackRect(cgDateDay(interval.start),cgDateDay(interval.end)):null;
+   const editRange=editBar?dateResizeRange({...n.t,id:n.id},n.due,editBar.left+'px',editBar.width+'px',
+    interval.kind==='revision'?'revised-grips':'forecast-grips',interval):'';
    const original=separate&&!period?trackRect(n.originalStart,n.original):null;
    const delayText=cgDigits(n.due.days)+' desde el fin original';
    const caption=width=>esc(n.t.annex)+(width>110?' · '+esc(n.t.title):'');

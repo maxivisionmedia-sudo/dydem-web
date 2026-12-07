@@ -65,6 +65,12 @@ function planEdgeStart(node,predId,pStart,pEnd,duration=node.duration){
  anchor=moveWork(anchor,rule.type==='FS'?Math.max(0,rule.lag):rule.lag,node.natural);
  return rule.type[1]==='F'?scheduledStart(node,anchor,duration):anchor;
 }
+// When an editor saves displayed dates, their separation is measured from the release
+// that was visible at the time, until the registered interval changes again.
+function savedDiagramRelease(t,due){
+ const basis=t.diagramBasis;
+ return basis&&basis.number===due.proposals.length+1&&basis.start===due.currentStart&&basis.end===due.current?cgDateDay(basis.release):null;
+}
 // Reference dates are recalculated from registered intervals. They never become proposals.
 function dependencyReferences(rows,configuration,todayISO){
  const nodes=new Map();
@@ -78,7 +84,7 @@ function dependencyReferences(rows,configuration,todayISO){
   const done=actual!==null||activityFocus.finished(t)||activityFocus.workDone(t);
   nodes.set(id,{id,t,natural:!!f.natural,rules:f.rules||{},start,end,actual,done,
    pending:!done&&activityFocus.progress(t)===0,parents:new Set(configuration.get(id)?.predecessors?.map(Number)||[]),
-   children:[],waiting:false,projected:false,from:start,to:end,drivers:[],gap:0});
+   children:[],waiting:false,projected:false,from:start,to:end,drivers:[],gap:0,anchor:savedDiagramRelease(t,due),release:null,variable:false});
  }
  for(const n of nodes.values()){
   const after=Number(n.t.after),before=nodes.get(Number(n.t.before));
@@ -113,8 +119,12 @@ function dependencyReferences(rows,configuration,todayISO){
    if(next===null||release>next){next=release;n.drivers=[]}
    if(release===next)n.drivers.push(id);
   }
-  if(n.pending&&n.start!==null&&n.end!==null&&n.end>=n.start&&next!==null&&(next!==previous||movingParent&&n.start<next)){
-   n.gap=workCount(previous,n.start-1,n.natural);
+  n.release=next;
+  const basis=n.anchor??previous;
+  n.variable=n.pending&&(next!==previous||n.anchor!==null);
+  if(n.pending&&n.start!==null&&n.end!==null&&n.end>=n.start&&next!==null&&
+     (next!==basis||n.start<next&&(movingParent||n.waiting&&n.end<today))){
+   n.gap=workCount(basis,n.start-1,n.natural);
    n.from=moveWork(next,n.gap,n.natural);
    n.to=moveWork(n.from,duration-1,n.natural);
    n.projected=n.from!==n.start||n.to!==n.end;
@@ -123,7 +133,7 @@ function dependencyReferences(rows,configuration,todayISO){
  }
  return new Map([...nodes].map(([id,n])=>{
   const provisionalFinish=!n.done&&!n.waiting&&n.end!==null&&n.end<today&&n.children.some(child=>(nodes.get(child).rules[id]?.type||'FS')==='FS');
-  return [id,{waiting:n.waiting,projected:n.projected,from:n.from,to:n.to,parents:[...n.parents],drivers:n.drivers,gap:n.gap,provisionalFinish}];
+  return [id,{waiting:n.waiting,projected:n.projected,release:n.release,variable:n.variable,from:n.from,to:n.to,parents:[...n.parents],drivers:n.drivers,gap:n.gap,provisionalFinish}];
  }));
 }
 function referenceTask(t,ref=activityFocus.referenceFor(t)){

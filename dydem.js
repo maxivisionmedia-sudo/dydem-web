@@ -1623,10 +1623,10 @@ function timelineHTML(){
   const actual=real!==null?`<span class="tl-actual-marker" style="left:${pos(real+.5)}%" title="Fin real de obra: ${t.workCompletedDate}">◆</span>`:'';
   const recorded=activityFocus.deadline(registered,todayISO);
   const editable=Number(t.id)===timelineDateSelection&&dateResizeAllowed(registered,recorded);
-  const legacyLane=!!period&&!period.start;
-  const editStart=d.day(recorded.currentStart);
-  const editRange=editable?dateResizeRange(registered,recorded,pos(editStart)+'%',width(d.day(recorded.current)-editStart+1)+'%',legacyLane?'proposal-lane':''):'';
-  return `<div class="planning-line"><button class="planning-annex ${plan?.byId.get(Number(t.id))?.crewConflicts.length?'obra-conflict':''}" type="button" data-jump="${t.id}" title="${esc(activityRef(t))}${plan?.byId.get(Number(t.id))?.crewConflicts.length?' · Traslape de cuadrilla':''}" aria-label="${esc(activityRef(t))}"><span>${esc(t.annex||t.id)}</span><span class="zoom-row-name">${esc(title)}</span></button><div class="tl-row-ref${period?' is-reprogrammed':''}${red||segments.some(p=>p.kind==='delay')?' has-overrun':''}" data-timeline-activity="${t.id}" ${Number(t.id)===timelineDateSelection?'data-date-selected="true"':''} ${editable&&legacyLane?'data-edit-lane="true"':''}><div class="tl-row-cells"></div>${card}${red}${band}${revised}${actual}${editRange}${planTimelineLayers(plan?.byId.get(Number(t.id)),pos,width)}<span class="planning-today" style="left:${pos(todayDay+.5)}%"></span></div></div>`;
+  const interval=editable?diagramDateInterval('timeline',registered,recorded):null;
+  const editStart=interval?d.day(interval.start):null;
+  const editRange=interval?dateResizeRange(registered,recorded,pos(editStart)+'%',width(d.day(interval.end)-editStart+1)+'%','',interval,false):'';
+  return `<div class="planning-line"><button class="planning-annex ${plan?.byId.get(Number(t.id))?.crewConflicts.length?'obra-conflict':''}" type="button" data-jump="${t.id}" title="${esc(activityRef(t))}${plan?.byId.get(Number(t.id))?.crewConflicts.length?' · Traslape de cuadrilla':''}" aria-label="${esc(activityRef(t))}"><span>${esc(t.annex||t.id)}</span><span class="zoom-row-name">${esc(title)}</span></button><div class="tl-row-ref${period?' is-reprogrammed':''}${red||segments.some(p=>p.kind==='delay')?' has-overrun':''}" data-timeline-activity="${t.id}" ${Number(t.id)===timelineDateSelection?'data-date-selected="true"':''}><div class="tl-row-cells"></div>${card}${red}${band}${revised}${actual}${editRange}${planTimelineLayers(plan?.byId.get(Number(t.id)),pos,width)}<span class="planning-today" style="left:${pos(todayDay+.5)}%"></span></div></div>`;
  }).join('');
  return `<div class="tl-reference-grid" ${diagramZoom.attrs(zoom)}><div class="planning-line planning-header"><span class="planning-annex">Anexo</span>${head}</div>${rows}</div>`;
 }
