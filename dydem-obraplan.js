@@ -67,7 +67,9 @@ function planEdgeStart(node,predId,pStart,pEnd,duration=node.duration){
 }
 // Reference dates are recalculated from registered intervals. They never become proposals.
 function dependencyReferences(rows,configuration,todayISO){
- const today=cgDateDay(todayISO),nodes=new Map();
+ const nodes=new Map();
+ if(!rows.length)return nodes;
+ const today=cgDateDay(todayISO);
  for(const row of rows){
   const t=row.data||row,id=Number(row.id),f=t.fieldPlan||{};
   const due=activityFocus.deadline(t,todayISO,null),actual=cgDateDay(due.actual);

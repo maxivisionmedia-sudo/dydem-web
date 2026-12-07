@@ -70,3 +70,7 @@ assert.equal(focus.matchesFilter(withRevision[1].data,'overdue',{today:'2026-12-
 assert.equal(focus.matchesFilter(withRevision[0].data,'overdue',{today:'2026-12-06'}),true);
 assert.equal(focus.deadline(withRevision[1].data,'2026-12-06').proposals.length,1);
 focus.setReferences(new Map(),'');
+
+const shell=vm.createContext({activityFocus:focus});
+vm.runInContext(fs.readFileSync(root+'dydem-obraplan.js','utf8'),shell);
+assert.equal(shell.refreshDependencyReferences([],new Map()).size,0);
