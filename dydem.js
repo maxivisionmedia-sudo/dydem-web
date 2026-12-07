@@ -71,7 +71,6 @@ const fallbackStorage=new Map();
 function storeGet(key){try{return localStorage.getItem(key)}catch(e){return fallbackStorage.get(key)??null}}
 function storeSet(key,value){fallbackStorage.set(key,value);try{localStorage.setItem(key,value);return true}catch(e){return false}}
 function weekInfo(date=new Date()){const d=new Date(Date.UTC(date.getFullYear(),date.getMonth(),date.getDate()));d.setUTCDate(d.getUTCDate()-(d.getUTCDay()||7)+1);const start=new Date(d),end=new Date(d);end.setUTCDate(end.getUTCDate()+6);const th=new Date(d);th.setUTCDate(th.getUTCDate()+3);const year=th.getUTCFullYear(),jan4=new Date(Date.UTC(year,0,4));jan4.setUTCDate(jan4.getUTCDate()-(jan4.getUTCDay()||7)+1);const week=1+Math.round((d-jan4)/604800000),iso=x=>x.toISOString().slice(0,10);return {year,week,start:iso(start),end:iso(end),code:`${year}-S${String(week).padStart(2,'0')}`}}
-function assignAnnexes(){const counts={};tasks.forEach(t=>{if(!t.weekCode){t.weekCode='2026-S43';t.weekNumber=43;t.weekStart='2026-10-19';t.weekEnd='2026-10-25'}const wk=t.weekNumber||43;if(!t.annex){counts[t.weekCode]=(counts[t.weekCode]||0)+1;t.annex=`${wk}_${counts[t.weekCode]}`}else counts[t.weekCode]=Math.max(counts[t.weekCode]||0,Number(t.annex.split('_')[1])||0)})}
 function workCategoryOptions(selected=""){
  return '<option value="">Sin rubro asignado</option>'+workCategories.map(c=>`<option value="${esc(c)}" ${c===selected?'selected':''}>${esc(c)}</option>`).join('');
 }
@@ -2507,8 +2506,8 @@ function pdfTimeline(){
     const progress=Math.max(0,Math.min(100,Number(t.progress)||0));
     const name=String(t.title||'Sin descripción');
     function activityBar(rect,p,kind=''){
-     const short=rect.days<=2,annex=rect.days===1?String(t.annex||'').split('_')[0]:String(t.annex||'');
-     const label=`<span class="rp-dot ${dot}"></span><b class="rp-annex">${esc(annex)}</b>${short?'':`<span class="rp-name">${esc(name)}</span>`}`;
+     const short=rect.days<=2;
+     const label=`<span class="rp-dot ${dot}"></span>${short?'':`<span class="rp-name">${esc(name)}</span>`}`;
      const periodText=p?activityFocus.periodText(p):t.start+' – '+t.end;
      return `<div class="rp-bar ${cls} ${kind} ${overrun?'rp-joined':''} ${short?'rp-short':''} ${rect.days===1?'rp-tiny':''} ${rect.fromEarlier?'rp-from-previous':''} ${rect.toLater?'rp-to-next':''}" style="left:${rect.left}%;width:${rect.width}%" title="${esc(t.annex)} · ${esc(name)} · ${esc(periodText)} · ${progress}%"><div class="rp-bar-label">${label}</div><span class="rp-progress"><span style="width:${progress}%"></span></span></div>`;
     }
@@ -2531,9 +2530,12 @@ function pdfTimeline(){
    pages.push(`<section class="rp-sheet" style="--rp-row-height:${rowHeight}mm">
     <header class="rp-heading"><div><h1>DYDEM · ${esc(categoryName())}</h1><p>Periodo: ${fDate(from)} – ${fDate(to)} · 4 semanas por hoja${filtered?' · Resultados filtrados':''}</p></div>
     <div class="rp-info">Bloque semanal ${block+1} de ${weeksCount}${more}<br>Generado ${esc(generated)}</div></header>
-    <div class="rp-board"><div class="rp-weeks">${weekHeader}</div><div class="rp-days">${days}</div>
+    <div class="rp-board">
+     <div class="rp-code-column"><strong>Anexo</strong>${chosen.map(({t})=>`<div>${esc(t.annex||'#'+t.id)}</div>`).join('')}</div>
+     <div class="rp-calendar"><div class="rp-weeks">${weekHeader}</div><div class="rp-days">${days}</div>
       <div class="rp-rows">${rows||'<div class="rp-no-activities">No hay actividades programadas en estas cuatro semanas.</div>'}</div>
       ${todayLine}
+     </div>
     </div>
     <footer class="rp-footer"><div class="rp-legend">
      <span><i class="rp-pending-dot"></i>Por empezar</span>
@@ -2560,7 +2562,12 @@ function pdfTimeline(){
  .rp-heading h1{font-weight:700;font-size:15pt;line-height:1.2;margin:0 0 1.5mm}
  .rp-heading p{font-size:9.6pt;line-height:1.25;margin:0}
  .rp-info{text-align:right;white-space:nowrap;font-size:8.2pt;line-height:1.6;color:#526176;margin-top:.7mm}
- .rp-board{position:relative;margin-top:14mm;width:100%;overflow:hidden}
+ .rp-board{display:grid;grid-template-columns:24mm minmax(0,1fr);margin-top:14mm;width:100%;overflow:hidden}
+ .rp-calendar{position:relative;min-width:0}
+ .rp-code-column{border-right:1px solid #97a8b9;font-size:8pt;font-variant-numeric:tabular-nums}
+ .rp-code-column>strong,.rp-code-column>div{display:flex;align-items:center;padding-left:1mm}
+ .rp-code-column>strong{height:18mm;background:#eaf2f7}
+ .rp-code-column>div{height:var(--rp-row-height);border-bottom:.4px solid #c8d4dc;white-space:nowrap}
  .rp-weeks,.rp-days{display:grid;grid-template-columns:repeat(28,minmax(0,1fr));width:100%}
  .rp-weeks{height:8mm}
  .rp-week{grid-column:span 7;border-right:.6px solid #8895a7;border-left:.5px solid #a6b3c2;padding:.8mm 1.1mm;display:flex;align-items:flex-start;font-size:10pt;color:#24354c}
@@ -2590,9 +2597,7 @@ function pdfTimeline(){
  .rp-done-dot{background:#367ec9}
  .rp-verified-dot{background:#8b50ce}
  .rp-finished-key{background:#17a66b}
- .rp-annex{background:rgba(255,255,255,.93);font-size:7.1pt;padding:.4mm .6mm;border-radius:.7mm;white-space:nowrap;flex:none;color:#16253a}
  .rp-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
- .rp-short .rp-annex{font-size:6.7pt;padding:.35mm .35mm}
  .rp-tiny .rp-bar-label{gap:.2mm}
  .rp-tiny .rp-dot{width:2.1mm;height:2.1mm}
  .rp-progress{position:absolute;bottom:.5mm;left:1mm;right:1mm;height:1.1mm;border-radius:.7mm;background:rgba(255,255,255,.85);overflow:hidden}

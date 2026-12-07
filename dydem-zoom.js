@@ -17,7 +17,7 @@ const diagramZoom=(()=>{
   }
   const level=chart.level,k=level/100,width=host.clientWidth||chart.width||Math.max(240,window.innerWidth-48);
   const small=width<660,gantt=id==='critical-gantt';
-  const autoPin=Math.round(small?55+k*48:gantt?146+k*201:112+k*84);
+  const autoPin=Math.round(small?(gantt?120:94)+k*32:gantt?146+k*201:112+k*84);
   const pin=gantt?limitPin(chart.pin??autoPin,width):autoPin;
   const available=Math.max(64,width-pin);
   const fit=Math.min(3,available/days),base=30;

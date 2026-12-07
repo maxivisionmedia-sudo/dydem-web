@@ -177,7 +177,7 @@ test('La pantalla y el PDF comienzan en la primera semana de alta y recortan los
  const read=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
  vm.runInContext(read('dydem-obraplan.js'),ctx);vm.runInContext(source,ctx);
  const core=read('dydem.js');
- vm.runInContext(core.slice(core.indexOf('function weekInfo('),core.indexOf('function assignAnnexes(')),ctx);
+ vm.runInContext(core.slice(core.indexOf('function weekInfo('),core.indexOf('function workCategoryOptions(')),ctx);
  assert.equal(ctx.cgEntryMonday({weekCode:'2020-S53'}),day('2020-12-28'));
  assert.equal(ctx.cgEntryMonday({weekCode:'2026-S01'}),day('2025-12-29'));
  assert.equal(ctx.cgEntryMonday({weekCode:'2025-S53'}),null);
