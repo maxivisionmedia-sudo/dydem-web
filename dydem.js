@@ -1043,7 +1043,7 @@ function activityFocusHTML(t){
  const next=activityNextAction(t),finished=activityFocus.finished(t),closure=activityFocus.closure(t),late=activityFocus.deadline(t).canAppend;
  const end=activityFocus.validDate(t.end)?t.end.split('-').reverse().join('/'):'Sin fecha';
  const ready=readinessText(t);
- const badge=finished?'Finalizada':closure?'Cierre pendiente':late?'Plazo vigente vencido':'';
+ const badge=finished?'Finalizada':closure?'Cierre pendiente':activityFocus.deadline(t).waiting?'En espera de predecesora':late?'Plazo vigente vencido':'';
  return `<div class="activity-focus ${next.mine?'activity-focus-mine':''}">
   <div class="activity-focus-meta"><span>Obra: <b>${activityFocus.progress(t)}%</b></span><span>${finished?'Estado':'Etapa'}: <b>${esc(finished?'Finalizada':activityStageLabel(activityFocus.stage(t)))}</b></span></div>
   ${ready?'<div class="planning-ready">'+esc(ready)+'</div>':''}<div class="activity-focus-dates"><span>Fin original: ${esc(end)}</span>${deadlineNote(t,true)}${badge?`<span class="activity-focus-badge ${late?'is-overdue':closure?'is-closure':'is-finished'}">${esc(badge)}</span>`:''}</div>
@@ -1133,9 +1133,15 @@ function commitmentText(due,today=activityFocus.todayISO()){
  const timing=due.actual||!due.overdue?'':delta===0?' · vence hoy':delta>0?' · vence en '+unit(delta):' · venció hace '+unit(delta);
  return 'Propuesta '+latest.number+(due.overdue?' vigente':'')+' · '+activityFocus.periodText(latest)+timing;
 }
+function dependencyReferenceNote(t){
+ const ref=activityFocus.referenceFor(t);
+ if(ref?.provisionalFinish)return 'Fin provisional para las sucesoras · Hoy, '+shortDate(activityFocus.todayISO());
+ return ref?.projected?'Fechas previstas por dependencia · '+shortDate(cgISO(ref.from))+' – '+shortDate(cgISO(ref.to)):'';
+}
 function deadlineNote(t,latestOnly=false){
- const due=activityFocus.deadline(t),dates=latestOnly?[]:due.proposals.slice(0,-1);
+ const due=activityFocus.deadline(t),dates=latestOnly?[]:due.proposals.slice(0,-1),reference=dependencyReferenceNote(t);
  return dates.map(p=>`<small>Propuesta ${p.number} · ${esc(activityFocus.periodText(p))}</small>`).join('')+
+  (reference?'<small>'+esc(reference)+'</small>':'')+
   (due.revised?'<small class="ux-commitment">'+esc(commitmentText(due))+'</small>':'')+delayNote(due);
 }
 function delayNote(due){
@@ -1318,7 +1324,8 @@ function timelineData(items=tasks,plan=null){
   const due=activityFocus.deadline(t,today);
   const node=plan?.byId.get(Number(t.id));
   const edges=node?[node.forecastStart,node.forecastEnd,node.target,...(planShowBaseline()?[node.baseline?.start,node.baseline?.end]:[])].filter(Number.isFinite).map(cgISO):[];
-  return [t.start,t.end,...due.proposals.flatMap(p=>[p.start,p.date]),t.workCompletedDate,due.until,...edges];
+  const ref=node?.reference??activityFocus.referenceFor(t,today);
+  return [t.start,t.end,...(ref?.projected?[cgISO(ref.from),cgISO(ref.to)]:[]),...due.proposals.flatMap(p=>[p.start,p.date]),t.workCompletedDate,due.until,...edges];
  }).filter(valid).concat([wi.start,wi.end,today]).map(day);
  let lo=Math.min(...values),hi=Math.max(...values);
  lo-=(new Date(lo*86400000).getUTCDay()+6)%7;
@@ -1582,7 +1589,8 @@ function timelineHTML(){
  if(!source.length)return '<p class="empty">Sin actividades programadas en esta vista.</p>';
  const pos=n=>(100*(n-d.lo)/zoom.total).toFixed(7),width=n=>(100*n/zoom.total).toFixed(7);
  const head=`<div class="tl-head-ref">${diagramZoom.header(zoom,todayDay)}<span class="tl-today-tag" style="left:${pos(todayDay+.5)}%">HOY</span></div>`;
- const rows=source.map(t=>{
+ const rows=source.map(registered=>{
+  const t=referenceTask(registered,plan?.byId.get(Number(registered.id))?.reference);
   const title=t.title||'Actividad';
   const start=d.day(t.start),end=d.day(t.end),real=d.valid(t.workCompletedDate)?d.day(t.workCompletedDate):null;
   const progress=Math.min(100,Math.max(0,Number(t.progress)||0));
@@ -1600,6 +1608,7 @@ function timelineHTML(){
   function activityBar(position,p,kind=''){
    const detail=p?activityFocus.periodText(p):t.start+' – '+t.end;
    const hint=[activityRef(t),p?(p.number===1?'Propuesta original':'Propuesta '+p.number)+' · '+detail:'Proyectado: '+detail,'Avance: '+progress+'%'];
+   if(t!==registered)hint.push('Fechas previstas por dependencia');
    if(due.revised&&p?.number===period?.number)hint.push(commitmentText(due));
    const dates=(p&&!p.start?'':shortDate(p?.start||t.start)+' – ')+shortDate(p?.date||t.end);
    return `<div data-date-select="${t.id}" class="tl-project-card ${cls} ${kind} ${needsMyApproval(t)?'needs-my-approval':''}" style="${position}" title="${esc(hint.join(' · '))}">${cardBody}${zoom.level>=72?`<small class="zoom-details">${esc(dates)} · ${progress}%</small>`:''}${meter}</div>`;
@@ -1612,10 +1621,11 @@ function timelineHTML(){
   const red=!period&&due.days?delayBar(style(end+1,end+due.days)):'';
   const revised=proposalMarkers(periods,'tl-revised',p=>pos(p.day+.5)+'%');
   const actual=real!==null?`<span class="tl-actual-marker" style="left:${pos(real+.5)}%" title="Fin real de obra: ${t.workCompletedDate}">◆</span>`:'';
-  const editable=Number(t.id)===timelineDateSelection&&dateResizeAllowed(t,due);
+  const recorded=activityFocus.deadline(registered,todayISO);
+  const editable=Number(t.id)===timelineDateSelection&&dateResizeAllowed(registered,recorded);
   const legacyLane=!!period&&!period.start;
-  const editStart=d.day(due.currentStart);
-  const editRange=editable?dateResizeRange(t,due,pos(editStart)+'%',width(d.day(due.current)-editStart+1)+'%',legacyLane?'proposal-lane':''):'';
+  const editStart=d.day(recorded.currentStart);
+  const editRange=editable?dateResizeRange(registered,recorded,pos(editStart)+'%',width(d.day(recorded.current)-editStart+1)+'%',legacyLane?'proposal-lane':''):'';
   return `<div class="planning-line"><button class="planning-annex ${plan?.byId.get(Number(t.id))?.crewConflicts.length?'obra-conflict':''}" type="button" data-jump="${t.id}" title="${esc(activityRef(t))}${plan?.byId.get(Number(t.id))?.crewConflicts.length?' · Traslape de cuadrilla':''}" aria-label="${esc(activityRef(t))}"><span>${esc(t.annex||t.id)}</span><span class="zoom-row-name">${esc(title)}</span></button><div class="tl-row-ref${period?' is-reprogrammed':''}${red||segments.some(p=>p.kind==='delay')?' has-overrun':''}" data-timeline-activity="${t.id}" ${Number(t.id)===timelineDateSelection?'data-date-selected="true"':''} ${editable&&legacyLane?'data-edit-lane="true"':''}><div class="tl-row-cells"></div>${card}${red}${band}${revised}${actual}${editRange}${planTimelineLayers(plan?.byId.get(Number(t.id)),pos,width)}<span class="planning-today" style="left:${pos(todayDay+.5)}%"></span></div></div>`;
  }).join('');
  return `<div class="tl-reference-grid" ${diagramZoom.attrs(zoom)}><div class="planning-line planning-header"><span class="planning-annex">Anexo</span>${head}</div>${rows}</div>`;
@@ -1696,6 +1706,9 @@ function render(){
  if(criticalMode&&typeof renderCriticalGantt==='function'&&criticalDisplayDate!==activityFocus.todayISO())renderCriticalGantt();
  rememberOpenStages();
  buildDependencyIndex();
+ if(criticalMode&&displayedCriticalPlan&&displayedCriticalPlan.asOf===activityFocus.todayISO())activityFocus.setReferences(displayedCriticalPlan.references,displayedCriticalPlan.asOf);
+ else if(criticalMode&&criticalActivities.length)refreshDependencyReferences(criticalActivities,criticalConfiguration);
+ else refreshDependencyReferences([...allActivityIndex.values()],rubroDependencyConfig());
  const w=weekInfo();
  document.querySelector('header small').textContent=`CONTROL DE OBRA · ${categoryName().toUpperCase()} · SEMANA ${w.week} / ${w.year}`;
  document.querySelector('header p').textContent=`Semana actual: ${w.start} al ${w.end} · Seguimiento por 7 etapas`;
@@ -1759,7 +1772,7 @@ function hybridReadOnlyStage(t,i){
 }
 function activityStepsHTML(t,inSheet=false){return names.map((n,i)=>{
  if(approvalStageKey(i)!==null&&!isAdmin())return `<div class="viewer-step approval-stage-readonly ${i===1?'review-with-dudas':''}" data-focus-stage="${i}"><b>${i+1}. ${esc(n)}:</b><div class="viewer-approval-value">${approvalStageSummary(t,i)}</div>${i===1?`<div class="review-dudas-wide">${reviewFilesSection(t)}${dudasSection(t)}</div>`:''}</div>`;
- if(isCustom()&&!canEditStep(i))return hybridReadOnlyStage(t,i);const canEdit=canEditStep(i);let detail='';if(i===0)detail=`<div class="row" style="margin-top:8px"><div class="field"><label>Inicio de la propuesta original</label><input type="date" data-id="${t.id}" data-field="start" min="${fsMinimum(t)}" ${canEdit&&!activityFocus.deadline(t).proposals.length?'':'disabled'} value="${esc(t.start)}"></div><div class="field"><label>Terminación propuesta original</label><input type="date" data-id="${t.id}" data-field="end" ${canEdit&&!activityFocus.overdue(t)&&!t.revisedEnd?'':'disabled'} value="${esc(t.end)}"></div></div><div class="row" style="margin-top:8px"><div class="field"><label for="after-${t.id}">Puede empezar cuando termine</label><select id="after-${t.id}" data-id="${t.id}" data-field="after" ${canEdit?'':'disabled'}>${selectOptions(t.id,t.after)}</select></div><div class="field"><label for="before-${t.id}">Al terminar, permite iniciar</label><select id="before-${t.id}" data-id="${t.id}" data-field="before" ${canEdit?'':'disabled'}>${selectOptions(t.id,t.before)}</select></div></div>`;
+ if(isCustom()&&!canEditStep(i))return hybridReadOnlyStage(t,i);const canEdit=canEditStep(i);let detail='';if(i===0)detail=`<div class="row" style="margin-top:8px"><div class="field"><label>Inicio de la propuesta original</label><input type="date" data-id="${t.id}" data-field="start" min="${fsMinimum(t)}" ${canEdit&&!activityFocus.deadline(t).proposals.length?'':'disabled'} value="${esc(t.start)}"></div><div class="field"><label>Terminación propuesta original</label><input type="date" data-id="${t.id}" data-field="end" ${canEdit&&!activityFocus.deadline(t,activityFocus.todayISO(),null).overdue&&!t.revisedEnd?'':'disabled'} value="${esc(t.end)}"></div></div><div class="row" style="margin-top:8px"><div class="field"><label for="after-${t.id}">Puede empezar cuando termine</label><select id="after-${t.id}" data-id="${t.id}" data-field="after" ${canEdit?'':'disabled'}>${selectOptions(t.id,t.after)}</select></div><div class="field"><label for="before-${t.id}">Al terminar, permite iniciar</label><select id="before-${t.id}" data-id="${t.id}" data-field="before" ${canEdit?'':'disabled'}>${selectOptions(t.id,t.before)}</select></div></div>`;
 if(i===0)detail+=(inSheet?deadlineNote(t)+sheetButton('dates','Fechas e historial de propuestas'):revisedEndField(t))+`<div class="field"><label for="proposal-category-${t.id}">Rubro de obra</label><select id="proposal-category-${t.id}" data-id="${t.id}" data-field="workCategory" ${canEdit?'':'disabled'}>${workCategoryOptions(t.workCategory)}</select></div><div class="field proposal-optional-section"><label for="proposal-description-${t.id}">Descripción (opcional)</label><textarea id="proposal-description-${t.id}" data-id="${t.id}" data-field="proposalDescription" rows="3" maxlength="10000" placeholder="Descripción adicional de la propuesta (opcional)" ${canEdit?'':'disabled'}>${esc(t.proposalDescription||'')}</textarea></div>`;
 if(i===3){const v=t.progress;detail=`<div class="row" style="margin-top:6px"><span class="muted">Avance de obra</span><input class="pct" type="number" min="0" max="100" data-id="${t.id}" data-field="progress" ${canEdit?'':'disabled'} value="${v}">%</div><div class="progress"><div style="width:${v}%"></div></div>`}
 if(i===5){
@@ -2456,7 +2469,8 @@ function pdfTimeline(){
   const x=Math.max(a,start),y=Math.min(b,start+DAYS-1);
   return x<=y?{left:pct(x-start),width:pct(y-x+1),days:y-x+1,fromEarlier:a<start,toLater:b>start+DAYS-1}:null;
  };
- const records=scheduled.map(t=>{
+ const records=scheduled.map(registered=>{
+  const t=referenceTask(registered);
   const a=d.day(t.start),b=d.day(t.end);
   const real=d.valid(t.workCompletedDate)?d.day(t.workCompletedDate):null;
   const due=activityFocus.deadline(t,todayISO);

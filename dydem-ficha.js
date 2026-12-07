@@ -100,11 +100,12 @@ function sheetDatesHTML(t){
  const references=Array.isArray(t.flexReferences)?t.flexReferences:[];
  const firstLabel=references.some(p=>p.number===1)?'Ajustada por dependencia':'Original';
  const flexHistory=references.map(p=>'<li>Propuesta '+Number(p.number)+' antes del ajuste por dependencia · '+sheetDate(p.start)+' – '+sheetDate(p.end)+'</li>').join('');
- const canCorrect=admin&&!newProposal&&!activityFocus.finished(t);
+ const datesLocked=due.waiting&&activityFocus.deadline(t,activityFocus.todayISO(),null).canAppend;
+ const canCorrect=admin&&!datesLocked&&!newProposal&&!activityFocus.finished(t);
  const dateInput=(name,label,value,attr='')=>'<label>'+label+'<input type="date" name="'+name+'" value="'+esc(value||'')+'" '+attr+' required></label>';
  const forecast=n?.forecastEnd,mayAdopt=newProposal&&Number.isFinite(forecast)&&cgISO(forecast)>=earliest;
- return (limit.min||limit.missing?'<p class="muted">'+esc(fsStartHint(limit))+'</p>':'')+'<form data-sheet-form="dates"><div class="sheet-pair">'+dateInput('start',due.revised?'Inicio vigente':'Inicio',due.currentStart,admin&&!newProposal?'min="'+limit.min+'"':'disabled')+dateInput('end','Fin vigente',due.current,canCorrect?(due.revised?'min="'+earliest+'"':''):'disabled')+'</div>'+
-  (admin&&!newProposal?'<button class="btn" type="submit">Guardar fechas</button>':'')+'</form>'+
+ return (due.waiting?'<p>En espera de predecesora. '+esc(dependencyReferenceNote(t))+'</p>':'')+(limit.min||limit.missing?'<p class="muted">'+esc(fsStartHint(limit))+'</p>':'')+'<form data-sheet-form="dates"><div class="sheet-pair">'+dateInput('start',due.revised?'Inicio vigente':'Inicio',due.currentStart,admin&&!datesLocked&&!newProposal?'min="'+limit.min+'"':'disabled')+dateInput('end','Fin vigente',due.current,canCorrect?(due.revised?'min="'+earliest+'"':''):'disabled')+'</div>'+
+  (admin&&!datesLocked&&!newProposal?'<button class="btn" type="submit">Guardar fechas</button>':'')+'</form>'+
   (newProposal?'<form data-sheet-form="append"><h3>Añadir propuesta '+(due.proposals.length+2)+'</h3>'+proposalDateInputs(earliest,'',null,limit.min)+'<button class="btn" type="submit">Registrar propuesta '+(due.proposals.length+2)+'</button></form>':'')+
   '<details class="sheet-detail"><summary>Historial de fechas</summary><ul><li>Propuesta 1 · '+firstLabel+' · '+sheetDate(t.start)+' – '+sheetDate(original)+'</li>'+history+flexHistory+'</ul>'+
   (admin&&due.proposals.length>1?sheetButton('history-clear','Quitar todas las propuestas por retraso'):'')+'</details>'+
@@ -114,7 +115,7 @@ function sheetDatesHTML(t){
 function sheetSummaryHTML(t){
  const due=activityFocus.deadline(t),next=activityNextAction(t),stage=next.stage;
  const action=sheetStageAction(t,stage);
- return '<dl class="sheet-metrics">'+[['Inicio vigente',sheetDate(due.currentStart)],['Fin vigente',sheetDate(due.current)],['Avance de obra',activityFocus.progress(t)+' %']].map(([key,v])=>'<div><dt>'+key+'</dt><dd>'+v+'</dd></div>').join('')+'</dl>'+
+ return (due.waiting?'<p>En espera de predecesora. '+esc(dependencyReferenceNote(t))+'</p>':'')+'<dl class="sheet-metrics">'+[['Inicio vigente',sheetDate(due.currentStart)],['Fin vigente',sheetDate(due.current)],['Avance de obra',activityFocus.progress(t)+' %']].map(([key,v])=>'<div><dt>'+key+'</dt><dd>'+v+'</dd></div>').join('')+'</dl>'+
   (!activityFocus.finished(t)?'<section class="sheet-next"><div><h3>Próxima acción</h3><p>'+esc(next.text)+'</p></div>'+sheetButton('next',action.label,'data-stage="'+stage+'"')+'</section>':'<p>Actividad finalizada.</p>')+
   (openIssues(t).length?sheetButton('issues','Bloqueos abiertos ('+openIssues(t).length+')'):'')+
   '<details class="sheet-detail" '+(sheet.stage!==null?'open':'')+'><summary>Las siete etapas · '+t.steps.filter(Boolean).length+' completadas</summary><ol class="sheet-stages">'+names.map((name,i)=>'<li><span>'+esc(name)+'</span><small>'+(t.steps[i]?'Completada':'Pendiente')+'</small>'+sheetButton('inspect','Ver','data-stage="'+i+'" aria-label="Ver '+esc(name)+'"')+'</li>').join('')+'</ol></details>'+

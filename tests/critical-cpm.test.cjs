@@ -5,7 +5,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
 const source=fs.readFileSync(path.join(__dirname,'../dydem-critical.js'),'utf8');
-const env={activityFocus:require('../dydem-activity-focus.js')};vm.createContext(env);
+const env={activityFocus:{...require('../dydem-activity-focus.js'),todayISO:()=> '2026-11-01'}};vm.createContext(env);
 vm.runInContext(fs.readFileSync(path.join(__dirname,'../dydem-obraplan.js'),'utf8'),env);
 vm.runInContext(source.slice(0,source.indexOf('function cgRenderSummary(')),env);
 const compute=env.computeCriticalCPM;

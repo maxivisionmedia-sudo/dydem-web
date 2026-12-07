@@ -20,7 +20,10 @@
   return today;
  }
  const closure=t=>!finished(t)&&workDone(t);
- function deadline(t,today=todayISO()){
+ let references=new Map(),referenceDay='';
+ function setReferences(nodes,day){references=nodes;referenceDay=day}
+ function referenceFor(t,today=todayISO()){return referenceDay===today?references.get(Number(t.id)):null}
+ function deadline(t,today=todayISO(),reference=referenceFor(t,today)){
   const original=validDate(t.end)?t.end:'';
   const proposals=[];
   let current=original;
@@ -36,10 +39,11 @@
   const revised=proposals.length?current:'';
   const actual=[t.workCompletedDate,finished(t)?t.completedDate:''].find(v=>validDate(v)&&v<=today)||'';
   const pending=!actual&&!finished(t)&&!workDone(t);
-  const overdue=!!original&&original<today&&pending;
+  const waiting=!!reference?.waiting&&pending&&progress(t)===0;
+  const overdue=!!original&&original<today&&pending&&!waiting;
   const until=original&&(actual>original?actual:overdue?today:'');
   const days=until?(Date.parse(until+'T00:00:00Z')-Date.parse(original+'T00:00:00Z'))/86400000:0;
-  return {originalStart:validDate(t.start)?t.start:'',currentStart:proposals.at(-1)?.start||(validDate(t.start)?t.start:''),original,revised,current,proposals,canAppend:overdue&&current<today,actual,overdue,until,days};
+  return {waiting,originalStart:validDate(t.start)?t.start:'',currentStart:proposals.at(-1)?.start||(validDate(t.start)?t.start:''),original,revised,current,proposals,canAppend:overdue&&current<today,actual,overdue,until,days};
  }
  function historyFields(proposals){
   const dates=proposals.map(p=>p.date);
@@ -108,7 +112,7 @@
   if(filter==='closure')return closure(t);
   return true;
  }
- const api=Object.freeze({historyFields,periods,proposalSegments,segmentLabel,segmentTitle,periodText,validatePeriod,filters,progress,finished,workDone,validDate,todayISO,firstProposalDate,closure,deadline,overdue,stage,matchesSearch,matchesFilter});
+ const api=Object.freeze({setReferences,referenceFor,historyFields,periods,proposalSegments,segmentLabel,segmentTitle,periodText,validatePeriod,filters,progress,finished,workDone,validDate,todayISO,firstProposalDate,closure,deadline,overdue,stage,matchesSearch,matchesFilter});
  if(typeof module==='object'&&module.exports)module.exports=api;
  else root.DydemActivityFocus=api;
 })(typeof globalThis==='undefined'?this:globalThis);

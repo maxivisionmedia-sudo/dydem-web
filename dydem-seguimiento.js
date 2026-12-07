@@ -63,7 +63,7 @@ function renderCalendarScope(){
 }
 function sortedCompactItems(items){
  const next=t=>activityNextAction(t).text;
- const key=t=>compactOrder==='start'?(activityFocus.validDate(t.start)?t.start:''):compactOrder==='end'?activityFocus.deadline(t).current:compactOrder==='progress'?activityFocus.progress(t):compactOrder==='next'?next(t):compactOrder==='annex'?t.annex:t.title;
+ const key=t=>compactOrder==='start'?activityFocus.deadline(referenceTask(t)).currentStart:compactOrder==='end'?activityFocus.deadline(referenceTask(t)).current:compactOrder==='progress'?activityFocus.progress(t):compactOrder==='next'?next(t):compactOrder==='annex'?t.annex:t.title;
  const collator=new Intl.Collator('es',{numeric:true,sensitivity:'base'});
  return items.map(t=>({t,value:key(t)})).sort((a,b)=>{
   if(a.value===''&&b.value!=='')return 1;
@@ -74,9 +74,9 @@ function sortedCompactItems(items){
 }
 function compactListHTML(items){
  if(!items.length)return '<p class="empty">Sin actividades con estos filtros.</p>';
- return '<div class="planning-table-scroll"><table class="planning-table"><caption class="visually-hidden">Actividades del rubro</caption><thead><tr><th>Anexo</th><th>Actividad</th><th>Avance</th><th>Próxima acción</th><th>Fin vigente</th></tr></thead><tbody>'+sortedCompactItems(items).map(t=>{
+ return '<div class="planning-table-scroll"><table class="planning-table"><caption class="visually-hidden">Actividades del rubro</caption><thead><tr><th>Anexo</th><th>Actividad</th><th>Avance</th><th>Próxima acción</th><th>Fin previsto</th></tr></thead><tbody>'+sortedCompactItems(items).map(t=>{
   const readiness=readinessText(t);
-  return '<tr><td>'+esc(t.annex||'#'+t.id)+'</td><td><button class="planning-link" data-open-unified="'+t.id+'">'+esc(t.title)+'</button></td><td>'+activityFocus.progress(t)+'%</td><td>'+esc(activityNextAction(t).text)+(readiness?'<small>'+esc(readiness)+'</small>':'')+'</td><td>'+esc(shortDate(activityFocus.deadline(t).current))+'</td></tr>';
+  return '<tr><td>'+esc(t.annex||'#'+t.id)+'</td><td><button class="planning-link" data-open-unified="'+t.id+'">'+esc(t.title)+'</button></td><td>'+activityFocus.progress(t)+'%</td><td>'+esc(activityNextAction(t).text)+(readiness?'<small>'+esc(readiness)+'</small>':'')+'</td><td>'+esc(shortDate(activityFocus.deadline(referenceTask(t)).current))+'</td></tr>';
  }).join('')+'</tbody></table></div>';
 }
 const scheduleMonth=new Intl.DateTimeFormat('es-MX',{month:'short',timeZone:'UTC'});
@@ -91,13 +91,13 @@ function weekStartDay(today,offset){
  return day-(new Date(day*86400000).getUTCDay()+6)%7+offset*7;
 }
 function weeklyItems(t,first,last,today){
- const due=activityFocus.deadline(t,today),start=due.currentStart,end=due.current;
+ const due=activityFocus.deadline(referenceTask(t),today),start=due.currentStart,end=due.current;
  const inWeek=date=>!!date&&first<=date&&date<=last;
  const finished=activityFocus.workDone(t)||activityFocus.finished(t)||!!due.actual;
  const currentWeek=first<=today&&today<=last;
  const workEnd=due.actual||(finished?'':end);
  // An open activity with recorded progress continues through today, even if its commitment expired.
- const ongoing=start&&start<first&&((workEnd&&workEnd>=first)||(!finished&&activityFocus.progress(t)>0&&currentWeek));
+ const ongoing=!due.waiting&&start&&start<first&&((workEnd&&workEnd>=first)||(!finished&&activityFocus.progress(t)>0&&currentWeek));
  const alreadyClosed=due.actual?due.actual<first:finished&&first>=today;
  return {start:inWeek(start)&&!alreadyClosed,ongoing:!!ongoing&&!alreadyClosed,end:inWeek(end)&&!alreadyClosed};
 }
@@ -106,7 +106,7 @@ function renderWeeklyAgenda(){
  const start=resizeISO(monday),end=resizeISO(monday+6),wk=weekInfo(new Date(start+'T12:00:00'));
  $('agenda-range').textContent='Semana '+wk.week+' · '+shortDate(start)+' – '+shortDate(end);
  const sections=[['start','Empiezan'],['ongoing','Siguen en ejecución'],['end','Vencen']];
- const entries=tasks.filter(t=>!scheduleIssue(t)).map(t=>({t,flags:weeklyItems(t,start,end,today),due:activityFocus.deadline(t,today)}));
+ const entries=tasks.filter(t=>!scheduleIssue(t)).map(t=>({t,flags:weeklyItems(t,start,end,today),due:activityFocus.deadline(referenceTask(t),today)}));
  $('agenda-content').innerHTML=sections.map(([key,label])=>{
   const rows=entries.filter(e=>e.flags[key]).sort((a,b)=>String(key==='end'?a.due.current:a.due.currentStart).localeCompare(String(key==='end'?b.due.current:b.due.currentStart))||a.t.id-b.t.id);
   return '<section><h3>'+label+' <small>('+rows.length+')</small></h3>'+(rows.length?'<ul>'+rows.map(({t,due})=>{

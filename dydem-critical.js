@@ -31,7 +31,7 @@ function criticalLegendHTML(){
  <dl class="critical-terms">
  <div><dt>Programación y holgura</dt><dd>El cálculo avanza por las dependencias y después recorre la red hacia atrás para medir cuánto puede desplazarse cada actividad. La holgura cero identifica la ruta crítica. Los trabajos excluidos o sin fecha pueden dejar el cálculo provisional.</dd></div>
  <div><dt>Calendario y duración</dt><dd>Las jornadas siguen el calendario laboral de obra. Las actividades configuradas en días naturales incluyen descansos y cierres. Los hitos señalan una entrega en un día concreto.</dd></div>
- <div><dt>Dependencias</dt><dd>Al mover el fin de una predecesora, las sucesoras de fin a inicio pendientes conservan la separación y la duración de su intervalo vigente. El avance de obra requiere que sus predecesoras de fin a inicio hayan terminado la obra. El vínculo puede relacionar el inicio o el fin de ambas actividades y llevar un desfase. Al seleccionar una actividad se muestran sus entradas en azul continuo y sus salidas en ocre discontinuo. En el PDF se distinguen por trazo, color y referencia a la hoja.</dd></div>
+ <div><dt>Dependencias</dt><dd>Al mover el fin de una predecesora, las sucesoras de fin a inicio pendientes conservan la separación y la duración de su intervalo vigente. Si el fin vigente ya pasó y la obra sigue pendiente, hoy sirve como fin provisional para las sucesoras. La espera se recalcula cada día hasta que se registre otra propuesta o termine la obra. El avance de obra requiere que sus predecesoras de fin a inicio hayan terminado la obra. El vínculo puede relacionar el inicio o el fin de ambas actividades y llevar un desfase. Al seleccionar una actividad se muestran sus entradas en azul continuo y sus salidas en ocre discontinuo. En el PDF se distinguen por trazo, color y referencia a la hoja.</dd></div>
  <div><dt>Posible cuello de botella [!]</dt><dd>El Gantt marca una actividad pendiente cuando su dependencia determina la fecha de otra y hay una señal de riesgo: una entrega rebasa su compromiso, la actividad tiene un plazo vencido o un bloqueo abierto, o varias actividades dependen de la misma fecha. Pulsa el signo de admiración para ver qué entregas afecta.</dd></div>
  <div><dt>Línea base y pronóstico</dt><dd>La línea gris muestra el intervalo aprobado guardado. La línea verde discontinua proyecta el trabajo pendiente. El objetivo marca la fecha comprometida. La desviación compara el final calculado o pronosticado con la fecha de referencia.</dd></div>
  <div><dt>Retraso y propuestas</dt><dd>El retraso se cuenta desde el fin original hasta hoy o hasta el fin real. Los tramos de la actividad se acomodan en una sola fila y los marcadores ②, ③ y siguientes indican las fechas de fin reprogramadas.</dd></div>
@@ -68,7 +68,7 @@ function cgDateDifference(day,ref){
  return d===0?'en fecha':Math.abs(d)+' d '+(d>0?'después':'antes');
 }
 function cgPlanningSummary(n){
- const finish=n.forecastEnd??n.earlyEnd??n.end;
+ const finish=n.forecastEnd??n.earlyEnd??n.reference?.to??n.end;
  if(!Number.isFinite(finish))return '';
  const notes=n.crewConflicts?.length?['Traslape de cuadrilla']:[];
  for(const span of cgPlanningSpans(n)){
@@ -190,8 +190,9 @@ function renderCriticalGantt(zoomOnly=false){
  if(!criticalMode||!isAdmin())return;
  if(activeDateResize?.host.id==='critical-gantt')finishDateResize(false);
  criticalDisplayDate=activityFocus.todayISO();
- const result=zoomOnly&&displayedCriticalPlan?displayedCriticalPlan:computeCriticalCPM(criticalActivities,criticalConfiguration);
+ const result=zoomOnly&&displayedCriticalPlan?.asOf===criticalDisplayDate?displayedCriticalPlan:computeCriticalCPM(criticalActivities,criticalConfiguration);
  displayedCriticalPlan=result;
+ activityFocus.setReferences(result.references,criticalDisplayDate);
  if(isolatedChain&&!result.byId.has(isolatedChain.id))cgEndIsolation();
  if(!zoomOnly)cgRenderSummary(result);
  const container=$('critical-gantt'),oldLeft=container.scrollLeft,oldTop=container.scrollTop;
@@ -230,7 +231,7 @@ function renderCriticalGantt(zoomOnly=false){
  const link=$('critical-open-activity');link.hidden=!focus;$('critical-context-open').hidden=!focus;
  if(focus){link.dataset.openActivity=String(focus.id);link.title='Abrir ficha de '+(focus.t.annex||focus.id)}else delete link.dataset.openActivity;
  const previous=new Set(focus?.predecessors||[]);
- const startOf=n=>n.earlyStart??n.start??Infinity;
+ const startOf=n=>n.earlyStart??n.reference?.from??n.start??Infinity;
  const rows=[];
  for(const [pid,items] of groups){
   if(!items.length)continue;
@@ -242,19 +243,20 @@ function renderCriticalGantt(zoomOnly=false){
    const color=n.critical?'is-critical':!n.included?'is-blocked':'';
    const selected=n.id===criticalSelectedId?'selected':'';
    const work=cgWorkState(n.t),progress=activityFocus.progress(n.t),dot=cgWorkDot(work);
-   const workSummary=`${work.label} · Avance de obra: ${progress}%`;
+   const workSummary=`${n.due.waiting?'En espera de predecesora · ':''}${work.label} · Avance de obra: ${progress}%`;
    const annex=esc(n.t.annex||n.id);
    const alertText=n.bottleneck?'Posible cuello de botella · '+activityRef(n.t):'';
    const riskButton=n.bottleneck?`<button class="cg-bn-mark" type="button" data-bottleneck="${n.id}" aria-label="${esc(alertText)}" title="${esc(alertText)}"><b aria-hidden="true">!</b></button>`:'';
    const spans=cgPlanningSpans(n),summary=cgPlanningSummary(n);
    const planned=trackRect(n.start,n.end);
+   const projected=n.reference?.projected?trackRect(n.reference.from,n.reference.to):null;
    const calculated=trackRect(n.earlyStart,n.earlyEnd);
-   const effective=calculated??(!n.included||n.due.days?planned:null);
+   const effective=calculated??projected??(!n.included||n.due.days?planned:null);
    const period=cgLatestPeriod(n),separate=cgSeparatePlan(n);
    const proposal=period&&trackRect(period.startDay??period.day,period.day);
    const placement=cgSchedulePlacement(n);
    const editable=n.id===criticalSelectedId&&dateResizeAllowed(n.t,n.due);
-   const editBar=proposal??effective;
+   const editBar=proposal??(n.reference?.projected?planned:effective);
    const editRange=editable&&editBar?dateResizeRange({...n.t,id:n.id},n.due,editBar.left+'px',editBar.width+'px',
     period?'revised-grips':'forecast-grips',diagramDateInterval('critical-gantt',{...n.t,id:n.id},n.due)):'';
    const original=separate&&!period?trackRect(n.originalStart,n.original):null;
@@ -281,7 +283,7 @@ function renderCriticalGantt(zoomOnly=false){
    rows.push(`<div class="critical-activity-row ${n.bottleneck?'cg-bn-row':''} ${!n.included?'is-blocked':''} ${selected}" data-critical-row="${n.id}">
     <div class="critical-row-info"><input type="checkbox" data-critical-include="${n.id}" aria-label="Incluir actividad ${esc(n.t.annex)}" ${n.included?'checked':''}>
       <button type="button" class="critical-row-label" data-critical-pick="${n.id}" aria-label="${annex} · ${esc(n.t.title)} · ${workSummary}" title="${esc(n.t.title)} · ${workSummary}">
-       <span class="cg-work-identity"><span class="cg-work-ref">${dot}<span>${annex}</span></span><span class="cg-work-pct"><span>Avance </span>${progress}%</span></span><b>ID ${n.id} · ${esc(n.t.title)}</b><small>${role?`<strong style="color:${accent}">${role}</strong> · `:""}<span>${esc(line)}</span>${n.due.days?'<span class="deadline-note">'+n.due.days+' d desde el fin original</span>':''}${n.duration!==null?'<span>Duración: '+cgDigits(n.duration)+'</span>':''}${n.milestone?'<span>Hito</span>':''}${summary?'<span>'+esc(summary)+'</span>':''}</small>
+       <span class="cg-work-identity"><span class="cg-work-ref">${dot}<span>${annex}</span></span><span class="cg-work-pct"><span>Avance </span>${progress}%</span></span><b>ID ${n.id} · ${esc(n.t.title)}</b><small>${role?`<strong style="color:${accent}">${role}</strong> · `:""}<span>${esc(line)}</span>${n.due.waiting?'<span>En espera de predecesora</span>':n.reference?.provisionalFinish?'<span>Fin provisional para sucesoras: hoy</span>':''}${n.due.days?'<span class="deadline-note">'+n.due.days+' d desde el fin original</span>':''}${n.duration!==null?'<span>Duración: '+cgDigits(n.duration)+'</span>':''}${n.milestone?'<span>Hito</span>':''}${summary?'<span>'+esc(summary)+'</span>':''}</small>
       </button>${riskButton}${n.critical?'<span class="critical-flag">CRÍTICA</span>':''}<button type="button" class="cg-open-activity" aria-haspopup="dialog" aria-controls="activity-sheet" data-open-activity="${n.id}" aria-label="Abrir ${esc(n.t.annex||n.id)} · ${esc(cgCategory(n))}" title="Abrir ficha de ${esc(n.t.title)}">Ficha</button></div>
     <div class="critical-rail${period?' cg-reprogrammed':''}${effective&&placement==='stacked'?' cg-stacked':''}${spans.length?' cg-has-layers':''}${separate?' has-forecast':delayRect?' ends-at-delay':''}" data-critical-pick="${n.id}">${ghost}${bar}${ganttNodes.ports(n,effective)}${baseline}${delay}${band}${current}${revision}${markToday()}${editRange}${cgLayerHTML(spans,left,dayWidth)}</div></div>`);
   }
@@ -644,12 +646,12 @@ function cgRevisedSegments(n){
 function cgSeparatePlan(n){
  if(cgLatestPeriod(n))return true;
  return n.delayStart!==null&&(n.originalStart??n.start)!==null&&n.original!==null&&(n.originalStart??n.start)<=n.original&&
-  ((n.earlyStart??n.start)!==n.start||(n.earlyEnd??n.end)!==n.original);
+  ((n.earlyStart??n.reference?.from??n.start)!==n.start||(n.earlyEnd??n.reference?.to??n.end)!==n.original);
 }
 // The CPM and the committed dates share a horizontal track whenever their calendar days allow it.
 function cgSchedulePlacement(n){
  if(!cgSeparatePlan(n))return 'inline';
- const start=n.earlyStart??n.start,end=n.earlyEnd??n.end;
+ const start=n.earlyStart??n.reference?.from??n.start,end=n.earlyEnd??n.reference?.to??n.end;
  if(!Number.isFinite(start)||!Number.isFinite(end))return 'inline';
  const latest=cgLatestPeriod(n);
  if(latest&&!n.milestone&&start===(latest.startDay??latest.day)&&end===latest.day)return 'shared';
@@ -743,7 +745,7 @@ function cgPrintBarDot(n,left,right,y,height){
  return cgPrintWorkDot(n,cx,y,radius);
 }
 const cgPrintWorkKey=Object.values(cgWorkStates).map(state=>`<span style="white-space:nowrap"><b style="color:${state.color}">●</b> ${state.label}</span>`).join('　');
-function cgPrintActivityName(n){return (n.bottleneck?'[!] ':'')+(n.t.title||'Actividad')}
+function cgPrintActivityName(n){return (n.bottleneck?'[!] ':'')+(n.t.title||'Actividad')+(n.due?.waiting?' · En espera':'')}
 const cgPrintWidthMm=283,cgOverviewHeightMm=164;
 function cgPrintDimensions(sheets,items,detail){
  let rowMm=8;
@@ -774,7 +776,7 @@ function cgLinkedChart(page,plan,dimensions,detail){
  const bars=rows.map((n,i)=>{
   if(groupStarts[i])cursor+=headingHeight;
   const y=cursor+h/2;cursor+=h;
-  const a=n.earlyStart??n.start,b=n.earlyEnd??n.end;
+  const a=n.earlyStart??n.reference?.from??n.start,b=n.earlyEnd??n.reference?.to??n.end;
   const hasDates=a!==null&&b!==null&&a<=b;
   const dated=hasDates&&a<=page.last&&b>=page.first;
   const middle=(L.firstX+L.lastX)/2;
@@ -860,7 +862,7 @@ function cgLinkedChart(page,plan,dimensions,detail){
   const color=!n.included?'#718096':n.critical?'#ab2639':'#4280ad';
   const sy=b.y;
   if(b.dated&&n.milestone){
-   markup+=cgDiamondSVG(n,n.earlyStart??n.start,page.first,page.last,x,sy,b.half*2,color);
+   markup+=cgDiamondSVG(n,n.earlyStart??n.reference?.from??n.start,page.first,page.last,x,sy,b.half*2,color);
   }else if(b.dated){
    markup+=`<rect data-bar="${n.id}" x="${b.x1}" y="${sy-b.half}" width="${b.x2-b.x1}" height="${2*b.half}" fill="${color}"/>`;
    if(detail){
@@ -916,7 +918,7 @@ function cgPrintPlan(result,visible=cgVisibleActivities(result)){
  const sheets=[];
  let first=Infinity,last=-Infinity;
  const intervals=items.map(n=>{
-  const start=n.earlyStart??n.start,end=n.earlyEnd??n.end;
+  const start=n.earlyStart??n.reference?.from??n.start,end=n.earlyEnd??n.reference?.to??n.end;
   const undated=start===null||end===null||end<start;
   const spans=cgPlanningSpans(n).map(s=>[s.start,s.end]);
   if(!undated)spans.push([start,end]);
@@ -994,7 +996,7 @@ function printCriticalGanttPdf({result:cpm,items,scopeLabel,showLinks,sheets}){
     }).join('');
     const bg=Array.from({length:DAY},(_,i)=>`<span class="cp-cell ${Math.floor(i/7)%2?'cp-light':'cp-shade'} ${i%7===0?'cp-boundary':''}"></span>`).join('');
     const rows=nodes.map(n=>{
-     const a=n.included&&n.earlyStart!==null?n.earlyStart:n.start,b=n.included&&n.earlyEnd!==null?n.earlyEnd:n.end;
+     const a=n.included&&n.earlyStart!==null?n.earlyStart:(n.reference?.from??n.start),b=n.included&&n.earlyEnd!==null?n.earlyEnd:(n.reference?.to??n.end);
      const rect=range(a,b,start);
      const cls=n.critical?'cp-critical':!n.included?'cp-blocked':n.duration===null?'cp-undated':'cp-normal';
      const progress=Math.max(0,Math.min(100,Number(n.t.progress)||0));
@@ -1090,8 +1092,8 @@ function printCriticalGanttPdf({result:cpm,items,scopeLabel,showLinks,sheets}){
 }
 
 function printCriticalOverview({result,items,scopeLabel,showLinks,first,last,sheets:pageRows}){
- const startOf=n=>n.earlyStart??n.start;
- const endOf=n=>n.earlyEnd??n.end;
+ const startOf=n=>n.earlyStart??n.reference?.from??n.start;
+ const endOf=n=>n.earlyEnd??n.reference?.to??n.end;
  const pages=pageRows.length,days=last-first+1;
  const left=748,width=652,chartX=day=>left+(day-first)*width/days;
  const measure=document.createElement('canvas').getContext('2d');

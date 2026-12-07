@@ -4,7 +4,7 @@ function bottleneckInputs(result,node){
  return node.effectiveDependencies.flatMap(id=>{
   const parent=result.byId.get(id);
   if(!Number.isFinite(parent?.forecastEnd)||!Number.isFinite(parent.forecastStart))return [];
-  const release=planEdgeStart(node,id,parent.forecastStart,parent.forecastEnd,node.remaining);
+  const release=forecastRelease(node,parent,cgDateDay(activityFocus.todayISO()));
   const gap=workCount(release+1,node.forecastResume,node.natural);
   return [{id,release,gap}];
  }).sort((a,b)=>b.release-a.release||a.id-b.id);

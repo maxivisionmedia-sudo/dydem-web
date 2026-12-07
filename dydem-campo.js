@@ -30,7 +30,7 @@ async function setFieldPlan(id,patch,expectedRevision){
  return saved.data;
 }
 function allPlanNodes(){
- const config=new Map(Object.entries(configuredLinks||{}).map(([id,row])=>[Number(id),{included:row.included!==false,predecessors:row.ids}]));
+ const config=rubroDependencyConfig();
  if(criticalMode&&criticalActivities.length)return computeCriticalCPM(criticalActivities,criticalConfiguration);
  return computeCriticalCPM([...allActivityIndex.values()],config);
 }

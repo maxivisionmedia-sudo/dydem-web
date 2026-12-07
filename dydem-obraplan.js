@@ -7,7 +7,7 @@ const openIssues=t=>(t.fieldPlan?.blockers||[]).filter(i=>i.status!=='closed');
 const calendarDefaults={week:[1,2,3,4,5,6,0],closed:[]};
 let obraCalendar=calendarDefaults;
 function clearObraRecords(){
- obraReadGeneration++;obraRecords=[];obraRecordOwner=null;obraReady=false;obraCalendar=calendarDefaults;chosenBaseline='';
+ activityFocus.setReferences(new Map(),'');obraReadGeneration++;obraRecords=[];obraRecordOwner=null;obraReady=false;obraCalendar=calendarDefaults;chosenBaseline='';
 }
 async function loadObraRecords(){
  const account=currentAccount,seq=++obraReadGeneration;
@@ -65,11 +65,86 @@ function planEdgeStart(node,predId,pStart,pEnd,duration=node.duration){
  anchor=moveWork(anchor,rule.type==='FS'?Math.max(0,rule.lag):rule.lag,node.natural);
  return rule.type[1]==='F'?scheduledStart(node,anchor,duration):anchor;
 }
+// Reference dates are recalculated from registered intervals. They never become proposals.
+function dependencyReferences(rows,configuration,todayISO){
+ const today=cgDateDay(todayISO),nodes=new Map();
+ for(const row of rows){
+  const t=row.data||row,id=Number(row.id),f=t.fieldPlan||{};
+  const due=activityFocus.deadline(t,todayISO,null),actual=cgDateDay(due.actual);
+  const start=cgDateDay(due.currentStart)??(f.milestone?cgDateDay(f.target||due.current):null);
+  const end=f.milestone?start:cgDateDay(due.current);
+  const done=actual!==null||activityFocus.finished(t)||activityFocus.workDone(t);
+  nodes.set(id,{id,t,natural:!!f.natural,rules:f.rules||{},start,end,actual,done,
+   pending:!done&&activityFocus.progress(t)===0,parents:new Set(configuration.get(id)?.predecessors?.map(Number)||[]),
+   children:[],waiting:false,projected:false,from:start,to:end,drivers:[],gap:0});
+ }
+ for(const n of nodes.values()){
+  const after=Number(n.t.after),before=nodes.get(Number(n.t.before));
+  if(after&&!configuration.has(n.id))n.parents.add(after);
+  if(before&&!configuration.has(before.id))before.parents.add(n.id);
+ }
+ const queue=[];
+ for(const n of nodes.values()){
+  n.degree=0;
+  for(const id of n.parents){
+   const p=nodes.get(id);if(!p)continue;
+   p.children.push(n.id);n.degree++;
+   if(n.pending&&!p.done&&(n.rules[id]?.type||'FS')==='FS')n.waiting=true;
+  }
+  if(!n.degree)queue.push(n);
+ }
+ for(let i=0;i<queue.length;i++){
+  const n=queue[i];
+  const duration=n.start!==null&&n.end!==null?Math.max(1,workCount(n.start,n.end,n.natural)):1;
+  let previous=null,next=null,movingParent=false;
+  for(const id of n.parents){
+   const p=nodes.get(id);if(!p)continue;
+   const type=n.rules[id]?.type||'FS';
+   const end=p.actual??p.end,startAnchor=type[0]==='S';
+   if((startAnchor?p.start:end)===null)continue;
+   let reference=p.actual??p.to;
+   if(type==='FS'&&!p.done&&reference!==null)reference=Math.max(reference,today);
+   const base=planEdgeStart(n,id,p.start,end,duration);
+   const release=planEdgeStart(n,id,p.from,reference,duration);
+   movingParent ||= release!==base;
+   previous=previous===null?base:Math.max(previous,base);
+   if(next===null||release>next){next=release;n.drivers=[]}
+   if(release===next)n.drivers.push(id);
+  }
+  if(n.pending&&n.start!==null&&n.end!==null&&n.end>=n.start&&next!==null&&(next!==previous||movingParent&&n.start<next)){
+   n.gap=workCount(previous,n.start-1,n.natural);
+   n.from=moveWork(next,n.gap,n.natural);
+   n.to=moveWork(n.from,duration-1,n.natural);
+   n.projected=n.from!==n.start||n.to!==n.end;
+  }
+  for(const id of n.children){const child=nodes.get(id);if(--child.degree===0)queue.push(child)}
+ }
+ return new Map([...nodes].map(([id,n])=>{
+  const provisionalFinish=!n.done&&!n.waiting&&n.end!==null&&n.end<today&&n.children.some(child=>(nodes.get(child).rules[id]?.type||'FS')==='FS');
+  return [id,{waiting:n.waiting,projected:n.projected,from:n.from,to:n.to,parents:[...n.parents],drivers:n.drivers,gap:n.gap,provisionalFinish}];
+ }));
+}
+function referenceTask(t,ref=activityFocus.referenceFor(t)){
+ if(!ref?.projected)return t;
+ const start=cgISO(ref.from),end=cgISO(ref.to),due=activityFocus.deadline(t);
+ if(!due.revised)return {...t,start,end};
+ const periods=due.proposals.slice();periods[periods.length-1]={start,date:end};
+ return {...t,...activityFocus.historyFields(periods)};
+}
+function refreshDependencyReferences(rows,configuration,today=activityFocus.todayISO()){
+ const refs=dependencyReferences(rows,configuration,today);
+ activityFocus.setReferences(refs,today);
+ return refs;
+}
+function rubroDependencyConfig(){return new Map(Object.entries(configuredLinks||{}).map(([id,row])=>[Number(id),{included:row.included!==false,predecessors:row.ids}]))}
+
 // Apply the same FS release calendar to committed dates and to the diagram.
 function fsStartLimit(t,source){
  const gantt=typeof criticalMode!=='undefined'&&criticalMode;
  const records=source?.rows??(gantt?criticalActivities:null);
  const rows=records?records.map(r=>r.data?{...r.data,id:Number(r.id)}:r):[...allActivityIndex.values()];
+ const today=activityFocus.todayISO(),todayDay=cgDateDay(today);
+ const isolated=source?dependencyReferences(rows,source.config,today):null;
  const configured=source?source.config.get(Number(t.id))?.predecessors:gantt?criticalConfiguration.get(Number(t.id))?.predecessors:configuredLinks?.[t.id]?.ids;
  const ids=new Set(configured?.map(Number)??[Number(t.after),...rows.filter(r=>Number(r.before)===Number(t.id)).map(r=>Number(r.id))]);
  ids.delete(0);ids.delete(NaN);ids.delete(Number(t.id));
@@ -83,7 +158,11 @@ function fsStartLimit(t,source){
   const end=due.actual||(parent.fieldPlan?.milestone?(due.currentStart||parent.fieldPlan.target||due.current):due.current);
   const label=parent.annex||parent.title||'#'+id;
   if(!activityFocus.validDate(end)){missing=label;continue}
-  const day=cgDateDay(end),release=cgISO(planEdgeStart({rules,natural},id,day,day,1));
+  const ref=isolated?isolated.get(id):activityFocus.referenceFor(parent);
+  const reference=due.actual?cgDateDay(due.actual):ref?.to??cgDateDay(end);
+  const done=due.actual||activityFocus.finished(parent)||activityFocus.workDone(parent);
+  const day=done?reference:Math.max(reference,todayDay);
+  const release=cgISO(planEdgeStart({rules,natural},id,day,day,1));
   if(release>min){min=release;name=label}
  }
  return {min,name,missing};
@@ -101,6 +180,13 @@ function fsPlannedFinish(parent,child,finish){
  if((child.rules[parent.id]?.type||'FS')!=='FS')return finish;
  return cgDateDay(parent.due.actual)??Math.max(parent.end,finish);
 }
+function forecastRelease(child,parent,today){
+ const useToday=(child.rules[parent.id]?.type||'FS')==='FS'&&parent.due.canAppend;
+ const finish=useToday?today:parent.forecastEnd;
+ const release=planEdgeStart(child,parent.id,parent.forecastStart,finish,child.remaining);
+ const ref=child.reference;
+ return ref?.projected&&ref.drivers.includes(parent.id)?moveWork(release,ref.gap,child.natural):release;
+}
 function latestAllowed(parent,child,upper){
  // The forward constraint is monotone, including mixed calendars and FF/SF relationships.
  let lo=parent.earlyStart,hi=upper;
@@ -112,32 +198,26 @@ function latestAllowed(parent,child,upper){
 }
 function computeObraSchedule(rows,configuration){
  const todayISO=activityFocus.todayISO(),today=cgDateDay(todayISO),base=currentPlanBaseline()?.rows||{};
+ const references=dependencyReferences(rows,configuration,todayISO);
  const all=rows.map(r=>{
   const t=r.data||r,id=Number(r.id),conf=configuration.get(id)||{},f=t.fieldPlan||{};
-  const due=activityFocus.deadline(t,todayISO),original=cgDateDay(due.original),revised=cgDateDay(due.revised);
+  const reference=references.get(id),due=activityFocus.deadline(t,todayISO,reference),original=cgDateDay(due.original),revised=cgDateDay(due.revised);
   const milestone=!!f.milestone,natural=!!f.natural,target=cgDateDay(f.target);
   const originalStart=cgDateDay(t.start),start=milestone?(cgDateDay(due.currentStart)??target??original):cgDateDay(due.currentStart);
   const end=milestone?start:(revised??original);
   const duration=start===null||end===null||end<start?null:milestone?0:!revised&&Number.isInteger(f.plannedDays)&&f.plannedDays>0?f.plannedDays:Math.max(1,workCount(start,end,natural));
   const snapshot=base[id],baseline=snapshot&&Number.isFinite(snapshot.start)&&Number.isFinite(snapshot.end)?snapshot:null;
-  return {id,t,conf,due,original,originalStart,revised,start,end,natural,duration,milestone,target,baseline,rules:f.rules||{},
+  return {id,t,conf,due,reference,original,originalStart,revised,start,end,natural,duration,milestone,target,baseline,rules:f.rules||{},
    periods:activityFocus.periods(due).map(p=>({...p,startDay:cgDateDay(p.start),day:cgDateDay(p.date)})),
    delayStart:due.days?original+1:null,delayEnd:cgDateDay(due.until),proposals:due.proposals.map(p=>({...p,day:cgDateDay(p.date)})),
-   included:conf.included!==false,predecessors:[...(conf.predecessors||[])].map(Number),successors:[],effectiveDependencies:[],
+   included:conf.included!==false,predecessors:reference.parents,successors:[],effectiveDependencies:[],
    earlyStart:null,earlyEnd:null,lateStart:null,lateEnd:null,slack:null,critical:false,forecastStart:null,forecastEnd:null,forecastFloor:null,forecastResume:null,remaining:null,bottleneck:null,forecastPartial:false};
  });
  const byId=new Map(all.map(n=>[n.id,n]));
- for(const p of all){
-  const previous=Number(p.t.after);
-  if(!configuration.has(p.id)&&Number.isSafeInteger(previous)&&previous>0&&previous!==p.id)p.predecessors.push(previous);
-  const child=byId.get(Number(p.t.before));
-  if(child&&child!==p&&!configuration.has(child.id))child.predecessors.push(p.id);
- }
  const selected=all.filter(n=>n.included),scheduled=selected.filter(n=>n.duration!==null);
  const nodes=new Map(scheduled.map(n=>[n.id,n]));
  let missingLinks=0,links=0;
  for(const n of scheduled){
-  n.predecessors=[...new Set(n.predecessors)];
   for(const id of n.predecessors){
    if(!nodes.has(id)){missingLinks++;continue}
    n.effectiveDependencies.push(id);nodes.get(id).successors.push(n.id);links++;
@@ -149,7 +229,7 @@ function computeObraSchedule(rows,configuration){
  const constrainedBy=new Map();
  for(let i=0;i<ready.length;i++){
   const n=ready[i],done=!!n.due.actual||activityFocus.workDone(n.t)||activityFocus.finished(n.t);
-  n.earlyStart=alignWork(n.start,1,n.natural);
+  n.earlyStart=alignWork(n.reference.projected?n.reference.from:n.start,1,n.natural);
   for(const id of n.effectiveDependencies){
    const p=nodes.get(id);
    const finish=fsPlannedFinish(p,n,p.earlyEnd);
@@ -165,12 +245,12 @@ function computeObraSchedule(rows,configuration){
    const pct=activityFocus.progress(n.t),estimate=n.t.fieldPlan?.remaining;
    const remaining=n.milestone?0:Number.isInteger(estimate)&&estimate>0?estimate:Math.max(1,Math.ceil(n.duration*(1-pct/100)));
    n.remaining=remaining;
-   n.forecastFloor=alignWork(Math.max(today,n.start),1,n.natural);
+   n.forecastFloor=alignWork(Math.max(today,n.reference.from??n.start),1,n.natural);
    let resume=n.forecastFloor;
    const drivers=[];
    for(const id of n.effectiveDependencies){
     const p=nodes.get(id);
-    const release=planEdgeStart(n,id,p.forecastStart,p.forecastEnd,remaining);
+    const release=forecastRelease(n,p,today);
     if(release<resume)continue;
     if(release>resume){drivers.length=0;resume=release}
     // A finished job or an already recorded start cannot slip in the future.
@@ -224,6 +304,6 @@ function computeObraSchedule(rows,configuration){
  }
  const span=all.flatMap(n=>[n.originalStart,n.start,n.end,n.earlyStart,n.earlyEnd,n.forecastStart,n.forecastEnd,n.target,n.delayStart,n.delayEnd,...(planShowBaseline()?[n.baseline?.start,n.baseline?.end]:[]),...n.periods.flatMap(p=>[p.startDay,p.day])]).filter(Number.isFinite);
  const start=span.length?Math.min(...span):today;
- return {all,byId,selected,scheduled,ordered,cyclic,links,missingLinks,bottleneckCount,criticalCount:scheduled.filter(n=>n.critical).length,
+ return {asOf:todayISO,references,all,byId,selected,scheduled,ordered,cyclic,links,missingLinks,bottleneckCount,criticalCount:scheduled.filter(n=>n.critical).length,
   omittedDates:selected.length-scheduled.length,finish,start,last:Math.max(start+27,...span),provisional:!links||!!missingLinks||scheduled.length!==selected.length||cyclic};
 }

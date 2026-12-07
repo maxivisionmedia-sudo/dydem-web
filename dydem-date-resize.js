@@ -3,7 +3,7 @@ const resizeDayMs=86400000;
 const resizeDay=iso=>Date.parse(iso+'T00:00:00Z')/resizeDayMs;
 const resizeISO=day=>new Date(day*resizeDayMs).toISOString().slice(0,10);
 function dateResizeAllowed(t,due){
- return !t.fieldPlan?.milestone&&canEditStep(0)&&activityFocus.validDate(t.start)&&due.original>=t.start&&
+ return !(due.waiting&&activityFocus.deadline(t,activityFocus.todayISO(),null).canAppend)&&!t.fieldPlan?.milestone&&canEditStep(0)&&activityFocus.validDate(t.start)&&due.original>=t.start&&
   !activityFocus.finished(t)&&!activityFocus.workDone(t)&&!due.actual;
 }
 // Resolve both dates from the same interval the user sees in this diagram.
@@ -12,6 +12,7 @@ function diagramDateInterval(host,t,due){
   const latest=due.proposals.at(-1);
   if(latest)return {kind:'revision',endOnly:!latest.start,start:latest.start||latest.date,end:latest.date,label:'Propuesta '+latest.number};
   const node=displayedCriticalPlan?.byId.get(Number(t.id));
+  if(node?.reference?.projected)return {kind:'plan',start:due.currentStart,end:due.current,label:'Fechas registradas'};
   if(Number.isFinite(node?.earlyStart)&&Number.isFinite(node.earlyEnd))
    return {kind:'cpm',start:cgISO(node.earlyStart),end:cgISO(node.earlyEnd),label:'CPM'};
  }
@@ -29,7 +30,7 @@ function renderDateSelection(host,t){
   const date=edge==='start'&&interval.endOnly?'Definir inicio':(edge==='start'?'Inicio':'Fin vigente')+' · '+shortDate(interval[edge]);
   return '<button type="button" class="btn secondary selected-date" data-date-calendar="'+edge+'" data-date-owner="'+Number(t.id)+'" data-date-host="'+host+'">' +esc(date)+'</button>';
  }).join(''):'';
- box.innerHTML='<strong>'+esc(activityRef(t))+(editable&&interval.label?' · '+esc(interval.label):'')+'</strong>'+buttons+(host==='timeline'?'<button type="button" class="btn secondary" data-open-unified="'+Number(t.id)+'">Ficha</button>':'');
+ box.innerHTML='<strong>'+esc(activityRef(t))+(editable&&interval.label?' · '+esc(interval.label):'')+'</strong>'+(activityFocus.referenceFor(t)?.projected?'<span>'+esc(dependencyReferenceNote(t))+'</span>':'')+buttons+(host==='timeline'?'<button type="button" class="btn secondary" data-open-unified="'+Number(t.id)+'">Ficha</button>':'');
 }
 function resizeScheduleSource(host){
  if(host.id==='critical-gantt')return {rows:criticalActivities,config:criticalConfiguration,known:true};
@@ -124,7 +125,7 @@ function dateResizeRange(t,due,left,width,lane='',interval=null){
  return `<div class="date-resize-range ${lane}" data-resize-id="${t.id}" data-plan-start="${interval?.start??due.currentStart}" data-plan-end="${interval?.end??due.current}" data-edit-kind="${interval?.kind||'plan'}" style="left:${left};width:${width}">${lane==='proposal-lane'?'<span class="date-plan-name">Propuesta '+(due.proposals.length+1)+'</span>':''}${grips}</div>`;
 }
 function resizeRecord(id,gantt){
- if(gantt)return criticalActivities.find(r=>r.id===id);
+ if(gantt){const row=criticalActivities.find(r=>r.id===id);return row?{...row,data:{...row.data,id}}:null}
  const cached=lastSynced.get(id);
  return cached?{id,data:JSON.parse(cached),revision:revisions.get(id)}:null;
 }
