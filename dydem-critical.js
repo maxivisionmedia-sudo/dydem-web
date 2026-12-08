@@ -566,53 +566,42 @@ $('critical-config-panel').addEventListener('submit',async e=>{
 
 // A relationship leaves the sheet containing the finish and enters the one
 // containing the start. Keep both references, even when both bars share a sheet.
-// Occurrences are resolved after pagination, using the endpoint required by each rule.
-// A predecessor may finish on a different sheet from the one where it starts.
 function cgPrintRelations(pages,activities){
- const known=new Map(activities.map(n=>[n.id,n])),occurrences=new Map();
- const plans=pages.map((page,sheet)=>({local:[],rows:page.nodes.map((node,row)=>{
-  const point={sheet,row,id:node.id};
-  if(!occurrences.has(node.id))occurrences.set(node.id,[]);
-  if(!page.entries?.[row]?.offset)occurrences.get(node.id).push(point);
-  return {incoming:[],outgoing:[],point};
- })}));
- function endpoint(id,edge){
-  const occurrencesOf=occurrences.get(id);
-  if(!occurrencesOf?.length)return null;
-  const n=known.get(id),day=edge==='S'?(n.earlyStart??n.reference?.from??n.start):(n.earlyEnd??n.reference?.to??n.end);
-  const gap=point=>day==null?0:Math.max(pages[point.sheet].first-day,day-pages[point.sheet].last,0);
-  return occurrencesOf.reduce((best,p)=>gap(p)<gap(best)?p:best);
- }
- function link(id,point,edge,rule,provisional){
-  return {id,point,edge,code:known.get(id)?.t.annex||'#'+id,
-   missing:known.has(id)?'fuera de esta selección':'no disponible',
-   rule:rule.type==='FS'&&!rule.lag?'':cgRuleText(rule),provisional};
- }
- for(const child of activities)for(const id of new Set(child.predecessors)){
-  const rule=cgRule(child,id),[fromEdge,toEdge]=rule.type;
-  const from=endpoint(id,fromEdge),to=endpoint(child.id,toEdge);
-  const provisional=!child.effectiveDependencies.includes(id);
-  if(to)plans[to.sheet].rows[to.row].incoming.push(link(id,from,toEdge,rule,provisional));
-  if(from)plans[from.sheet].rows[from.row].outgoing.push(link(child.id,to,fromEdge,rule,provisional));
-  if(from&&to&&from.sheet===to.sheet&&from.row!==to.row)
-   plans[to.sheet].local.push({from:from.row,to:to.row,fromEdge,toEdge});
- }
- for(const points of occurrences.values())points.forEach((p,i)=>{
-  const row=plans[p.sheet].rows[p.row];row.prev=points[i-1];row.next=points[i+1];
+ const starts=new Map(),finishes=new Map(),known=new Set(activities.map(n=>n.id));
+ const plans=pages.map((page,sheet)=>{
+  const rows=page.nodes.map((node,row)=>{
+   const endpoint={sheet,row,node};
+   const a=node.earlyStart??node.start,b=node.earlyEnd??node.end;
+   const dated=a!==null&&b!==null&&a<=b;
+   if(dated||!starts.has(node.id)){
+    if(!dated||a>=page.first&&a<=page.last)starts.set(node.id,endpoint);
+    if(!dated||b>=page.first&&b<=page.last)finishes.set(node.id,endpoint);
+   }
+   return {incoming:[],outgoing:[]};
+  });
+  return {rows,local:[]};
  });
- // Extra cards for unusually large lists share the endpoints of the card for that period.
- pages.forEach((page,s)=>page.entries?.forEach((entry,i)=>{
-  if(!entry.offset)return;
-  const p=occurrences.get(entry.node.id).find(p=>pages[p.sheet].w===page.w);
-  const source=plans[p.sheet].rows[p.row];
-  (source.more??=[]).push(plans[s].rows[i].point);
-  Object.assign(plans[s].rows[i],{incoming:source.incoming,outgoing:source.outgoing,origin:p});
- }));
+ function ref(id,other,sheet,provisional,edge,rule){
+  const location=other?(other.sheet===sheet?'':'/H'+(other.sheet+1)):(known.has(id)?' (filtrada)':' (ausente)');
+  return {id,edge,text:'#'+id+location+(rule.type==='FS'&&!rule.lag?'':' '+cgRuleText(rule))+(provisional?'†':'')};
+ }
+ for(const target of activities){
+  for(const id of new Set(target.predecessors)){
+   const rule=cgRule(target,id),fromEdge=rule.type[0],toEdge=rule.type[1];
+   const end=(toEdge==='S'?starts:finishes).get(target.id);
+   const start=(fromEdge==='S'?starts:finishes).get(id),provisional=!target.effectiveDependencies.includes(id);
+   if(end)plans[end.sheet].rows[end.row].incoming.push(ref(id,start,end.sheet,provisional,toEdge,rule));
+   if(start)plans[start.sheet].rows[start.row].outgoing.push(ref(target.id,end,start.sheet,provisional,fromEdge,rule));
+   if(start&&end&&start.sheet===end.sheet&&start.row!==end.row){
+    plans[start.sheet].local.push({from:start.row,to:end.row,fromEdge,toEdge});
+   }
+  }
+ }
  return plans;
 }
 
 const cgPrintInk={in:'#124c79',out:'#944000'};
-const cgLinkedLayout={width:1500,labelsEnd:485,inPort:659,firstX:675,lastX:1308,outPort:1324,header:56};
+const cgLinkedLayout={width:1500,labelsEnd:485,inPort:659,firstX:675,lastX:1308,outPort:1324,header:45};
 
 function cgPrintTip(x,y,dx,dy,size,filled){
  const bx=x-dx*size,by=y-dy*size,w=size*.53;
@@ -623,7 +612,6 @@ function cgPrintTip(x,y,dx,dy,size,filled){
 
 function cgPrintLinkLabel(measure,x,y,str,size,width,options={}){
  const {color='#182c41',bold=false,center=false,alignEnd=false}=options;
- if(!Number.isFinite(width)||width<2)return '';
  const text=String(str);
  measure.font=(bold?'bold ':'')+size+'px Arial';
  const fit=measure.measureText(text).width>width?` textLength="${width}" lengthAdjust="spacingAndGlyphs"`:'';
@@ -768,7 +756,7 @@ function cgProposalMarkers(n,first,last,x,y,h,maxRadius=7){
  }
  return leaders.join('')+badges.join('');
 }
-const cgDeadlineLegend='<b style="color:#714e4c"><span style="display:inline-block;width:2.7mm;height:1.6mm;background:#ecd6d2;border:.5pt solid #af807a"></span> Retraso desde el fin original</b> · <b style="color:#663ba0"><span style="border:1px solid;border-radius:50%;padding:0 .45mm">2</span> <span style="border:1px solid;border-radius:50%;padding:0 .45mm">3</span> … Reprogramaciones</b>';
+const cgDeadlineLegend='<b style="color:#714e4c"><span style="display:inline-block;width:2.7mm;height:1.6mm;background:#ecd6d2;border:.5pt solid #af807a"></span> Retraso desde el fin original</b> · <b style="color:#663ba0">② ③ … Reprogramaciones</b>';
 function cgPrintWorkDot(n,cx,cy,radius){
  const state=cgWorkState(n.t);
  return `<circle data-work-dot="${n.id}" cx="${cx}" cy="${cy}" r="${radius}" fill="${state.color}" stroke="white" stroke-width="${Math.min(.9,radius*.25)}"><title>${state.label} · Avance de obra: ${activityFocus.progress(n.t)}%</title></circle>`;
@@ -780,6 +768,7 @@ function cgPrintBarDot(n,left,right,y,height){
  return cgPrintWorkDot(n,cx,y,radius);
 }
 const cgPrintWorkKey=Object.values(cgWorkStates).map(state=>`<span style="white-space:nowrap"><b style="color:${state.color}">●</b> ${state.label}</span>`).join('　');
+function cgPrintActivityName(n){return (n.bottleneck?'[!] ':'')+(n.t.title||'Actividad')+(n.due?.waiting?' · En espera':'')}
 const cgPrintWidthMm=283,cgOverviewHeightMm=164;
 function cgPrintDimensions(sheets,items,detail){
  let rowMm=8;
@@ -788,138 +777,117 @@ function cgPrintDimensions(sheets,items,detail){
   for(const {nodes} of sheets){
    const groups=nodes.filter((n,i)=>i===0||cgCategory(nodes[i-1])!==cgCategory(n)).length;
    const slots=nodes.length+groups/2;
-   if(slots)rowMm=Math.min(rowMm,(cgOverviewHeightMm-12)/slots);
+   if(slots)rowMm=Math.min(rowMm,(cgOverviewHeightMm-10)/slots);
   }
  }
  return {rowMm,barMm:cgPrintBarHeight(items,rowMm,Math.min(3,rowMm/2))};
 }
-function cgLinkedChart(page,plan,dimensions,detail,showLinks=true){
- const L=showLinks?cgLinkedLayout:{...cgLinkedLayout,inPort:735,firstX:748,lastX:1490,outPort:1500};
- const rows=page.nodes,days=page.last-page.first+1,units=L.width/cgPrintWidthMm;
- const h=dimensions.rowMm*units,barHeight=dimensions.barMm*units,top=L.header;
- const measure=document.createElement('canvas').getContext('2d'),label=(...args)=>cgPrintLinkLabel(measure,...args);
+function cgLinkedChart(page,plan,dimensions,detail){
+ const L=cgLinkedLayout,rows=page.nodes,days=page.last-page.first+1;
+ const unitsPerMm=L.width/cgPrintWidthMm;
+ const h=dimensions.rowMm*unitsPerMm,barHeight=dimensions.barMm*unitsPerMm;
+ const measure=document.createElement('canvas').getContext('2d');
+ const label=(...args)=>cgPrintLinkLabel(measure,...args);
  const x=day=>L.firstX+(day-page.first)*(L.lastX-L.firstX)/days;
- const groupStarts=rows.map((n,i)=>i===0||cgCategory(rows[i-1])!==cgCategory(n));
- const headingHeight=detail?4*units:h/2;
+ const top=L.header;
+ const groupStarts=rows.map((n,i)=>!detail&&(i===0||cgCategory(rows[i-1])!==cgCategory(n)));
+ const headingHeight=h/2;
+ const height=top+Math.max(rows.length,1)*h+groupStarts.filter(Boolean).length*headingHeight+4;
+ const viewHeight=detail?height:cgOverviewHeightMm*unitsPerMm;
+ const font=Math.min(14,h*.72),band=detail?19:17;
  let cursor=top;
  const bars=rows.map((n,i)=>{
   if(groupStarts[i])cursor+=headingHeight;
-  const rowHeight=detail?page.entries[i].height*units:h;
-  const y=cursor+rowHeight/2;cursor+=rowHeight;
+  const y=cursor+h/2;cursor+=h;
   const a=n.earlyStart??n.reference?.from??n.start,b=n.earlyEnd??n.reference?.to??n.end;
-  const hasDates=Number.isFinite(a)&&Number.isFinite(b)&&a<=b,dated=hasDates&&a<=page.last&&b>=page.first;
-  const middle=(L.firstX+L.lastX)/2,tracks=cgRowTracks(n,y,h,barHeight);
+  const hasDates=a!==null&&b!==null&&a<=b;
+  const dated=hasDates&&a<=page.last&&b>=page.first;
+  const middle=(L.firstX+L.lastX)/2;
+  const tracks=cgRowTracks(n,y,h,barHeight);
   const parts=cgLatestPeriod(n)?cgRevisedSegments(n):null;
-  const from=Math.max(page.first,parts?.length?parts[0].start:(cgSeparatePlan(n)?(n.originalStart??n.start):n.delayStart)??Infinity);
-  const to=Math.min(page.last,parts?.length?parts.at(-1).end:(n.delayEnd??-Infinity));
-  return {id:n.id,milestone:!!n.milestone,rowY:y,rowHeight,y:tracks.scheduleY,tracks,planBounds:from<=to?{left:x(from),right:x(to+1)}:null,hasDates,half:tracks.scheduleH/2,dated,
-   x1:dated?x(Math.max(a,page.first)):middle-48,x2:dated?x(Math.min(b,page.last)+1):middle+48,
+  const from=Math.max(page.first,parts?parts[0].start:(cgSeparatePlan(n)?(n.originalStart??n.start):n.delayStart)??Infinity);
+  const to=Math.min(page.last,parts?parts.at(-1).end:n.delayEnd??-Infinity);
+  const planBounds=from<=to?{left:x(from),right:x(to+1)}:null;
+  return {id:n.id,milestone:!!n.milestone,rowY:y,y:tracks.scheduleY,tracks,planBounds,hasDates,half:tracks.scheduleH/2,dated,
+   x1:dated?x(Math.max(a,page.first)):middle-48,
+   x2:dated?x(Math.min(b,page.last)+1):middle+48,
    carryIn:dated&&a<page.first,carryOut:dated&&b>page.last};
  });
- const height=detail?Math.max(top+20,cursor+1):cgOverviewHeightMm*units;
- const monthBands=[];
- for(let start=page.first;start<=page.last;){
-  const d=new Date(start*CG_DAY_MS),end=Math.min(page.last,Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,1)/CG_DAY_MS-1);
-  const a=x(start),b=x(end+1),name=cgMonthNames[d.getUTCMonth()]+' '+d.getUTCFullYear();
-  monthBands.push('<rect x="'+a+'" width="'+(b-a)+'" height="18" fill="#d8e3ea"/>'+label((a+b)/2,13,name,12,b-a-1,{center:true,bold:true}));start=end+1;
- }
- const calendar=monthBands.join('')+cgWeekBands(page.first,page.last).map((w,i)=>{
+ const title={bold:true};
+ const calendar=cgWeekBands(page.first,page.last).map((w,i)=>{
   const a=x(w.start),width=x(w.end+1)-a;
-  return '<rect x="'+a+'" y="18" width="'+width+'" height="19" fill="'+(i%2?'#edf3f6':'#e2ebf0')+'"/><line x1="'+a+'" x2="'+a+'" y1="18" y2="'+height+'" stroke="#cedbe2"/>'+
-   label(a+width/2,32,width>51?'Sem. '+w.week:'S'+w.week,12,width-1,{bold:true,center:true});
+  return `<rect x="${a}" y="0" width="${width}" height="${band}" fill="${i%2?'#eff3f7':'#dee9f3'}"/><line x1="${a}" x2="${a}" y1="${band}" y2="${height-2}" stroke="#dae1e7"/>`+
+   label(a+width/2,13,width>55?'Sem. '+w.week:'S'+w.week,12,width-1,{bold:true,center:true});
  }).join('');
- const ticks=[],today=cgDateDay(activityFocus.todayISO()),jump=detail?1:Math.max(7,Math.ceil(days/12/7)*7);
+ const ticks=[];
+ const jump=detail?1:Math.max(7,Math.ceil(days/12/7)*7);
  const firstTick=detail?page.first:page.first+(8-new Date(page.first*CG_DAY_MS).getUTCDay())%7;
+ const today=cgDateDay(activityFocus.todayISO());
  for(let d=firstTick;d<=page.last;d+=jump){
   const px=x(d),w=x(d+1)-px;
   if(detail){
-   if(d===today||!planIsWorkDay(d))ticks.push('<rect x="'+px+'" y="37" width="'+w+'" height="18" fill="'+(d===today?'#c4eade':'#e9ebed')+'"/>');
-   ticks.push('<line x1="'+px+'" x2="'+px+'" y1="37" y2="'+height+'" stroke="#e3eaee"/>');
+   if(typeof planIsWorkDay==='function'&&!planIsWorkDay(d))ticks.push(`<rect x="${px}" y="${band}" width="${w}" height="${top-band}" fill="#e5e6e9"/>`);
+   if(d===today)ticks.push(`<rect x="${px}" y="${band}" width="${w}" height="${top-band}" fill="#a8e2c9"/>`);
+   ticks.push(`<line x1="${px}" x2="${px}" y1="${band}" y2="${height-2}" stroke="#e4e9ef"/>`);
   }
-  ticks.push(label(detail?px+w/2:px+1,51,detail?cgISO(d).slice(-2):cgDateText(d),11,detail?w-1:Math.max(8,Math.min(40,L.lastX-px)),{center:detail}));
+  ticks.push(label(detail?px+w/2:px+1,34,detail?cgISO(d).slice(-2):cgDateText(d),detail?12:11,detail?w-1:Math.min(40,L.lastX-px),{center:detail}));
  }
- const headers=label(4,32,detail?'Anexo y actividad':'Fila · Anexo y actividad',14,L.labelsEnd-80,{bold:true})+
-  label(L.labelsEnd-5,32,'Avance',12,54,{alignEnd:true,bold:true})+
-  label(L.labelsEnd+7,32,'Predecesoras',14,L.inPort-L.labelsEnd-10,{color:cgPrintInk.in,bold:true})+
-  (showLinks?label(L.outPort+8,32,'Sucesoras',14,L.width-L.outPort-12,{color:cgPrintInk.out,bold:true}):'');
- if(today>=page.first&&today<=page.last){
-  const cutX=x(today+.5);
-  ticks.push('<line x1="'+cutX+'" x2="'+cutX+'" y1="51" y2="'+height+'" stroke="#49796f" stroke-dasharray="2 3"/><path d="M '+(cutX-3)+' 52 h 6 l -3 4 Z" fill="#49796f"/>');
- }
- const paperFont=detail?8:Math.min(8.5,dimensions.rowMm*(dimensions.rowMm>=4?1.27:1.65));
- const overlays=[];
- function box(x,y,width,high,cls,html,attrs=''){
-  return '<div class="paper-cell '+cls+'" '+attrs+' style="left:'+x/L.width*100+'%;top:'+y/units+'mm;width:'+width/L.width*100+'%;height:'+high/units+'mm">'+html+'</div>';
- }
- function refs(list,side,row){
-  const offset=detail?page.entries[row].offset:0;
-  const group=detail?list.slice(offset,offset+cgRefsPerCard):list;
-  const labels=group.map(ref=>{
-   const p=ref.point,otherSheet=p&&p.sheet!==page.index;
-   const detailText=ref.code+(otherSheet?' · h. '+(p.sheet+1):'');
-   const locator=p?(otherSheet?'H'+(p.sheet+1)+'/':'')+'F'+(p.row+1):ref.code;
-   const text=(detail?detailText:locator)+(p?'':detail?' ('+ref.missing+')':ref.missing==='no disponible'?'?':'*')+(ref.rule?' '+ref.rule:'')+(ref.provisional?'†':'');
-   const pair=side==='incoming'?ref.id+'-'+rows[row].id:rows[row].id+'-'+ref.id;
-   return {text,html:'<span data-'+side+'="'+pair+'">'+(p?cgPageLink(p,text,ref.code+' · hoja '+(p.sheet+1)):esc(text))+'</span>'};
-  });
-  if(detail)return labels.map(item=>item.html).join('');
-  if(!labels.length)return '';
-  const width=side==='incoming'?L.inPort-L.labelsEnd-7:L.width-L.outPort-6;
-  const available=(width/units-1.5)*96/25.4;
-  // Fit the complete locators in their own row, including links outside a filtered panorama.
-  let size=Math.min(paperFont,7.5),lines;
-  do{
-   measure.font=(size*96/72)+'px Arial';lines=[];let line=[],widthUsed=0;
-   for(const item of labels){
-    const itemWidth=measure.measureText(item.text+' ').width*1.06;
-    if(line.length&&widthUsed+itemWidth>available){lines.push(line);line=[];widthUsed=0}
-    line.push(item.html);widthUsed+=itemWidth;
-   }
-   if(line.length)lines.push(line);
-   if((lines.length*size*1.12)*25.4/72<=dimensions.rowMm||size<=2)break;
-   size-=.25;
-  }while(true);
-  return '<div class="paper-ref-lines" style="font-size:'+size+'pt">'+lines.map(line=>'<div>'+line.join(' ')+'</div>').join('')+'</div>';
+ const fields=detail?label(5,24,'ID · Rubro · Anexo · Actividad',15,L.labelsEnd-12,title):
+  label(4,24,'ID',14,34,title)+label(43,24,'Actividad por rubro',14,L.labelsEnd-50,title);
+ const headers=fields+label(L.labelsEnd+7,24,'Predecesoras',15,154,{color:cgPrintInk.in,bold:true})+
+  label(L.outPort+10,24,'Sucesoras',15,150,{color:cgPrintInk.out,bold:true});
+ function references(list,currentId,incoming,y){
+  if(!list.length)return '';
+  const start=incoming?L.labelsEnd+6:L.outPort+10;
+  const width=incoming?L.inPort-start-6:L.width-start-5;
+  // A second line keeps IDs and their page numbers together in crowded rows.
+  const full=list.map(r=>r.text).join(' · ');
+  measure.font='bold '+font+'px Arial';
+  const split=list.length>1&&measure.measureText(full).width>width;
+  const mid=Math.ceil(list.length/2),lines=split?[list.slice(0,mid),list.slice(mid)]:[list];
+  const size=split?Math.min(13,h*.41):font;
+  return lines.map((line,i)=>{
+   const baseline=lines.length===1?y+size*.34:y+(i?1:-1)*h*.23+size*.34;
+   const pairs=line.map(r=>incoming?r.id+'-'+currentId:currentId+'-'+r.id).join(' ');
+   return `<g data-${incoming?'incoming':'outgoing'}="${pairs}">`+
+    label(incoming?L.inPort-6:start,baseline,line.map(r=>r.text).join(' · '),size,width,{color:incoming?cgPrintInk.in:cgPrintInk.out,bold:true,alignEnd:incoming})+'</g>';
+  }).join('');
  }
  const body=rows.map((n,i)=>{
-  const b=bars[i],r=plan.rows[i],y=b.rowY,rowTop=y-b.rowHeight/2;
-  const entry=page.entries?.[i],state=cgWorkState(n.t);
-  let markup='<line x1="0" x2="'+L.width+'" y1="'+rowTop+'" y2="'+rowTop+'" stroke="#dbe3e8"/>';
-  if(groupStarts[i]){
-   const continued=i===0&&page.continues?' (continuación)':'';
-   markup+='<rect x="0" y="'+(rowTop-headingHeight)+'" width="'+L.labelsEnd+'" height="'+headingHeight+'" fill="#e4edf2"/>'+
-    label(4,rowTop-headingHeight*.16,cgCategory(n)+continued,Math.min(13,headingHeight*.81),L.labelsEnd-10,{bold:true});
-  }
-  const code=n.t.annex||'#'+n.id,pct=activityFocus.progress(n.t)+'%';
-  const badge='<i class="paper-dot" style="background:'+state.color+'"></i>';
-  const lead='<b>'+badge+esc(code)+'</b>';
-  let info;
+  const b=bars[i],{incoming,outgoing}=plan.rows[i],y=b.rowY,baseline=y+font*.35;
+  const separator=i===0||cgCategory(rows[i-1])!==cgCategory(n)?'#a1b2c2':'#e2e8ed';
+  let markup=`<line x1="0" x2="${L.width}" y1="${y-h/2}" y2="${y-h/2}" stroke="${separator}"/>`;
   if(detail){
-   const navigation=[];
-   if(r.origin)navigation.push(cgPageLink(r.origin,'Volver a la ficha · hoja '+(r.origin.sheet+1)));
-   if(r.more)for(const p of r.more)navigation.push(cgPageLink(p,'Más vínculos · hoja '+(p.sheet+1)));
-   if(r.prev)navigation.push(cgPageLink(r.prev,'← Viene de hoja '+(r.prev.sheet+1)));
-   if(r.next)navigation.push(cgPageLink(r.next,'Sigue en hoja '+(r.next.sheet+1)+' →'));
-   info=lead+'<span class="paper-title">'+entry.titleLines.map(esc).join('<br>')+'</span>'+
-    '<small>'+esc(entry.status)+'</small>'+entry.dates.map(s=>'<small>'+esc(s)+'</small>').join('')+
-    (navigation.length?'<small class="paper-carry">'+navigation.join('　')+'</small>':'');
+   markup+=cgPrintWorkDot(n,9,y-h*.20-4,6.5)+
+    label(19,y-h*.20,(n.t.annex||'Sin anexo')+' · #'+n.id+' · '+cgCategory(n),12,L.labelsEnd-26,title)+
+    label(5,y+h*.13,cgPrintActivityName(n),14,L.labelsEnd-12)+
+    label(5,y+h*.43,(n.milestone?'Hito · ':'')+(n.critical?'Crítica':!n.included?'Excluida':n.slack===null?'Sin cálculo':'Holgura '+cgDigits(n.slack))+' · Avance '+activityFocus.progress(n.t)+'%'+(cgPlanningSummary(n)?' · '+cgPlanningSummary(n):''),11,L.labelsEnd-12);
   }else{
-   info='<span class="paper-rowno">F'+(i+1)+'</span>'+lead+
-    '<span class="paper-over-title">'+esc([n.milestone?'◆':'',n.bottleneck?'[!]':'',n.critical?'Crítica':'',n.t.title||'Sin descripción',n.due.waiting?'· En espera':''].filter(Boolean).join(' '))+'</span>';
+   if(groupStarts[i]){
+    const gy=y-h/2-headingHeight,groupFont=Math.min(13,headingHeight*.76);
+    markup+=`<rect x="0" y="${gy}" width="${L.labelsEnd}" height="${headingHeight}" fill="#e3ebf2"/>`+
+     label(5,gy+headingHeight*.5+groupFont*.34,cgCategory(n),groupFont,L.labelsEnd-12,title);
+   }
+   const activityTitle=(n.t.annex||n.id)+' · '+activityFocus.progress(n.t)+'% · '+(n.milestone?'◆ ':'')+cgPrintActivityName(n)+(cgPlanningSummary(n)?' · '+cgPlanningSummary(n):''),available=L.labelsEnd-66;
+   markup+=cgPrintWorkDot(n,47,y,Math.min(6.5,h*.36));
+   measure.font=font+'px Arial';
+   if(h>=18&&measure.measureText(activityTitle).width>available*1.15){
+    const words=activityTitle.split(/\s+/);
+    let cut=1;
+    while(cut<words.length-1&&words.slice(0,cut).join(' ').length<activityTitle.length/2)cut++;
+    const small=Math.min(font,h*.44);
+    markup+=label(55,y-h*.22+small*.32,words.slice(0,cut).join(' '),small,available)+
+     label(55,y+h*.25+small*.32,words.slice(cut).join(' '),small,available);
+   }else markup+=label(55,baseline,activityTitle,font,available);
+   markup+=label(4,baseline,n.id,font,35,title);
   }
-  // A destination on the identity cell works from paper references and native PDF hyperlinks.
-  const attr='id="'+cgPageTarget(r.point)+'"';
-  overlays.push(box(0,rowTop,L.labelsEnd-43,b.rowHeight,detail?'paper-detail-id':'paper-over-id',info,attr),
-   box(L.labelsEnd-42,rowTop,41,b.rowHeight,'paper-pct',pct));
-  overlays.push(box(L.labelsEnd+2,rowTop,L.inPort-L.labelsEnd-7,b.rowHeight,'paper-in',refs(r.incoming,'incoming',i)));
-  if(showLinks)overlays.push(box(L.outPort+4,rowTop,L.width-L.outPort-6,b.rowHeight,'paper-out',refs(r.outgoing,'outgoing',i)));
-  const incoming=showLinks&&(b.dated||!b.hasDates)?r.incoming:[],outgoing=showLinks&&(b.dated||!b.hasDates)?r.outgoing:[];
+  markup+=references(incoming,n.id,true,y)+references(outgoing,n.id,false,y);
   const color=!n.included?'#718096':n.critical?'#ab2639':'#4280ad';
   const sy=b.y;
   if(b.dated&&n.milestone){
    markup+=cgDiamondSVG(n,n.earlyStart??n.reference?.from??n.start,page.first,page.last,x,sy,b.half*2,color);
   }else if(b.dated){
-   markup+=`<rect data-bar="${n.id}" x="${b.x1}" y="${sy-b.half}" width="${b.x2-b.x1}" height="${2*b.half}" fill="${color}"${n.critical?' stroke="#782639" stroke-width=".9"':''}/>`;
+   markup+=`<rect data-bar="${n.id}" x="${b.x1}" y="${sy-b.half}" width="${b.x2-b.x1}" height="${2*b.half}" fill="${color}"/>`;
    if(detail){
     const progress=Math.min(100,Math.max(0,Number(n.t.progress)||0));
     markup+=`<rect x="${b.x1}" y="${sy+b.half*.4}" width="${(b.x2-b.x1)*progress/100}" height="${b.half*.6}" fill="#23394b" opacity=".48"/>`;
@@ -927,7 +895,7 @@ function cgLinkedChart(page,plan,dimensions,detail,showLinks=true){
      markup+=`<path d="M ${cx-1} ${sy+3} l 2 -6 m 1 6 l 2 -6" stroke="white" fill="none"/>`;
    }
   }else if(!b.hasDates){
-   const size=Math.min(12,h*.75,barHeight*.82);
+   const size=Math.min(font,barHeight*.82);
    markup+=`<rect data-undated="${n.id}" x="${b.x1}" y="${sy-b.half}" width="${b.x2-b.x1}" height="${barHeight}" rx="2" fill="#fff8df"/>`+
     label((b.x1+b.x2)/2,sy+size*.34,'Sin fechas',size,90,{center:true});
   }
@@ -955,133 +923,20 @@ function cgLinkedChart(page,plan,dimensions,detail,showLinks=true){
   }
   return `<g data-activity="${n.id}">${markup}</g>`;
  }).join('');
- const svg='<svg class="cg-linked-chart" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+L.width+' '+height+'" font-family="Arial,sans-serif" aria-label="Calendario de actividades">'+
-  '<rect width="'+L.width+'" height="'+height+'" fill="white"/><rect x="'+L.labelsEnd+'" width="'+(L.inPort-L.labelsEnd)+'" height="'+height+'" fill="#f1f6fa"/>'+
-  (showLinks?'<rect x="'+L.outPort+'" width="'+(L.width-L.outPort)+'" height="'+height+'" fill="#fbf4eb"/>':'')+
-  calendar+ticks.join('')+headers+body+(showLinks?cgPrintDirectPaths(plan.local,bars,plan.rows,h):'')+
-  (!rows.length?label(5,top+13,'Sin actividades en este periodo.',13,400):'')+'</svg>';
- return '<div class="paper-chart '+(detail?'paper-detail':dimensions.rowMm>=4?'paper-over two-lines':'paper-over')+'" style="height:'+height/units+'mm;--paper-font:'+paperFont+'pt">'+svg+overlays.join('')+'</div>';
-}
-const cgPlanLegend='[!] Posible cuello de botella · ◆ Hito · Gris: línea base · Verde discontinua: pronóstico · Triángulo ocre: objetivo';
-const cgPrintDays=28,cgPrintRows=16,cgRefsPerCard=14;
-const cgMonthNames=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
-function cgPaperDay(day,year=true){
- if(!Number.isFinite(day))return 'Sin fecha';
- const d=new Date(day*CG_DAY_MS);
- return d.getUTCDate()+' '+cgMonthNames[d.getUTCMonth()]+(year?' '+d.getUTCFullYear():'');
-}
-function cgPaperRange(a,b){
- if(a===b)return cgPaperDay(b);
- return cgPaperDay(a,new Date(a*CG_DAY_MS).getUTCFullYear()!==new Date(b*CG_DAY_MS).getUTCFullYear())+' – '+cgPaperDay(b);
-}
-function cgPageTarget(p){return 'gantt-h'+(p.sheet+1)+'-a'+p.id+'-f'+(p.row+1)}
-function cgPageLink(p,label,title=''){
- return '<a href="#'+cgPageTarget(p)+'" title="'+esc(title||label)+'">'+esc(label)+'</a>';
-}
-function cgOverviewPages(items,format,first,last){
- const count=Math.min(format,items.length);
- if(!count)return [];
- const target=items.length/count,ends=new Set([items.length]);
- for(let j=1;j<items.length;j++)if(cgCategory(items[j-1])!==cgCategory(items[j]))ends.add(j);
- // Compare the rubro boundaries for the whole set of sheets. Balanced cuts remain available for large rubros.
- let options=[{end:0,cost:0,cuts:[]}];
- for(let sheet=1;sheet<=count;sheet++){
-  const ideal=sheet*target,balanced=Math.round(ideal);
-  const candidates=sheet===count?[items.length]:[...new Set([balanced,...[...ends].filter(n=>Math.abs(n-ideal)<=target*.32)])];
-  const next=[];
-  for(const end of candidates){
-   if(end>items.length-(count-sheet))continue;
-   let best;
-   for(const prev of options){
-    if(end<=prev.end)continue;
-    const cost=prev.cost+(end-prev.end-target)**2+(ends.has(end)?0:(target*.38)**2);
-    if(!best||cost<best.cost)best={end,cost,cuts:[...prev.cuts,end]};
-   }
-   if(best)next.push(best);
-  }
-  options=next;
- }
- let begin=0;
- return options[0].cuts.map(end=>{
-  const page={first,last,begin,end,nodes:items.slice(begin,end),continues:begin>0&&cgCategory(items[begin-1])===cgCategory(items[begin])};
-  begin=end;return page;
- });
-}
-function cgPaperTitleLines(text,measure,width){
- const lines=[];let current='';
- for(const word of String(text||'Sin descripción').trim().split(/\s+/)){
-  const candidate=current?current+' '+word:word;
-  if(measure.measureText(candidate).width<=width){current=candidate;continue}
-  if(current)lines.push(current);
-  current='';
-  for(const char of word){
-   if(current&&measure.measureText(current+char).width>width){lines.push(current);current=''}
-   current+=char;
-  }
- }
- if(current)lines.push(current);
- return lines;
-}
-function cgPaperStatus(n){
- const status=[cgWorkState(n.t).label,n.critical?'Crítica':'',n.milestone?'◆ Hito':'',n.bottleneck?'[!]':'',
-  n.due.waiting?'En espera':'',!n.included?'Excluida':'',Number.isFinite(n.slack)&&!n.critical?'Holgura '+cgDigits(n.slack):'',cgPlanningSummary(n)];
- return status.filter(Boolean).join(' · ');
-}
-function cgPaperDates(n){
- const latest=cgLatestPeriod(n),commit=cgDateDay(latest?.date||n.t.end);
- const lines=[];
- if(latest&&Number.isFinite(commit)){
-  const start=cgDateDay(latest.start);
-  if(Number.isFinite(n.originalStart)&&Number.isFinite(n.original))lines.push('Propuesta original · '+cgPaperRange(n.originalStart,n.original));
-  lines.push('Propuesta '+latest.number+' vigente · '+(Number.isFinite(start)?cgPaperRange(start,commit):'Fin '+cgPaperDay(commit)));
- }
- if(Number.isFinite(n.earlyEnd)&&Number.isFinite(commit)&&n.earlyEnd!==commit)lines.push('Fin CPM · '+cgPaperDay(n.earlyEnd));
- if(Number.isFinite(n.forecastEnd)&&n.forecastEnd!==n.earlyEnd&&n.forecastEnd!==commit)lines.push('Pronóstico de obra · '+cgPaperDay(n.forecastEnd));
- return lines;
-}
-function cgDetailPages(blocks,activities,showLinks){
- const sheets=[],plans=cgPrintRelations(blocks,activities);
- const measure=document.createElement('canvas').getContext('2d');
- for(const [w,block] of blocks.entries()){
-  const parts=[];let entries=[],filled=0;
-  function flush(){parts.push(entries);entries=[];filled=0}
-  block.nodes.forEach((node,i)=>{
-   const row=plans[w].rows[i];
-   measure.font='10.67px Arial'; // 8 pt, as printed in .paper-title.
-   const titleLines=cgPaperTitleLines(node.t.title,measure,302);
-   const dates=cgPaperDates(node),status=cgPaperStatus(node);
-   measure.font='8.93px Arial';
-   const statusLines=cgPaperTitleLines(status,measure,302).length;
-   const count=Math.max(row.incoming.length,showLinks?row.outgoing.length:0);
-   for(let offset=0;offset<Math.max(1,count);offset+=cgRefsPerCard){
-    const countHere=Math.min(cgRefsPerCard,count-offset);
-    const textHeight=2+3.4*(1+statusLines+titleLines.length+dates.length+(row.prev||row.next||offset||count>cgRefsPerCard?1:0));
-    const refHeight=2+3.8*Math.max(1,countHere);
-    const height=Math.max(12,textHeight,refHeight);
-    const groupHeight=entries.length&&cgCategory(entries.at(-1).node)===cgCategory(node)?0:4;
-    if(entries.length&&(filled+groupHeight+height>151||entries.length===cgPrintRows))flush();
-    if(!entries.length||cgCategory(entries.at(-1).node)!==cgCategory(node))filled+=4;
-    entries.push({node,height,titleLines,dates,status,offset});filled+=height;
-   }
-  });
-  if(entries.length||!parts.length)flush();
-  parts.forEach((entries,group)=>{
-   const nodes=entries.map(e=>e.node),prior=sheets.at(-1);
-   sheets.push({...block,nodes,entries,group,groups:parts.length,
-    continues:!!(group&&prior?.nodes.length&&nodes.length&&cgCategory(prior.nodes.at(-1))===cgCategory(nodes[0]))});
-  });
- }
- return sheets;
+ return `<svg class="cg-linked-chart" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${L.width} ${viewHeight}" preserveAspectRatio="xMinYMin meet" font-family="Arial, sans-serif" aria-label="Gantt con predecesoras y sucesoras"><rect width="${L.width}" height="${height}" fill="white"/><rect x="${L.labelsEnd}" width="${L.inPort-L.labelsEnd}" height="${height}" fill="#edf5fb"/><rect x="${L.outPort}" width="${L.width-L.outPort}" height="${height}" fill="#fff3e6"/>${calendar}${ticks.join('')}${headers}${body}${cgPrintDirectPaths(plan.local,bars,plan.rows,h)}${rows.length?'':label(5,top+20,'No hay actividades en este periodo con los filtros actuales.',14,600)}</svg>`;
 }
 
+const cgPlanLegend='[!] Posible cuello de botella · ◆ Hito · Gris: línea base · Verde discontinua: pronóstico · Triángulo ocre: objetivo';
+const cgPrintArrowKey='<b style="color:#124c79">Predecesoras</b> — la línea azul continua llega al extremo vinculado.　<b style="color:#944000">Sucesoras</b> — la línea naranja discontinua parte del extremo vinculado. S = inicio, F = fin. El número con signo es el desfase. H indica la hoja y † identifica un vínculo fuera del cálculo.';
+
+const cgPrintDays=28,cgPrintRows=16;
 function cgPrintPlan(result,visible=cgVisibleActivities(result)){
  const full=$('critical-print-scope').value==='all';
  const scopeLabel=full?'Todas las actividades':isolatedChain?'Cadena de dependencias':'Actividades visibles';
- const meeting=$('critical-print-format').value==='meeting';
- const selected=meeting?2:Number($('critical-print-format').value);
+ const selected=Number($('critical-print-format').value);
  const format=[2,3,4].includes(selected)?selected:0;
  const showLinks=$('critical-print-links').checked;
- const items=(full?result.all:visible).filter(n=>!meeting||n.critical||n.milestone||n.bottleneck).sort((a,b)=>cgCompareGroups(a,b)||
+ const items=(full?result.all:visible).slice().sort((a,b)=>cgCompareGroups(a,b)||
   (a.earlyStart??a.start??Infinity)-(b.earlyStart??b.start??Infinity)||a.id-b.id);
  const sheets=[];
  let first=Infinity,last=-Infinity;
@@ -1107,20 +962,27 @@ function cgPrintPlan(result,visible=cgVisibleActivities(result)){
  }
  if(format){
   last=Math.max(last,first+cgPrintDays-1);
-  sheets.push(...cgOverviewPages(items,format,first,last));
+  const pages=Math.min(format,items.length);
+  for(let page=0;page<pages;page++){
+   const begin=Math.floor(page*items.length/pages),end=Math.floor((page+1)*items.length/pages);
+   sheets.push({begin,end,first,last,nodes:items.slice(begin,end)});
+  }
  }else if(items.length){
   const offset=(new Date(first*CG_DAY_MS).getUTCDay()+6)%7;
   const zero=first-offset;
-  const periods=Math.ceil((last-zero+1)/cgPrintDays),blocks=[];
+  const periods=Math.ceil((last-zero+1)/cgPrintDays);
   for(let w=0;w<periods;w++){
    const start=zero+w*cgPrintDays,end=start+cgPrintDays-1;
    const rows=intervals.filter(({undated,spans})=>(undated&&w===0)||
     spans.some(([a,b])=>a<=end&&b>=start)).map(entry=>entry.n);
-   blocks.push({first:start,last:end,nodes:rows,w,periods});
+   const groups=Math.max(1,Math.ceil(rows.length/cgPrintRows));
+   for(let group=0;group<groups;group++){
+    sheets.push({first:start,last:end,nodes:rows.slice(group*cgPrintRows,(group+1)*cgPrintRows),
+     w,periods,group,groups,periodCount:rows.length});
+   }
   }
-  sheets.push(...cgDetailPages(blocks,result.all,showLinks));
  }
- return {result,items,scopeLabel,format,meeting,showLinks,first,last,sheets};
+ return {result,items,scopeLabel,format,showLinks,first,last,sheets};
 }
 function cgPrintCount(count,singular,plural){return count+' '+(count===1?singular:plural)}
 function cgUpdatePrintSummary(plan){
@@ -1128,61 +990,200 @@ function cgUpdatePrintSummary(plan){
  const count=cgPrintCount(items.length,'actividad','actividades');
  const categories=cgPrintCount(new Set(items.map(cgCategory)).size,'rubro','rubros');
  const pages=cgPrintCount(sheets.length,'hoja','hojas');
- const help=!sheets.length&&plan.meeting?' · Sin críticas, hitos ni cuellos de botella en este alcance.':!sheets.length&&plan.result.all.length?' · Cambia los filtros o elige todas las actividades.':'';
+ const help=!sheets.length&&plan.result.all.length?' · Cambia los filtros o elige todas las actividades.':'';
  $('critical-print').disabled=!sheets.length;
  $('critical-print-summary').textContent=[scopeLabel,count,categories,pages,showLinks?'Con flechas':'Sin flechas'].join(' · ')+help;
 }
-function cgPrintPages({result,items,scopeLabel,showLinks,sheets,meeting},detail){
- const dimensions=cgPrintDimensions(sheets,items,detail),relations=cgPrintRelations(sheets,result.all);
- const cut=cgPaperDay(cgDateDay(activityFocus.todayISO()));
- const content=sheets.map((page,i)=>{
-  const groups=[...new Set(page.nodes.map(cgCategory))];
-  const groupRange=groups.length>1?groups[0]+' a '+groups.at(-1):groups[0]||'Sin actividades';
-  const portion=detail?'Periodo '+(page.w+1)+' de '+page.periods+' · Parte '+(page.group+1)+' de '+page.groups:'Actividades '+(page.begin+1)+' a '+page.end+' de '+items.length;
-  const partLabel=detail?'Detalle por semanas':meeting?'Panorámica para junta':'Panorámica por rubro';
-  const metric=result.cyclic?'Dependencias circulares':result.provisional?'Cálculo provisional':'Fin CPM · '+cgPaperDay(result.finish);
-  const roles=showLinks?'<span class="paper-key-in">━━▶ Esta actividad depende de…</span>　<span class="paper-key-out">┄┄▷ De esta actividad dependen…</span>':'Predecesoras incluidas como referencias.';
-  const guide=detail?'h. = hoja de la actividad vinculada. Las notas «Viene de» y «Sigue en» enlazan la misma actividad.':'F = fila. H2/F7 lleva a la fila 7 de la hoja 2. El anexo completo figura al inicio de esa fila. * = fuera de la selección. ? = anexo no disponible.';
-  return '<section class="paper-sheet" id="gantt-hoja-'+(i+1)+'"><header><div><h1>DYDEM · Ruta crítica</h1><strong>'+partLabel+'</strong></div><div class="paper-page"><b>Hoja '+(i+1)+' de '+sheets.length+'</b><span>Corte al '+cut+'</span></div></header>'+
-   '<div class="paper-heading"><b>'+cgPaperRange(page.first,page.last)+'</b>　'+portion+'　·　'+esc(meeting&&scopeLabel==='Todas las actividades'?'Todos los rubros':scopeLabel)+'</div>'+
-   '<div class="paper-groups"><b>Rubros</b>　'+esc(detail?groups.join(' · ')||'Sin actividades':groupRange)+'</div>'+
-   cgLinkedChart({...page,index:i},relations[i],dimensions,detail,showLinks)+
-   '<footer><div>'+roles+'　'+guide+'</div><div>'+cgPrintWorkKey+'　<b style="color:#ab2639">■</b> Crítica　<b style="color:#4280ad">■</b> Incluida　<b style="color:#718096">■</b> Excluida</div>'+
-   '<div>▼ Corte　'+cgDeadlineLegend+' · '+cgPlanLegend+' · † Vínculo fuera del cálculo · FS = fin a inicio · S = inicio, F = fin · +/− = días de desfase.</div>'+
-   '<div class="paper-totals">Total de obra · '+esc(metric)+' · '+result.criticalCount+' críticas · '+result.links+' dependencias válidas</div></footer></section>';
- }).join('');
- printWindow(detail?'DYDEM · Gantt detallado':meeting?'DYDEM · Gantt para junta':'DYDEM · Gantt panorámico',content,cgPrintStyles,true,true);
-}
-function printCriticalGanttPdf(plan){cgPrintPages(plan,true)}
-function printCriticalOverview(plan){cgPrintPages(plan,false)}
-const cgPrintStyles=`
- @page{size:A4 landscape;margin:7mm}*{box-sizing:border-box;print-color-adjust:exact;-webkit-print-color-adjust:exact}
- html,body{background:white}body{margin:0;font:8pt Arial,sans-serif;color:#203447}.paper-sheet{width:283mm;min-height:194mm;break-inside:avoid;page-break-inside:avoid}
- .paper-sheet+.paper-sheet{break-before:page;page-break-before:always}
- .paper-sheet header{display:flex;align-items:center;justify-content:space-between;line-height:1.15}
- .paper-sheet h1{font-size:13pt;display:inline;margin:0 3mm 0 0}.paper-sheet header strong{font-size:9pt}
- .paper-page{text-align:right}.paper-page b{font-size:10pt}.paper-page span{margin-left:4mm}
- .paper-heading{margin-top:1mm}.paper-groups{font-size:7.5pt;margin:.6mm 0 1mm;line-height:1.18}
- .paper-chart{position:relative;width:100%}.paper-chart>svg{display:block;width:100%;height:100%}
- .paper-cell{position:absolute;display:flex;flex-direction:column;justify-content:center;padding:0 .7mm;font-family:Arial,sans-serif;color:#203447}
- .paper-cell a{color:inherit;text-decoration:underline;text-decoration-thickness:.1mm;text-underline-offset:.25mm}
- .paper-dot{width:1.7mm;height:1.7mm;display:inline-block;vertical-align:baseline;margin-right:.9mm;border-radius:50%;border:.12mm solid #485968}
- .paper-detail-id{font-size:7pt;line-height:1.12}.paper-detail-id .paper-title{font-size:8pt;line-height:1.13}
- .paper-detail-id small{font-size:6.7pt;line-height:1.13;color:#3d5264}.paper-detail-id .paper-carry{color:#394b5d}
- .paper-pct{align-items:flex-end;font-size:var(--paper-font);font-variant-numeric:tabular-nums}
- .paper-in{color:#124c79}.paper-out{color:#864318}.paper-in,.paper-out{font-size:7.1pt;line-height:1.15}
- .paper-in span,.paper-out span{white-space:nowrap}
- .paper-ref-lines{line-height:1.05}.paper-ref-lines>div{white-space:nowrap}
-
- .paper-over-id{display:grid;align-items:center;grid-template-columns:3.2em 8.2em minmax(0,1fr);gap:.55mm;font-size:var(--paper-font);line-height:1.03}
- .paper-over-id b{white-space:nowrap}.paper-rowno{color:#465d70}.paper-over .paper-dot{width:1.2mm;height:1.2mm;margin-right:.4mm}
- .paper-over-title{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
- .two-lines .paper-over-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal}
- .paper-sheet footer{margin-top:1.2mm;border-top:.2mm solid #c1cdd5;padding-top:.7mm;font-size:7.3pt;line-height:1.23}
- .paper-key-in{color:#124c79;font-weight:700}.paper-key-out{color:#864318;font-weight:700}
- .paper-totals{color:#40576b}.paper-sheet a:focus-visible{outline:1px solid currentColor}
+function printCriticalGanttPdf({result:cpm,items,scopeLabel,showLinks,sheets}){
+ const dimensions=cgPrintDimensions(sheets,items,true);
+ const thickness=dimensions.barMm*28/dimensions.rowMm;
+ const DAY=cgPrintDays;
+ const today=cgDateDay(activityFocus.todayISO());
+ const percent=x=>(x*100/DAY).toFixed(5);
+ const range=(a,b,first)=>{
+  if(a===null||b===null||a>b)return null;
+  const low=Math.max(a,first),high=Math.min(b,first+DAY-1);
+  return low<=high?{left:percent(low-first),width:percent(high-low+1),continuedLeft:a<first,continuedRight:b>first+DAY-1}:null;
+ };
+ const dateLabel=n=>cgDateText(n);
+ const summarize=n=>{
+  const label=n.critical?'CRÍTICA':!n.included?'Excluida':n.duration===null?'Sin fechas':n.slack===null?'Por calcular':'Holgura '+cgDigits(n.slack);
+  const refs=showLinks?[]:n.predecessors.map(id=>"#"+id);
+  return (n.milestone?'Hito · ':'')+label+' · Avance '+Math.max(0,Math.min(100,Number(n.t.progress)||0))+'%'+(refs.length?' · Dep.: '+refs.join(', '):'')+(cgPlanningSummary(n)?' · '+cgPlanningSummary(n):'');
+ };
+ const weekNumber=n=>{const dt=new Date(n*CG_DAY_MS);return weekInfo(new Date(dt.getUTCFullYear(),dt.getUTCMonth(),dt.getUTCDate())).week};
+ const plans=showLinks?cgPrintRelations(sheets,cpm.all):null;
+ const pages=sheets.map((sheet,pageIndex)=>{
+   const {first:start,last:end,nodes,w,group,groups,periodCount}=sheet;
+   const plan=plans?.[pageIndex];
+   const plainChart=()=>{
+    const weeks=Array.from({length:4},(_,i)=>`<div class="cp-week ${i%2?'cp-light':'cp-shade'}">Sem-${esc(weekNumber(start+i*7))} <span>${dateLabel(start+i*7)} – ${dateLabel(start+i*7+6)}</span></div>`).join('');
+    const dates=Array.from({length:DAY},(_,i)=>{const day=start+i,todayFlag=day===today;
+     return `<div style="${typeof planIsWorkDay==='function'&&!planIsWorkDay(day)&&!todayFlag?'background:#e5e6e9':''}" class="cp-date ${Math.floor(i/7)%2?'cp-light':'cp-shade'} ${todayFlag?'cp-date-today':''}">${dateLabel(day).slice(0,2)}</div>`;
+    }).join('');
+    const bg=Array.from({length:DAY},(_,i)=>`<span class="cp-cell ${Math.floor(i/7)%2?'cp-light':'cp-shade'} ${i%7===0?'cp-boundary':''}"></span>`).join('');
+    const rows=nodes.map(n=>{
+     const a=n.included&&n.earlyStart!==null?n.earlyStart:(n.reference?.from??n.start),b=n.included&&n.earlyEnd!==null?n.earlyEnd:(n.reference?.to??n.end);
+     const rect=range(a,b,start);
+     const cls=n.critical?'cp-critical':!n.included?'cp-blocked':n.duration===null?'cp-undated':'cp-normal';
+     const progress=Math.max(0,Math.min(100,Number(n.t.progress)||0));
+     const tracks=cgRowTracks(n,14,28,thickness);
+     const barTop=(tracks.scheduleY-tracks.scheduleH/2)*100/28,barHeight=tracks.scheduleH*100/28;
+     const rectHTML=rect&&!n.milestone?`<div class="cp-bar ${n.delayStart!==null&&n.delayStart===b+1&&!rect.continuedRight?'cp-joined':''} ${cls} ${rect.continuedLeft?'cp-carry-in':''} ${rect.continuedRight?'cp-carry-out':''}" style="top:${barTop}%;height:${barHeight}%;left:${rect.left}%;width:${rect.width}%"><span class="cp-fill" style="width:${progress}%"></span></div>`:'';
+     const note=n.duration===null?'<span class="cp-nodate">Sin fechas válidas</span>':'';
+     const at=day=>(day-start)*28;
+     const overlays=cgDeadlineSVG(n,start,end,at,tracks)+cgPlanningSVG(n,start,end,at,14,28)
+      +(n.milestone?cgDiamondSVG(n,a,start,end,at,tracks.scheduleY,tracks.scheduleH,'#315878'):'')
+      +(rect&&!rect.continuedRight?cgPrintBarDot(n,at(Math.max(a,start)),at(Math.min(b,end)+1),tracks.scheduleY,tracks.scheduleH):'');
+     const delayTrack=overlays?`<svg viewBox="0 0 784 28" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;z-index:3">${overlays}</svg>`:'';
+     return `<div class="cp-row">
+      <div class="cp-label"><b>${cgWorkDot(cgWorkState(n.t))} ${esc(n.t.annex||n.id)} · #${n.id} · ${esc(cgCategory(n))}</b>
+        <span class="cp-name">${esc(cgPrintActivityName(n))}</span><small>${esc(summarize(n))}</small></div>
+      <div class="cp-track"><div class="cp-grid">${bg}</div>${rectHTML}${note}${delayTrack}</div></div>`;
+    }).join('')||'<div class="cp-empty">No hay actividades en este periodo con los filtros actuales.</div>';
+    return `<div class="cp-chart"><div class="cp-header"><div class="cp-caption">RUBRO · ANEXO · ACTIVIDAD · DEPENDENCIAS</div>
+     <div class="cp-calendar"><div class="cp-weeks">${weeks}</div><div class="cp-dates">${dates}</div></div></div><div class="cp-rows">${rows}</div></div>`;
+   };
+   const chart=plan?cgLinkedChart(sheet,plan,dimensions,true):plainChart();
+   const partial=groups>1?` · Grupo ${group+1} de ${groups}`:'';
+   const warning=cpm.cyclic?'Advertencia: hay dependencias circulares.':cpm.provisional?'Cálculo provisional: verifica fechas y dependencias.':'Ruta crítica calculada por CPM.';
+   return `<section class="cp-sheet${plan?' cp-with-links':''}">
+     <header class="cp-heading"><div><h1>DYDEM · Ruta crítica general</h1>
+       <p>${scopeLabel} · ${cgPrintCount(items.length,'actividad','actividades')} · ${dateLabel(start)} al ${dateLabel(end)}</p></div>
+       <aside>${esc(warning)}<br>Bloque ${w+1} de ${sheet.periods}${partial}</aside></header>
+     <div class="cp-metrics">Cálculo global · ${cpm.selected.length} actividades incluidas · ${cpm.all.length-cpm.selected.length} excluidas · ${cpm.criticalCount} críticas · ${cpm.links} dependencias válidas · Fin CPM: ${cpm.finish===null?'Sin calcular':dateLabel(cpm.finish)}</div>
+     ${chart}
+     <footer class="cp-footer"><div class="cp-footer-top"><div class="cp-legend"><span><i class="cp-key-crit"></i> Crítica (holgura 0)</span>
+       <span><i class="cp-key-normal"></i> Incluida</span>
+       <span><i class="cp-key-block"></i> Excluida</span>
+       <span><i class="cp-key-unknown"></i> Sin fechas</span><span>${cgDeadlineLegend}</span></div>
+       <span>${nodes.length} actividades de ${periodCount} en este periodo · Página __PAGE__ de __TOTAL__</span></div>
+       <p class="cp-reading-key">${cgPrintWorkKey}</p><p class="cp-reading-key"><b>Duración:</b> jornadas del calendario de la actividad. <b>Holgura:</b> margen sin retrasar el fin global calculado. <b>Crítica:</b> holgura 0; <b>no crítica:</b> holgura mayor que 0.</p>
+       <p class="cp-reading-key">${cgPlanLegend}. ${plan?cgPrintArrowKey:'Excluida = fuera del cálculo CPM. Dep. = predecesoras. Avance = porcentaje de obra.'}</p></footer>
+    </section>`;
+ });
+ const html=pages.map((html,i)=>html.replace('__PAGE__',String(i+1)).replace('__TOTAL__',String(pages.length))).join('');
+ const css=`
+ @page{size:A4 landscape;margin:7mm}
+ *{box-sizing:border-box;-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
+ html,body{margin:0!important;padding:0!important;font-family:Arial,Helvetica,sans-serif;color:#22344e;background:#fff!important}
+ .cp-sheet{width:${cgPrintWidthMm}mm;height:196mm;overflow:hidden;position:relative;page-break-inside:avoid;break-inside:avoid;background:white}
+ .cp-sheet:not(:last-child){page-break-after:always;break-after:page}
+ .cp-heading{height:18mm;display:flex;justify-content:space-between;align-items:flex-start;gap:5mm}
+ .cp-heading h1{font-size:15pt;margin:.5mm 0 1mm}.cp-heading p{font-size:9pt;margin:0}
+ .cp-heading aside{text-align:right;font-size:8pt;max-width:100mm;color:#536781;line-height:1.55}
+ .cp-metrics{height:9mm;border-bottom:.6px solid #9cacc0;font-size:8.5pt;color:#33557b;padding:2mm 0}
+ .cp-chart{margin-top:3mm;border:1px solid #b2c2d5;overflow:hidden}
+ .cp-header,.cp-row{display:grid;grid-template-columns:80mm minmax(0,1fr)}
+ .cp-header{height:17mm;border-bottom:1px solid #7c93b0}
+ .cp-caption{font-size:8.3pt;font-weight:700;background:#edf4fc;padding:5mm 2mm;border-right:1px solid #8ca0b9}
+ .cp-calendar{min-width:0}.cp-weeks{height:8mm;display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+ .cp-week{font-weight:700;font-size:8pt;padding:2mm 1mm;border-right:1px solid #859bb6;white-space:nowrap}
+ .cp-week span{float:right;color:#586b81;font-size:6pt}
+ .cp-dates{display:grid;grid-template-columns:repeat(28,minmax(0,1fr));height:9mm}
+ .cp-date{text-align:center;padding:2.2mm 0;font-size:6.7pt;border-right:.5px solid #bac8d6}
+ .cp-date-today{background:#70dbad!important}
+ .cp-rows{width:100%;position:relative}
+ .cp-with-links .cg-linked-chart{display:block;width:100%;height:auto;margin:4mm 0 0}
+ .cp-with-links .cp-footer{height:auto;bottom:1mm}
+ .cp-row{height:${dimensions.rowMm}mm;grid-template-rows:minmax(0,1fr);position:relative;break-inside:avoid}
+ .cp-row::after{content:"";position:absolute;inset:auto 0 0;border-bottom:.4px solid #cbd7e3}
+ .cp-label{overflow:hidden;background:#fafcff;display:flex;flex-direction:column;justify-content:center;padding:0 1.2mm;border-right:1px solid #acbbcd}
+ .cp-label b{font-size:7.3pt;line-height:1.12;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+ .cp-label .cp-name{font-size:7.1pt;line-height:1.15;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+ .cp-label .cg-work-dot{display:inline-block;width:calc(1.8mm + 5px);height:calc(1.8mm + 5px);border-radius:50%;background:var(--work-color);vertical-align:middle}
+ .cp-label small{font-size:5.8pt;color:#6d7889;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .cp-track{position:relative;overflow:hidden}.cp-grid{position:absolute;inset:0;display:grid;grid-template-columns:repeat(28,minmax(0,1fr))}
+ .cp-cell{border-right:.4px solid #b3bfd0}.cp-boundary{border-left:.7px solid #879bb5}
+ .cp-shade{background:#daebfc}.cp-light{background:#fff}
+ .cp-bar{position:absolute;z-index:2;top:1.5mm;bottom:1.5mm;min-width:0;border-radius:1mm;border:1.1pt solid #448ac7;background:#9fccf5;overflow:hidden}
+ .cp-bar.cp-joined{border-top-right-radius:0;border-bottom-right-radius:0}
+ .cp-bar.cp-critical{background:#f5a7a7;border-color:#bb2c3b}
+ .cp-bar.cp-blocked{background:#d4d9df;border-color:#89929d;border-style:dashed}
+ .cp-bar.cp-undated{background:#f3e5c5;border-color:#d4a851}
+ .cp-carry-in{border-left:0;border-top-left-radius:0;border-bottom-left-radius:0}
+ .cp-carry-out{border-right:0;border-top-right-radius:0;border-bottom-right-radius:0}
+ .cp-fill{position:absolute;bottom:0;left:0;top:65%;background:rgba(30,79,127,.35)}
+ .cp-critical .cp-fill{background:rgba(170,32,48,.4)}
+ .cp-nodate{font-size:7pt;color:#737f8e;position:absolute;top:2.2mm;left:2mm}
+ .cp-empty{padding:8mm;text-align:center;color:#65778d;font-size:9pt}
+ .cp-footer{position:absolute;bottom:1mm;left:0;right:0;height:auto;font-size:7pt;color:#52667e}
+ .cp-footer-top{display:flex;justify-content:space-between;gap:4mm;align-items:center;line-height:1.25}
+ .cp-footer-top>span{white-space:nowrap}.cp-legend{display:flex;gap:3mm;flex-wrap:wrap}
+ .cp-reading-key{margin:1.3mm 0 0;font-size:7.2pt;line-height:1.25}
+ .cp-legend span{white-space:nowrap}.cp-legend i{display:inline-block;vertical-align:middle;width:3mm;height:1.5mm;border:1px solid #7793b3;margin-right:.8mm}
+ .cp-key-crit{background:#f5a7a7;border-color:#bb2c3b!important}.cp-key-normal{background:#9fccf5}
+ .cp-key-block{background:#d4d9df;border-style:dashed!important}.cp-key-unknown{background:#f3e5c5}
  `;
+ printWindow('DYDEM · Ruta crítica general · Gantt',html,css,true);
+}
 
+function printCriticalOverview({result,items,scopeLabel,showLinks,first,last,sheets:pageRows}){
+ const startOf=n=>n.earlyStart??n.reference?.from??n.start;
+ const endOf=n=>n.earlyEnd??n.reference?.to??n.end;
+ const pages=pageRows.length,days=last-first+1;
+ const left=748,width=652,chartX=day=>left+(day-first)*width/days;
+ const measure=document.createElement('canvas').getContext('2d');
+ function label(x,y,value,size,space,bold=false){
+  const str=String(value);
+  measure.font=(bold?'bold ':'')+size+'px Arial';
+  const fit=measure.measureText(str).width>space?` textLength="${space}" lengthAdjust="spacingAndGlyphs"`:'';
+  return `<text x="${x}" y="${y}" font-size="${size}" font-weight="${bold?'bold':'normal'}"${fit}>${esc(str)}</text>`;
+ }
+ const weekBands=cgWeekBands(first,last);
+ const ticks=[];
+ const stride=Math.max(7,Math.ceil(days/12/7)*7);
+ const monday=first+(8-new Date(first*CG_DAY_MS).getUTCDay())%7;
+ for(let day=monday;day<=last;day+=stride)ticks.push(day);
+ const titleX=224;
+ const dimensions=cgPrintDimensions(pageRows,items,false),unitsPerMm=1400/cgPrintWidthMm;
+ const rowHeight=dimensions.rowMm*unitsPerMm,barHeight=dimensions.barMm*unitsPerMm;
+ const font=Math.min(14,rowHeight*.72);
+ const plans=showLinks?cgPrintRelations(pageRows,result.all):null;
+ const sheets=pageRows.map((page,i)=>{
+  const {begin,end,nodes:rows}=page,plan=plans?.[i];
+  const plainChart=()=>{
+   const height=42+rows.length*rowHeight;
+   const weekHeader=weekBands.map((w,index)=>{
+    const x=chartX(w.start),span=chartX(w.end+1)-x;
+    const caption=span>=48?'Sem. '+w.week:'S'+w.week;
+    return `<rect x="${x}" y="0" width="${span}" height="15" fill="${index%2?'#f1f5f9':'#deebf7'}"/>`+
+     label(x+Math.min(2,span*.08),12,caption,11,span*.88,true);
+   }).join('');
+   const grid=ticks.map(d=>`<line x1="${chartX(d)}" x2="${chartX(d)}" y1="25" y2="${height}" stroke="#cad5e1"/>`+
+    (chartX(d)<1364?label(chartX(d)+2,30,cgDateText(d),12,40):'')).join('');
+   const body=rows.map((n,j)=>{
+    const y=36+j*rowHeight,baseline=y+rowHeight*.72;
+    const a=startOf(n),b=endOf(n),valid=a!==null&&b!==null&&b>=a;
+    const color=!n.included?'#718096':n.critical?'#ab2639':'#357cb4';
+    const tracks=cgRowTracks(n,y+rowHeight*.5,rowHeight,barHeight);
+    const visible=valid&&b>=first&&a<=last;
+    const x1=visible?chartX(Math.max(first,a)):0,x2=visible?chartX(Math.min(last,b)+1):0;
+    let bar='';
+    if(!valid)bar=label(left+5,baseline,'Sin fechas válidas',font,width);
+    else if(visible)bar=n.milestone?cgDiamondSVG(n,a,first,last,chartX,tracks.scheduleY,tracks.scheduleH,color):
+     `<rect data-bar="${n.id}" x="${x1}" y="${tracks.scheduleY-tracks.scheduleH/2}" width="${x2-x1}" height="${tracks.scheduleH}" fill="${color}"/>`;
+    const boundary=(j===0||cgCategory(rows[j-1])!==cgCategory(n));
+    return `<g data-activity="${n.id}">${boundary?`<line x1="0" x2="1400" y1="${y}" y2="${y}" stroke="#587593" stroke-width="1.5"/>`:'' }<line x1="0" x2="1400" y1="${y+rowHeight}" y2="${y+rowHeight}" stroke="#dce3e9"/>`+
+     label(1,baseline,n.id,font,32)+label(36,baseline,cgCategory(n),font,183)+
+     cgPrintWorkDot(n,titleX+4,y+rowHeight*.5,Math.min(6.5,rowHeight*.36))+
+     label(titleX+12,baseline,(n.t.annex||n.id)+' · '+activityFocus.progress(n.t)+'% · '+(n.milestone?'◆ ':'')+cgPrintActivityName(n)+(cgPlanningSummary(n)?' · '+cgPlanningSummary(n):''),font,579-titleX)+label(598,baseline,n.predecessors.join(', ')||'—',font,144)+bar+cgDeadlineSVG(n,first,last,chartX,tracks)+cgPlanningSVG(n,first,last,chartX,y+rowHeight*.5,rowHeight)+(visible&&b<=last?cgPrintBarDot(n,x1,x2,tracks.scheduleY,tracks.scheduleH):'')+'</g>';
+   }).join('');
+   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 ${cgOverviewHeightMm*unitsPerMm}" preserveAspectRatio="xMinYMin meet">
+    ${label(1,17,'ID',13,32,true)}${label(36,17,'Rubro',13,183,true)}${label(titleX,17,'Actividad',13,591-titleX,true)}${label(598,17,'Predecesoras (ID)',13,145,true)}${weekHeader}${grid}${body}</svg>`;
+  };
+  const chart=plan?cgLinkedChart(page,plan,dimensions,false):plainChart();
+  return `<section><header><h1>DYDEM · Ruta crítica general</h1><b>Hoja ${i+1} de ${pages}</b></header>
+   <p>${scopeLabel} · ${cgISO(first)} – ${cgISO(last)} · Actividades ${begin+1} a ${end} de ${items.length} · ${result.cyclic?'Dependencias circulares':result.provisional?'Cálculo provisional':'Fechas calculadas por CPM'}</p>
+   ${chart}
+   <footer>${cgPrintWorkKey}<br><b style="color:#ab2639">■ Crítica</b>　<b style="color:#357cb4">■ Incluida</b>　<b style="color:#718096">■ Excluida</b> · ${cgDeadlineLegend} · ${cgPlanLegend} · ${plan?cgPrintArrowKey:'Las predecesoras se identifican por su ID en cualquier hoja.'}</footer></section>`;
+ }).join('');
+ printWindow('DYDEM · Gantt panorámico',sheets,`@page{size:A4 landscape;margin:7mm}
+ *{box-sizing:border-box;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+ body{margin:0;font-family:Arial,sans-serif;background:white}section{width:${cgPrintWidthMm}mm;height:195mm;display:flex;flex-direction:column;break-inside:avoid}
+ section+section{break-before:page;page-break-before:always}header{display:flex;justify-content:space-between;align-items:center}
+ h1{font-size:14pt;margin:0}p,footer{font-size:8pt;margin:1.5mm 0}svg{width:100%;height:${cgOverviewHeightMm}mm;flex:none;display:block}footer{margin-top:auto}`,true);
+}
 function cgRefreshPrintPlan(){
  const plan=cgPrintPlan(computeCriticalCPM(criticalActivities,criticalConfiguration));
  cgUpdatePrintSummary(plan);

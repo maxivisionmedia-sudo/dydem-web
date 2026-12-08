@@ -2417,23 +2417,17 @@ $('save').onclick=()=>save();
 $('backup').onclick=()=>{if(!isAdmin())return;let blob=new Blob([JSON.stringify({obra:'DYDEM',rubro:categoryName(),version:5,exportedAt:new Date().toISOString(),tasks},null,2)],{type:'application/json'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='respaldo_dydem_'+categoryName().toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,30)+'_'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
 $('import').onclick=()=>{if(isAdmin())$('importfile').click()};
 $('importfile').onchange=async e=>{if(!isAdmin())return;try{let data=JSON.parse(await e.target.files[0].text());if(!Array.isArray(data.tasks))throw Error('Archivo inválido');if(!confirm('La importación inicial solo se permite cuando la base de datos está vacía. Los archivos adjuntos no se transfieren en el JSON y deberán subirse de nuevo. ¿Continuar?'))return;syncState('Importando…',false,true);const {data:response,error}=await cloud.rpc('import_initial_activities',{p_activities:data.tasks.map(migrate)});if(error)throw error;collapsedActivities.clear();await reloadActivities(true);tasks.forEach(t=>collapsedActivities.add(String(t.id)));persistCollapsed();render();alert('Importadas '+response+' actividades. Recuerda volver a subir los anexos originales.')}catch(err){syncState('Error de importación',true);alert('Error al importar: '+messageError(err))}e.target.value=''};
-function printWindow(title,content,css,landscape=false,internalLinks=false){
+function printWindow(title,content,css,landscape=false){
  const w=window.open('','_blank');
  if(!w){alert('Permite ventanas emergentes para exportar el PDF.');return}
  const page=landscape?'A4 landscape':'A4 portrait';
- const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(title)}</title><style>
+ w.document.open();
+ w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(title)}</title><style>
  *{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#18243b;margin:0;font-size:11px}
  @page{size:${page};margin:9mm}
  ${css}
- </style></head><body>${content}<script>window.onload=()=>setTimeout(()=>window.print(),500);<\/script></body></html>`;
- if(internalLinks){
-  // An independent document URL keeps fragment links inside the exported PDF.
-  const url=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
-  w.location.replace(url);
-  const release=setInterval(()=>{if(w.closed){clearInterval(release);URL.revokeObjectURL(url)}},2000);
- }else{
-  w.document.open();w.document.write(html);w.document.close();
- }
+ </style></head><body>${content}<script>window.onload=()=>setTimeout(()=>window.print(),500);<\/script></body></html>`);
+ w.document.close();
 }
 function pdf(){
  const wi=weekInfo(),tr=(k,v)=>`<tr><th>${esc(k)}</th><td>${esc(v??'—')}</td></tr>`;
