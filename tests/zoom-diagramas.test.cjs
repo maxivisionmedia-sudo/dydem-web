@@ -6,17 +6,19 @@ const vm=require('node:vm');
 const source=fs.readFileSync(path.join(__dirname,'../dydem-zoom.js'),'utf8');
 const day=iso=>Date.parse(iso+'T00:00:00Z')/86400000;
 
-function chart(width,level){
+function chart(width,level,id='timeline',first=day('2026-12-28'),pin=null){
  const storage=new Map(),input={setAttribute(){}},buttons=[{},{},{}],output={};
- const controls={dataset:{zoomControls:'timeline'},querySelectorAll:()=>buttons,querySelector:s=>s==='input'?input:output};
+ const host={clientWidth:width,addEventListener(){}};
+ if(pin!==null)storage.set('dydem-zoom-v1:prueba:'+id+':column',String(pin));
+ const controls={dataset:{zoomControls:id},querySelectorAll:()=>buttons,querySelector:s=>s==='input'?input:output};
  const context=vm.createContext({
-  currentAccount:{id:'prueba'},document:{querySelectorAll:()=>[controls],getElementById:()=>({clientWidth:width})},
+  currentAccount:{id:'prueba'},document:{querySelectorAll:()=>[controls],getElementById:()=>host},
   window:{innerWidth:width},storeGet:key=>storage.get(key)??null,storeSet:(key,v)=>storage.set(key,v),
   requestAnimationFrame:()=>1,planIsWorkDay:()=>true,
   weekInfo:()=>({week:53,year:2026}),weekMonthLabel:()=>'dic 2026 – ene 2027'
  });
  vm.runInContext(source+';this.zoom=diagramZoom',context);
- const layout=n=>context.zoom.layout('timeline',day('2026-12-28'),n);
+ const layout=n=>context.zoom.layout(id,first,n);
  layout(7);input.valueAsNumber=level;input.oninput();
  return {layout,output,zoom:context.zoom};
 }
@@ -52,4 +54,26 @@ test('Los límites de mes, año y semana ocupan el mismo intervalo que las barra
    assert(Math.abs(pixels-s.total*s.unit)<.001);
   }
  }
+});
+
+test('El Gantt conserva las semanas programadas al alejar, acercar o ajustar la columna',()=>{
+ const first=day('2026-10-19'),last=day('2027-02-14'),days=last-first+1;
+ for(const width of [375,1256,1920])for(const pin of [null,72,480])for(const level of [0,10,25,50,75,100]){
+  const {layout,zoom}=chart(width,level,'critical-gantt',first,pin);
+  const s=layout(days);
+  assert.equal(s.first+s.total-1,last);
+  const header=zoom.header(s,first);
+  assert.doesNotMatch(header,/title="(?:mar|abr|may|jun|jul|ago|sep|oct|nov|dic) 2027"|title="2027-(?:0[3-9]|1[0-2])-/);
+  if(level===0)assert(Math.abs(s.pin+s.unit*s.total-width)<.001);
+  // A real later date stays visible, including after the December–January boundary.
+  const later=day('2027-10-24');
+  assert.equal(layout(later-first+1).total,later-first+1);
+ }
+});
+
+test('Una semana en un monitor ancho admite más zoom sin inventar fechas',()=>{
+ const levels=[0,10,25,50,75,100];
+ const scales=levels.map(level=>chart(1920,level,'critical-gantt').layout(7));
+ assert(scales.every(s=>s.total===7));
+ for(let i=1;i<scales.length;i++)assert(scales[i].unit>scales[i-1].unit);
 });

@@ -20,9 +20,12 @@ const diagramZoom=(()=>{
   const autoPin=Math.round(small?(gantt?120:94)+k*32:gantt?146+k*201:112+k*84);
   const pin=gantt?limitPin(chart.pin??autoPin,width):autoPin;
   const available=Math.max(64,width-pin);
-  const fit=Math.min(3,available/days),base=30;
+  const fitUnit=available/days;
+  const fit=gantt?fitUnit:Math.min(3,fitUnit);
+  const base=gantt?Math.max(30,fit*2):30;
   const wanted=level<=50?fit+(base-fit)*(level/50)**1.7:base*4**((level-50)/50);
-  const total=Math.max(days,Math.floor(available/wanted/7)*7);
+  // In the Gantt the schedule sets the bounds. Fit the width by scaling its days.
+  const total=gantt?days:Math.max(days,Math.floor(available/wanted/7)*7);
   const unit=Math.max(wanted,available/total);
   const row=Math.round((gantt?32:29)+k*(gantt?55:49));
   const scale={first,total,unit,pin,row,level,manualPin:gantt&&chart.pin!==null,maxPin:maxPin(width),overview:unit<17};
