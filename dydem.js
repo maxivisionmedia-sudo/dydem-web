@@ -1176,8 +1176,9 @@ function proposalHistory(t,due){
  return `<section class="proposal-history" data-proposal-history="${t.id}" data-dates="${proposalKey(due)}">
   <h4>Propuestas por retraso</h4><ul><li><span><strong>Propuesta 1 · Original</strong> ${activityFocus.periodText(activityFocus.periods(due)[0])}</span></li>${rows}</ul>${due.proposals.length>1?'<button type="button" class="btn secondary proposal-remove" data-proposal-action="clear">Eliminar todas las propuestas por retraso</button>':''}</section>`;
 }
-function proposalDateInputs(start,date,previous,minimum=''){
- const min=activityFocus.firstProposalDate();
+function proposalDateInputs(start,date,previous,minimum='',free=false){
+ const min=free?'':activityFocus.firstProposalDate();
+ if(free)minimum='';
  const earliest=(v)=>v&&v<min?v:min;
  return `<div class="row"><div class="field"><label>Inicio propuesto<input type="date" name="proposalStart" min="${[minimum,earliest(previous?.start)].sort().at(-1)}" value="${start||''}" ${previous&&!previous.start?'':'required'}></label></div>
  <div class="field"><label>Fin propuesto<input type="date" name="proposal" min="${earliest(previous?.date)}" value="${date||''}" required></label></div></div>`;
@@ -1195,7 +1196,7 @@ function proposalHistoryClick(event){
  const ref=record.data.annex||String(id);
  if(action==='edit'){
   modal('Editar propuesta '+n+' · '+ref,'Ajusta el intervalo de esta propuesta.',
-   proposalDateInputs(dates[n-2].start,dates[n-2].date,dates[n-2],fsMinimum(record.data)),
+   proposalDateInputs(dates[n-2].start,dates[n-2].date,dates[n-2],fsMinimum(record.data),freeDateEditing('critical-gantt')),
    {type:'proposal-date',id,number:n,gantt:!!box.closest('#critical-config-panel'),history:box.dataset.dates});
   $('modal-form').querySelector('[name=proposalStart]').focus();return;
  }
@@ -1208,7 +1209,7 @@ function proposalHistoryClick(event){
   if(!confirm(message+(n<dates.length+1?' Las siguientes se renumerarán.':'')))return;
   dates.splice(n-2,1);
  }else return;
- return persistScheduleFields(record,activityFocus.historyFields(dates),action==='clear'?'Propuestas por retraso eliminadas':'Propuesta '+n+' eliminada',box.closest('#critical-config-panel')?'critical-gantt':'proposal');
+ return persistScheduleFields(record,activityFocus.historyFields(dates,record.data),action==='clear'?'Propuestas por retraso eliminadas':'Propuesta '+n+' eliminada',box.closest('#critical-config-panel')?'critical-gantt':'proposal');
 }
 async function saveEditedProposal(action,start,date){
  if(!isAdmin())return false;
@@ -1220,9 +1221,10 @@ async function saveEditedProposal(action,start,date){
  const attempt=start+','+date;
  if(dates[i]?.date===date&&(dates[i].start||'')===start&&(action.history===proposalKey(due)||action.attempt===attempt))return true;
  if(action.history!==proposalKey(due))throw Error('Las propuestas cambiaron. Cierra y vuelve a abrir la que deseas editar.');
- const period={start,date},error=activityFocus.validatePeriod(period,dates[i])||fsStartError(record.data,start||record.data.start);if(error)throw Error(error);
+ const free=action.gantt&&freeDateEditing('critical-gantt');
+ const period={start,date,...(free?{free:true}:{})},error=activityFocus.validatePeriod(period,dates[i],free?'':undefined)||(!free&&fsStartError(record.data,start||record.data.start));if(error)throw Error(error);
  action.attempt=attempt;dates[i]=period;
- return persistScheduleFields(record,activityFocus.historyFields(dates),'Propuesta '+action.number+' actualizada','proposal-date');
+ return persistScheduleFields(record,activityFocus.historyFields(dates,record.data),'Propuesta '+action.number+' actualizada','proposal-date');
 }
 function revisedEndField(t){
  const due=activityFocus.deadline(t);
@@ -1296,7 +1298,7 @@ async function persistScheduleFields(record,fields,success,place='proposal',onEr
     const keys=['start','end','revisedEnd','additionalEnds','proposalStarts'];
     if(Object.keys(fields).every(k=>JSON.stringify(latest.data[k])===JSON.stringify(fields[k]))){note('saved',success);scheduleCloudRefresh();return}
     if(fields.fieldPlan)keys.push('fieldPlan');
-    if(Object.hasOwn(fields,'ganttDateBase'))keys.push('ganttDateBase','fieldPlan');
+    if(Object.hasOwn(fields,'freeProposalDates'))keys.push('freeProposalDates');
     if(keys.some(k=>JSON.stringify(latest.data[k])!==JSON.stringify(record.data[k]))){
      note('error','Otra persona modificó las fechas. Revisa el plazo vigente antes de ajustarlo.');return;
     }

@@ -27,12 +27,13 @@
   const original=validDate(t.end)?t.end:'';
   const proposals=[];
   let current=original;
-  if(original&&validDate(t.revisedEnd)&&t.revisedEnd>original){
+  if(original&&validDate(t.revisedEnd)){
    for(const date of [t.revisedEnd,...(Array.isArray(t.additionalEnds)?t.additionalEnds:[])]){
     // Proposal numbers follow registration order. An administrator can correct an older target.
-    if(!validDate(date)||date<=original)break;
-    const start=t.proposalStarts?.[proposals.length];
-    proposals.push({number:proposals.length+2,date,...(validDate(start)&&start<=date?{start}:{})});
+    const i=proposals.length,start=t.proposalStarts?.[i],tag=t.freeProposalDates?.[i];
+    const free=validDate(start)&&start<=date&&Array.isArray(tag)&&tag[0]===start&&tag[1]===date;
+    if(!validDate(date)||!free&&date<=original)break;
+    proposals.push({number:proposals.length+2,date,...(free?{free:true}:{}),...(validDate(start)&&start<=date?{start}:{})});
     current=date;
    }
   }
@@ -45,9 +46,10 @@
   const days=until?(Date.parse(until+'T00:00:00Z')-Date.parse(original+'T00:00:00Z'))/86400000:0;
   return {waiting,originalStart:validDate(t.start)?t.start:'',currentStart:proposals.at(-1)?.start||(validDate(t.start)?t.start:''),original,revised,current,proposals,canAppend:overdue&&current<today,actual,overdue,until,days};
  }
- function historyFields(proposals){
+ function historyFields(proposals,previous){
   const dates=proposals.map(p=>p.date);
-  return {revisedEnd:dates[0],additionalEnds:dates.length>1?dates.slice(1):undefined,
+  const tagged=proposals.some(p=>p.free);
+  return {...(tagged||previous?.freeProposalDates?{freeProposalDates:tagged?proposals.map(p=>p.free?[p.start,p.date]:null):undefined}:{}),revisedEnd:dates[0],additionalEnds:dates.length>1?dates.slice(1):undefined,
    proposalStarts:proposals.some(p=>p.start)?proposals.map(p=>p.start||null):undefined};
  }
  function periods(due){
@@ -55,6 +57,25 @@
  }
  // Use inclusive calendar days. A newer proposal takes over on its recorded start.
  function proposalSegments(periods,delayUntil){
+  // A backdated revision may precede an older interval. Keep every uncovered day
+  // and give the most recently registered proposal priority where intervals overlap.
+  if(periods.some(p=>p.free)&&periods.some((p,i)=>i&&((p.startDay??p.day)<(periods[i-1].startDay??periods[i-1].day)||p.day<periods[i-1].day))){
+   const spans=periods.map((p,i)=>({period:p,start:p.startDay??p.day,end:p.day,
+    kind:i===0?'original':i===periods.length-1?'current':'previous'})).filter(p=>Number.isFinite(p.start)&&Number.isFinite(p.end));
+   const delayStart=periods[0].day+1;
+   const cuts=new Set(spans.flatMap(p=>[p.start,p.end+1]));
+   if(Number.isFinite(delayUntil)&&delayUntil>=delayStart){cuts.add(delayStart);cuts.add(delayUntil+1)}
+   const days=[...cuts].sort((a,b)=>a-b),result=[];
+   for(let i=1;i<days.length;i++){
+    const start=days[i-1],end=days[i]-1;
+    const owner=spans.findLast(p=>p.start<=start&&end<=p.end);
+    if(!owner&&(start<delayStart||!Number.isFinite(delayUntil)||end>delayUntil))continue;
+    const kind=owner?.kind||'delay',last=result.at(-1);
+    if(last&&last.kind===kind&&last.period===owner?.period&&last.end+1===start)last.end=end;
+    else result.push({...owner,kind,start,end});
+   }
+   return result;
+  }
   const proposals=[];
   let nextStart=Infinity;
   for(let i=periods.length-1;i>=0;i--){
@@ -94,9 +115,11 @@
   return (p.start?format(p.start):'Inicio sin registrar')+' – '+format(p.date);
  }
  function validatePeriod(p,previous,minimum=firstProposalDate()){
-  if(!validDate(p.date)||p.date!==(previous?.date||'')&&p.date<minimum)return 'Elige una fecha de fin a partir de hoy.';
+  if(!validDate(p.date))return 'Indica una fecha de fin válida.';
+  if(p.date!==(previous?.date||'')&&p.date<minimum)return 'Elige una fecha de fin a partir de hoy.';
   if(!p.start&&previous&&!previous.start)return '';
-  if(!validDate(p.start)||p.start!==previous?.start&&p.start<minimum)return 'Elige una fecha de inicio a partir de hoy.';
+  if(!validDate(p.start))return 'Indica una fecha de inicio válida.';
+  if(p.start!==previous?.start&&p.start<minimum)return 'Elige una fecha de inicio a partir de hoy.';
   return p.start>p.date?'El fin debe ser igual o posterior al inicio.':'';
  }
  const overdue=(t,today=todayISO())=>deadline(t,today).overdue;

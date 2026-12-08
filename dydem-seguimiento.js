@@ -23,7 +23,7 @@ function buildDependencyIndex(){
  dependencyIndex=result;
 }
 function readinessText(t){
- if(activityFocus.progress(t)>0||activityFocus.workDone(t)||activityFocus.finished(t)||activityFocus.deadline(t).actual)return '';
+ if(n.due.proposals.at(-1)?.free||activityFocus.progress(t)>0||activityFocus.workDone(t)||activityFocus.finished(t)||activityFocus.deadline(t).actual)return '';
  if(configuredLinks===null)return 'Dependencias pendientes de verificar';
  const ids=dependencyIndex.get(Number(t.id))||new Set();
  const waiting=[];let missing=configuredLinks[t.id]?.unavailable||false;
@@ -182,7 +182,7 @@ function flexibleDatePreview(rows,baseline,id,fields){
    for(const child of ready){
     pending.delete(child);
     const n=previous.get(child),t=n.t;
-    if(activityFocus.progress(t)>0||activityFocus.workDone(t)||activityFocus.finished(t)||t.workCompletedDate)continue;
+    if(n.due.proposals.at(-1)?.free||activityFocus.progress(t)>0||activityFocus.workDone(t)||activityFocus.finished(t)||t.workCompletedDate)continue;
     const duration=n.milestone?1:Math.max(1,workCount(n.start,n.end,n.natural));
     const release=changes=>{
      const days=parents.get(child).map(p=>{
@@ -251,7 +251,7 @@ function scheduleImpact(rows,configuration,id,fields,baseline=computeCriticalCPM
 let pendingImpact=null;
 function refreshImpactDialog(p){
  $('impact-name').textContent=activityRef(p.record.data);
- $('impact-dates').textContent=p.proposal?p.label+' · '+shortDate(p.fields.proposalStarts.at(-1))+' – '+shortDate(p.proposalEnd):p.label+' · '+shortDate(p.before)+' → '+shortDate(p.after);
+ $('impact-dates').textContent=p.free?p.label+' · '+activityFocus.periodText({start:p.fields.proposalStarts.at(-1),date:p.fields.additionalEnds?.at(-1)||p.fields.revisedEnd}):p.proposal?p.label+' · '+shortDate(p.fields.proposalStarts.at(-1))+' – '+shortDate(p.proposalEnd):p.label+' · '+shortDate(p.before)+' → '+shortDate(p.after);
  const moved=p.impact.flexible||[];
  $('impact-flex').hidden=!moved.length;
  $('impact-flex-count').textContent=moved.length+(moved.length===1?' sucesora ajustará sus fechas vigentes':' sucesoras ajustarán sus fechas vigentes');
@@ -261,16 +261,16 @@ function refreshImpactDialog(p){
  $('impact-affected').hidden=p.impact.names.length===0;
 }
 function showImpactDialog(d,fields,label,impact){
- pendingImpact={host:d.host,edge:d.edge,proposal:d.due.canAppend,proposalEnd:d.due.canAppend?(fields.additionalEnds?.at(-1)||fields.revisedEnd):'',interval:d.interval,due:d.due,record:d.record,fields,label,before:resizeISO(d.base),after:resizeISO(d.target),impact,account:currentAccount};
+ pendingImpact={free:!!d.free,host:d.host,edge:d.edge,proposal:d.due.canAppend,proposalEnd:d.due.canAppend?(fields.additionalEnds?.at(-1)||fields.revisedEnd):'',interval:d.interval,due:d.due,record:d.record,fields,label,before:resizeISO(d.base),after:resizeISO(d.target),impact,account:currentAccount};
  const input=$('impact-start');$('impact-start-field').hidden=!pendingImpact.proposal;
- if(pendingImpact.proposal){input.min=fsMinimum(d.record.data,activityFocus.firstProposalDate());input.max=pendingImpact.proposalEnd;input.value=fields.proposalStarts.at(-1)}
+ if(pendingImpact.proposal){input.min=d.free?'':fsMinimum(d.record.data,activityFocus.firstProposalDate());input.max=pendingImpact.proposalEnd;input.value=fields.proposalStarts.at(-1)}
  refreshImpactDialog(pendingImpact);$('impact-affected').open=false;$('impact-accept').textContent=pendingImpact.proposal?label+' para el '+shortDate(pendingImpact.proposalEnd):'Guardar ajuste';$('impact-note').textContent='';$('impact-accept').disabled=false;$('impact-dialog').showModal();
 }
 function initImpactUI(){
  const dialog=$('impact-dialog'),accept=$('impact-accept');
  $('impact-start').oninput=()=>{
   const p=pendingImpact,input=$('impact-start');if(!p?.proposal)return;
-  const period={start:input.value,date:p.proposalEnd},error=activityFocus.validatePeriod(period)||fsStartError(p.record.data,period.start);
+  const period={start:input.value,date:p.proposalEnd,...(p.free?{free:true}:{})},error=activityFocus.validatePeriod(period,null,p.free?'':undefined)||(!p.free&&fsStartError(p.record.data,period.start));
   accept.disabled=!!error;$('impact-note').textContent=error;if(error)return;
   p.fields=activityFocus.historyFields([...activityFocus.deadline(p.record.data).proposals,period]);
   p.impact=previewDateImpact({host:p.host,record:p.record},p.fields);refreshImpactDialog(p);
@@ -288,11 +288,11 @@ function initImpactUI(){
    const due=record&&activityFocus.deadline(record.data);
    if(!record||record.revision!==p.record.revision||!dateResizeAllowed(record.data,due)||due.canAppend!==p.proposal||
       p.interval&&!sameEditInterval(p.interval,diagramDateInterval(p.host.id,{...record.data,id:record.id},due))||
-      p.proposal&&(p.proposalEnd<activityFocus.firstProposalDate()||p.fields.proposalStarts.at(-1)<activityFocus.firstProposalDate())){
+      p.free&&!editingFreeProposal(p.host.id,due)||!p.free&&p.proposal&&(p.proposalEnd<activityFocus.firstProposalDate()||p.fields.proposalStarts.at(-1)<activityFocus.firstProposalDate())){
     $('impact-note').textContent='La actividad cambió. Cancela y vuelve a ajustar la barra.';return;
    }
    const start=p.fields.start||p.fields.proposalStarts?.at(-1)||due.currentStart;
-   const error=fsStartError(record.data,start);if(error){$('impact-note').textContent=error;return}
+   const error=p.free?activityFocus.validatePeriod({start,date:p.fields.additionalEnds?.at(-1)||p.fields.revisedEnd},null,''):fsStartError(record.data,start);if(error){$('impact-note').textContent=error;return}
    const fresh=previewDateImpact({...p,record},p.fields);
    if(fresh.editError){$('impact-note').textContent=fresh.editError;return}
    if(JSON.stringify(fresh)!==JSON.stringify(p.impact)){

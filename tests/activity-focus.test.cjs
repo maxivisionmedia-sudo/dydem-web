@@ -81,3 +81,9 @@ test('La barra intercala propuestas y retrasos, sin duplicar días ni modificar 
  assert.deepEqual(segments([p(1,1,4),p(2,null,12)],7),[['original',1,4],['delay',5,7],['current',12,12]]);
  assert.deepEqual(segments([p(1,1,4),p(2,12,15)],7),[['original',1,4],['delay',5,7],['current',12,15]]);
 });
+
+test('Una propuesta libre anterior a la original conserva ambos intervalos y el retraso',()=>{
+ const periods=[{number:1,startDay:10,day:15},{number:2,startDay:2,day:5,free:true}];
+ const segments=focus.proposalSegments(periods,20);
+ assert.deepEqual(segments.map(({kind,start,end})=>[kind,start,end]),[['current',2,5],['original',10,15],['delay',16,20]]);
+});
