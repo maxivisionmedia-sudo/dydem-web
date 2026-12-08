@@ -89,6 +89,65 @@ function checkWaitingHandles(){
  vm.runInContext('displayedCriticalPlan=computeCriticalCPM(criticalActivities,criticalConfiguration)',c);
 }
 
+function checkFreeDates(){
+ const gantt=el('critical-gantt');
+ const original=t(61,-20,-18,{revisedEnd:after(-10),proposalStarts:[after(-12)]});
+ const child=t(62,-8,-6,{after:61}),grandchild=t(63,-5,-4,{after:62});
+ const milestone=t(64,0,0,{fieldPlan:{milestone:true}}),undated={id:65,title:'Sin fechas'};
+ const sample=[original,child,grandchild,milestone,undated].map(data=>({id:data.id,data,revision:1}));
+ const registered=JSON.stringify(sample.map(row=>row.data));
+ c.criticalActivities=sample;c.ganttFreeDates=true;
+ function reload(){
+  vm.runInContext('displayedCriticalPlan=computeCriticalCPM(criticalActivities,criticalConfiguration)',c);
+  actualFocus.setReferences(c.displayedCriticalPlan.references,today);
+ }
+ function setBase(id,start,end,edge='end'){
+  c.openDatePicker(gantt,id,edge);
+  assert.equal(el('diagram-picker').open,true);assert.equal(el('diagram-picker-date').min,'');
+  el('diagram-picker-date').value=start;el('diagram-free-end').value=end;
+  el('diagram-picker-date').handlers.input();el('diagram-free-end').handlers.input();
+  const sent=actions.length;
+  el('diagram-picker-form').onsubmit({preventDefault(){}});
+  if(end<start&&id!==64){assert.equal(actions.length,sent);return}
+  assert.equal(actions.length,sent+1);
+  const [record,fields,,host]=actions.at(-1);
+  assert.equal(host,gantt.id);assert.deepEqual(Object.keys(fields),['ganttDateBase']);
+  assert.equal(record.id,id);
+  Object.assign(sample.find(row=>row.id===id).data,JSON.parse(JSON.stringify(fields)));
+  reload();
+ }
+ reload();setBase(61,after(5),after(7));
+ // Unedited descendants keep their previous gap and duration throughout the chain.
+ assert.equal(c.cgISO(c.displayedCriticalPlan.byId.get(62).earlyStart),after(9));
+ assert.equal(c.cgISO(c.displayedCriticalPlan.byId.get(63).earlyStart),after(12));
+ setBase(62,after(-6),after(-8));
+ assert.match(el('diagram-picker-summary').textContent,/posterior al inicio/);
+ el('diagram-picker').close();el('diagram-picker').handlers.close();
+ setBase(62,after(-8),after(-6));
+ const interval=(id,host=gantt.id)=>c.diagramDateInterval(host,sample.find(r=>r.id===id).data,c.displayedCriticalPlan.byId.get(id).due);
+ assert.equal(interval(62).start,after(-8));assert.equal(interval(62).kind,'manual');
+ assert.notEqual(interval(62,'timeline').kind,'manual');
+ assert(c.dateResizeAllowed(milestone,actualFocus.deadline(milestone),gantt.id));
+ setBase(64,after(-14),'');assert.equal(milestone.ganttDateBase.end,after(-14));
+ setBase(65,after(14),after(14));assert.equal(interval(65).start,after(14));
+ // Dragging a single edge uses the very same write as the date-pair dialog.
+ const d={host:gantt,record:sample[1],due:c.displayedCriticalPlan.byId.get(62).due,edge:'end',interval:interval(62)};
+ d.target=c.resizeTarget({...d,base:c.cgDateDay(after(-6))},1);
+ c.submitDateEdit(d);assert.equal(actions.at(-1)[1].ganttDateBase.start,after(-8));
+ assert.equal(actions.at(-1)[1].ganttDateBase.end,after(-5));
+ c.ganttFreeDates=false;reload();
+ assert.equal(interval(62).kind,'cpm');assert.equal(interval(62).start,after(8));
+ assert.equal(interval(62).end,after(10));
+ assert(c.displayedCriticalPlan.byId.get(63).earlyStart>=c.cgDateDay(after(11)));
+ assert(c.displayedCriticalPlan.byId.get(62).forecastStart>=c.cgDateDay(after(8)));
+ assert.equal(JSON.stringify(sample.map(({data:{ganttDateBase,...other}})=>other)),registered);
+ c.ganttFreeDates=true;reload();assert.equal(interval(62).start,after(-8));
+ original.additionalEnds=[after(25)];original.proposalStarts.push(after(20));reload();
+ assert.equal(c.displayedCriticalPlan.byId.get(61).manual,null);assert.equal(interval(61).start,after(20));
+ admin=false;assert.equal(c.dateResizeAllowed(milestone,actualFocus.deadline(milestone),gantt.id),false);
+ admin=true;c.ganttFreeDates=false;c.criticalActivities=rows;reload();
+}
+
 async function check(){
  checkFlexibleDates();checkWaitingHandles();
  const results=c.scheduleImpact(rows,new Map(),1,{end:after(8)});
@@ -171,6 +230,7 @@ async function check(){
  assert.deepEqual(Object.keys(point.fields),['revisedEnd']);
  const next=edit(expired,'start',after(8));assert.deepEqual(Array.from(next.fields.proposalStarts),[after(8)]);
  assert.equal(next.fields.revisedEnd,after(9));assert(!('start' in next.fields));assert(!('end' in next.fields));
+ checkFreeDates();
  admin=false;c.renderDateSelection('timeline',initial[0]);assert(!el('timeline-date-controls').innerHTML.includes('data-date-calendar'));
  console.log('Verified admin and viewer selections, dates for both diagrams, calendar and midpoint, milestone forecast, and explicit third proposal confirmation.');
 }

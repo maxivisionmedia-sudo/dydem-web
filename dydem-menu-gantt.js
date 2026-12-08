@@ -13,6 +13,7 @@
   const node=displayedCriticalPlan?.byId.get(id);
   if(!isAdmin()||!criticalMode||!node)return;
   close();context={id,opener,account:currentAccount};
+  menu.querySelector('[data-cg-action="dates"]').textContent=freeDateEditing(host.id)?'Editar base del Gantt':'Fechas y propuestas';
   $('cg-menu-title').textContent=activityRef(node.t);
   menu.hidden=false;menu.style.left='0';menu.style.top='0';if(native)menu.showPopover();
   const r=menu.getBoundingClientRect(),margin=6;
@@ -44,6 +45,7 @@
   const action=e.target.closest('[data-cg-action]')?.dataset.cgAction,s=context;
   if(!action||!s)return;close();
   if(!isAdmin()||!criticalMode||s.account!==currentAccount||!displayedCriticalPlan?.byId.has(s.id))return;
+  if(action==='dates'&&freeDateEditing(host.id)){openDatePicker(host,s.id,'start');return}
   if(action==='card'||action==='dates'){await openActivitySheet(s.id,action,s.opener);return}
   if(action==='field'){await showObra('field',s.id);return}
   if(ganttNodes.busy)await ganttNodes.flush();

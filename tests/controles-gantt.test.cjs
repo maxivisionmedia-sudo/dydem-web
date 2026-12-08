@@ -30,7 +30,7 @@ test('Los controladores coinciden con la barra activa en el Gantt y en el cronog
  const c=vm.createContext({
   $,document:{getElementById:$,addEventListener(){}},window:{addEventListener(){}},
   isAdmin:()=>true,canEditStep:()=>true,criticalMode:true,criticalActivities:rows,criticalConfiguration:new Map(),
-  criticalDisplayDate:'',criticalSelectedId:null,criticalLinkObserver:null,isolatedChain:null,activityFocus:focus,
+  criticalDisplayDate:'',ganttFreeDates:false,criticalSelectedId:null,criticalLinkObserver:null,isolatedChain:null,activityFocus:focus,
   cgDateDay:day,cgISO:iso,cgDigits:String,CG_DAY_MS:86400000,esc:String,cgWorkState:()=>({label:'Pendiente'}),
   cgWorkDot:empty,workCategories:['HVAC'],cgCategory:()=>'HVAC',cgVisibleActivities:r=>r.all,
   ganttNodes:{order:()=>0,ports:empty,redraw(){}},cgPlanningSpans:()=>[],cgPlanningSummary:empty,

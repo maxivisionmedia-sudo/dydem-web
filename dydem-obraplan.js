@@ -71,20 +71,29 @@ function savedDiagramRelease(t,due){
  const basis=t.diagramBasis;
  return basis&&basis.number===due.proposals.length+1&&basis.start===due.currentStart&&basis.end===due.current?cgDateDay(basis.release):null;
 }
-// Reference dates are recalculated from registered intervals. They never become proposals.
-function dependencyReferences(rows,configuration,todayISO){
+// A base belongs to the proposal that was current when the administrator saved it.
+function savedGanttDates(t,due){
+ const base=t.ganttDateBase;
+ if(!base||base.proposal!==due.proposals.length+1||base.sourceStart!==due.currentStart||base.sourceEnd!==due.current)return null;
+ if(!activityFocus.validDate(base.start)||!activityFocus.validDate(base.end)||base.end<base.start)return null;
+ if(t.fieldPlan?.milestone&&base.start!==base.end)return null;
+ return base;
+}
+function dependencyReferences(rows,configuration,todayISO,useGanttDates=false){
  const nodes=new Map();
  if(!rows.length)return nodes;
  const today=cgDateDay(todayISO);
  for(const row of rows){
   const t=row.data||row,id=Number(row.id),f=t.fieldPlan||{};
   const due=activityFocus.deadline(t,todayISO,null),actual=cgDateDay(due.actual);
-  const start=cgDateDay(due.currentStart)??(f.milestone?cgDateDay(f.target||due.current):null);
-  const end=f.milestone?start:cgDateDay(due.current);
+  const base=useGanttDates?savedGanttDates(t,due):null;
+  const registeredStart=cgDateDay(due.currentStart)??(f.milestone?cgDateDay(f.target||due.current):null);
+  const registeredEnd=f.milestone?registeredStart:cgDateDay(due.current);
+  const start=base?cgDateDay(base.start):registeredStart,end=base?cgDateDay(base.end):registeredEnd;
   const done=actual!==null||activityFocus.finished(t)||activityFocus.workDone(t);
-  nodes.set(id,{id,t,natural:!!f.natural,rules:f.rules||{},start,end,actual,done,
+  nodes.set(id,{id,t,natural:!!f.natural,rules:f.rules||{},start,end,registeredStart,registeredEnd,manual:!!base,actual,done,
    pending:!done&&activityFocus.progress(t)===0,parents:new Set(configuration.get(id)?.predecessors?.map(Number)||[]),
-   children:[],waiting:false,projected:false,from:start,to:end,drivers:[],gap:0,anchor:savedDiagramRelease(t,due),release:null,variable:false});
+   children:[],waiting:false,projected:false,from:start,to:end,drivers:[],gap:0,anchor:base?null:savedDiagramRelease(t,due),release:null,variable:false});
  }
  for(const n of nodes.values()){
   const after=Number(n.t.after),before=nodes.get(Number(n.t.before));
@@ -112,7 +121,10 @@ function dependencyReferences(rows,configuration,todayISO){
    if((startAnchor?p.start:end)===null)continue;
    let reference=p.actual??p.to;
    if(type==='FS'&&!p.done&&reference!==null)reference=Math.max(reference,today);
-   const base=planEdgeStart(n,id,p.start,end,duration);
+   // Keep the registered gap of an untouched successor when a parent receives a new Gantt base.
+   const previousStart=n.manual?p.start:(p.registeredStart??p.start);
+   const previousEnd=n.manual?end:(p.actual??p.registeredEnd??end);
+   const base=planEdgeStart(n,id,previousStart,previousEnd,duration);
    const release=planEdgeStart(n,id,p.from,reference,duration);
    movingParent ||= release!==base;
    previous=previous===null?base:Math.max(previous,base);
@@ -193,7 +205,8 @@ function fsPlannedFinish(parent,child,finish){
  return cgDateDay(parent.due.actual)??Math.max(parent.end,finish);
 }
 function forecastRelease(child,parent,today){
- const useToday=(child.rules[parent.id]?.type||'FS')==='FS'&&parent.due.canAppend;
+ const overdue=parent.manual?parent.end<today&&!parent.due.actual&&!parent.due.waiting&&!activityFocus.workDone(parent.t)&&!activityFocus.finished(parent.t):parent.due.canAppend;
+ const useToday=(child.rules[parent.id]?.type||'FS')==='FS'&&overdue;
  const finish=useToday?today:parent.forecastEnd;
  const release=planEdgeStart(child,parent.id,parent.forecastStart,finish,child.remaining);
  const ref=child.reference;
@@ -210,16 +223,18 @@ function latestAllowed(parent,child,upper){
 }
 function computeObraSchedule(rows,configuration){
  const todayISO=activityFocus.todayISO(),today=cgDateDay(todayISO),base=currentPlanBaseline()?.rows||{};
- const references=dependencyReferences(rows,configuration,todayISO);
+ const references=dependencyReferences(rows,configuration,todayISO,true);
  const all=rows.map(r=>{
   const t=r.data||r,id=Number(r.id),conf=configuration.get(id)||{},f=t.fieldPlan||{};
   const reference=references.get(id),due=activityFocus.deadline(t,todayISO,reference),original=cgDateDay(due.original),revised=cgDateDay(due.revised);
   const milestone=!!f.milestone,natural=!!f.natural,target=cgDateDay(f.target);
-  const originalStart=cgDateDay(t.start),start=milestone?(cgDateDay(due.currentStart)??target??original):cgDateDay(due.currentStart);
-  const end=milestone?start:(revised??original);
-  const duration=start===null||end===null||end<start?null:milestone?0:!revised&&Number.isInteger(f.plannedDays)&&f.plannedDays>0?f.plannedDays:Math.max(1,workCount(start,end,natural));
+  const manual=savedGanttDates(t,due);
+  const originalStart=cgDateDay(t.start),requestedStart=cgDateDay(manual?.start||due.currentStart);
+  const start=milestone?(requestedStart??target??original):requestedStart;
+  const end=milestone?start:manual?cgDateDay(manual.end):(revised??original);
+  const duration=start===null||end===null||end<start?null:milestone?0:!manual&&!revised&&Number.isInteger(f.plannedDays)&&f.plannedDays>0?f.plannedDays:Math.max(1,workCount(start,end,natural));
   const snapshot=base[id],baseline=snapshot&&Number.isFinite(snapshot.start)&&Number.isFinite(snapshot.end)?snapshot:null;
-  return {id,t,conf,due,reference,original,originalStart,revised,start,end,natural,duration,milestone,target,baseline,rules:f.rules||{},
+  return {id,t,conf,due,reference,manual,original,originalStart,revised,start,end,natural,duration,milestone,target,baseline,rules:f.rules||{},
    periods:activityFocus.periods(due).map(p=>({...p,startDay:cgDateDay(p.start),day:cgDateDay(p.date)})),
    delayStart:due.days?original+1:null,delayEnd:cgDateDay(due.until),proposals:due.proposals.map(p=>({...p,day:cgDateDay(p.date)})),
    included:conf.included!==false,predecessors:reference.parents,successors:[],effectiveDependencies:[],

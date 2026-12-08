@@ -2,13 +2,23 @@ let activeDateResize=null,timelineDateSelection=null,datePickerEdit=null;
 const resizeDayMs=86400000;
 const resizeDay=iso=>Date.parse(iso+'T00:00:00Z')/resizeDayMs;
 const resizeISO=day=>new Date(day*resizeDayMs).toISOString().slice(0,10);
-function dateResizeAllowed(t,due){
+function freeDateEditing(host){
+ return host==='critical-gantt'&&typeof ganttFreeDates!=='undefined'&&ganttFreeDates&&isAdmin();
+}
+function dateResizeAllowed(t,due,host=''){
+ if(host&&freeDateEditing(host))return true;
  return !t.fieldPlan?.milestone&&canEditStep(0)&&activityFocus.validDate(t.start)&&due.original>=t.start&&
   !activityFocus.finished(t)&&!activityFocus.workDone(t)&&!due.actual;
 }
 // Resolve both dates from the same interval the user sees in this diagram.
 function diagramDateInterval(host,t,due){
  const gantt=host==='critical-gantt',node=gantt?displayedCriticalPlan?.byId.get(Number(t.id)):null;
+ if(freeDateEditing(host)){
+  const base=savedGanttDates(t,due);
+  const start=Number.isFinite(node?.start)?cgISO(node.start):base?.start||due.currentStart||due.current||activityFocus.todayISO();
+  const end=Number.isFinite(node?.end)?cgISO(node.end):base?.end||due.current||start;
+  return {kind:'manual',label:'Base del Gantt',start,end,flexible:false};
+ }
  const ref=node?.reference??activityFocus.referenceFor(t);
  const latest=due.proposals.at(-1);
  const expiredWaiting=due.waiting&&due.current<activityFocus.todayISO();
@@ -17,7 +27,7 @@ function diagramDateInterval(host,t,due){
  const shiftedCPM=latest&&due.waiting&&Number.isFinite(node?.earlyStart)&&
   (node.earlyStart>cgDateDay(latest.start||latest.date)||node.earlyEnd>cgDateDay(latest.date));
  const projected=ref?.projected||expiredWaiting||shiftedCPM;
- if(latest&&!projected)return {kind:'revision',endOnly:!latest.start,start:latest.start||latest.date,end:latest.date,label:'Propuesta '+latest.number,...basis};
+ if(latest&&!projected&&!node?.manual)return {kind:'revision',endOnly:!latest.start,start:latest.start||latest.date,end:latest.date,label:'Propuesta '+latest.number,...basis};
  if(gantt&&Number.isFinite(node?.earlyStart)&&Number.isFinite(node.earlyEnd))
   return {kind:'cpm',start:cgISO(node.earlyStart),end:cgISO(node.earlyEnd),label:'CPM',...basis};
  if(ref?.projected)return {kind:'projection',start:cgISO(ref.from),end:cgISO(ref.to),label:'Fechas previstas',...basis};
@@ -29,13 +39,13 @@ function renderDateSelection(host,t){
  if(!box)return;
  box.hidden=!t;
  if(!t){box.replaceChildren();return}
- const due=activityFocus.deadline(t),editable=dateResizeAllowed(t,due);
+ const due=activityFocus.deadline(t),editable=dateResizeAllowed(t,due,host);
  const interval=diagramDateInterval(host,t,due);
  const buttons=editable?['start','end'].filter(edge=>edge!=='start'||!due.canAppend||host==='critical-gantt').map(edge=>{
-  const date=edge==='start'&&interval.endOnly?'Definir inicio':(edge==='start'?'Inicio':'Fin vigente')+' · '+shortDate(interval[edge]);
+  const date=edge==='start'&&interval.endOnly?'Definir inicio':(edge==='start'?'Inicio':interval.kind==='manual'?'Fin':'Fin vigente')+' · '+shortDate(interval[edge]);
   return '<button type="button" class="btn secondary selected-date" data-date-calendar="'+edge+'" data-date-owner="'+Number(t.id)+'" data-date-host="'+host+'">' +esc(date)+'</button>';
  }).join(''):'';
- box.innerHTML='<strong>'+esc(activityRef(t))+(editable&&interval.label?' · '+esc(interval.label):'')+'</strong>'+(activityFocus.referenceFor(t)?.projected?'<span>'+esc(dependencyReferenceNote(t))+'</span>':'')+buttons+(host==='timeline'?'<button type="button" class="btn secondary" data-open-unified="'+Number(t.id)+'">Ficha</button>':'');
+ box.innerHTML='<strong>'+esc(activityRef(t))+(editable&&interval.label?' · '+esc(interval.label):'')+'</strong>'+(interval.kind!=='manual'&&activityFocus.referenceFor(t)?.projected?'<span>'+esc(dependencyReferenceNote(t))+'</span>':'')+buttons+(host==='timeline'?'<button type="button" class="btn secondary" data-open-unified="'+Number(t.id)+'">Ficha</button>':'');
 }
 function resizeScheduleSource(host){
  if(host.id==='critical-gantt')return {rows:criticalActivities,config:criticalConfiguration,known:true};
@@ -51,6 +61,7 @@ function previewDateImpact(d,fields){
  return scheduleImpact(d.schedule.rows,d.schedule.config,d.record.id,fields,d.baseline,expected);
 }
 function dateEditLabel(d){
+ if(d.interval?.kind==='manual')return 'Ajustar '+(d.edge==='start'?'inicio':'fin')+' de la base';
  if(d.due.canAppend)return 'Registrar propuesta '+(d.due.proposals.length+2);
  if(d.interval?.label)return 'Ajustar '+(d.edge==='start'?'inicio':'fin')+' · '+d.interval.label;
  if(d.edge==='start')return 'Ajustar inicio';
@@ -62,6 +73,7 @@ function resizeShiftLabel(before,after){
 }
 function dateEditBounds(d){
  const {record,due,interval,edge}=d,t=record.data;
+ if(interval.kind==='manual')return {min:!t.fieldPlan?.milestone&&edge==='end'?interval.start:'',max:!t.fieldPlan?.milestone&&edge==='start'?interval.end:''};
  const floor=fsMinimum(t,due.revised||due.canAppend?activityFocus.firstProposalDate():'');
  if(edge==='start')return {min:floor,max:due.canAppend?'':interval.end};
  if(interval.endOnly||due.canAppend&&d.host.id!=='critical-gantt')return {min:floor,max:''};
@@ -100,10 +112,27 @@ function diagramEditFields(d,date){
    fields.flexReferences=[...(continuing?references.slice(0,-1):references),{...original,lastStart:next.currentStart,lastEnd:next.current}];
   }
  }
+ if(t.ganttDateBase)fields.ganttDateBase=null;
  return fields;
 }
+function manualDateError(start,end){
+ if(!activityFocus.validDate(start)||!activityFocus.validDate(end))return 'Elige un inicio y un fin válidos.';
+ return end<start?'El fin debe ser igual o posterior al inicio.':'';
+}
+function saveFreeGanttDates(d,start,end){
+ if(!freeDateEditing(d.host.id))return;
+ const error=manualDateError(start,end);
+ if(error){syncState(error,true);return}
+ const base={start,end,proposal:d.due.proposals.length+1,sourceStart:d.due.currentStart,sourceEnd:d.due.current};
+ return persistScheduleFields(d.record,{ganttDateBase:base},'Base del Gantt guardada · '+shortDate(start)+' – '+shortDate(end),d.host.id);
+}
 function submitDateEdit(d){
- const date=resizeISO(d.target),fields=diagramEditFields(d,date);
+ const date=resizeISO(d.target);
+ if(d.interval.kind==='manual'){
+  const milestone=d.record.data.fieldPlan?.milestone;
+  return saveFreeGanttDates(d,milestone||d.edge==='start'?date:d.interval.start,milestone||d.edge==='end'?date:d.interval.end);
+ }
+ const fields=diagramEditFields(d,date);
  const start=fields.start||fields.proposalStarts?.at(-1)||d.due.currentStart;
  const error=fsStartError(d.record.data,start);if(error){syncState(error,true);return}
  const impact=previewDateImpact(d,fields);
@@ -118,21 +147,34 @@ function openDatePicker(host,id,edge){
  const record=resizeRecord(id,host.id==='critical-gantt');
  if(!record||!Number.isInteger(record.revision))return;
  const due=activityFocus.deadline(record.data),start=edge==='start';
- if(!dateResizeAllowed(record.data,due)||start&&due.canAppend&&host.id!=='critical-gantt')return;
+ if(!dateResizeAllowed(record.data,due,host.id)||start&&due.canAppend&&host.id!=='critical-gantt')return;
  const interval=diagramDateInterval(host.id,{...record.data,id},due);
  const d={host,record,edge,due,interval,base:resizeDay(interval[edge])};
- const input=$('diagram-picker-date'),bounds=dateEditBounds(d);
+ const input=$('diagram-picker-date'),endInput=$('diagram-free-end');
+ const manual=interval.kind==='manual',showEnd=manual&&!record.data.fieldPlan?.milestone;
+ $('diagram-free-end-field').hidden=!showEnd;endInput.disabled=!showEnd;endInput.required=showEnd;
+ const bounds=manual?{min:'',max:''}:dateEditBounds(d);
  input.min=bounds.min;input.max=bounds.max;
- input.value=due.canAppend?[bounds.min,interval[edge]].sort().at(-1):interval[edge];
+ input.value=manual?interval.start:due.canAppend?[bounds.min,interval[edge]].sort().at(-1):interval[edge];
+ endInput.value=showEnd?interval.end:'';
  datePickerEdit=d;
  $('diagram-picker-name').textContent=activityRef({...record.data,id});
- $('diagram-picker-title').textContent=dateEditLabel(d);
- $('diagram-picker-label').textContent=due.canAppend?(start?'Inicio':'Fin')+' de la nueva propuesta':(start?'Inicio':'Fin')+' · '+(interval.label||'Propuesta vigente');
+ $('diagram-picker-title').textContent=manual?'Editar base del Gantt':dateEditLabel(d);
+ $('diagram-picker-label').textContent=manual?(showEnd?'Inicio de la base':'Fecha del hito'):due.canAppend?(start?'Inicio':'Fin')+' de la nueva propuesta':(start?'Inicio':'Fin')+' · '+(interval.label||'Propuesta vigente');
  updateDatePicker();$('diagram-picker').showModal();
+ if(manual)(!start&&showEnd?endInput:input).focus?.();
 }
 function updateDatePicker(){
  const d=datePickerEdit,input=$('diagram-picker-date');
  if(!d)return;
+ if(d.interval.kind==='manual'){
+  const start=input.value,end=d.record.data.fieldPlan?.milestone?start:$('diagram-free-end').value;
+  const error=manualDateError(start,end),base=savedGanttDates(d.record.data,d.due);
+  $('diagram-picker-submit').disabled=!!error||base?.start===start&&base?.end===end;
+  $('diagram-picker-submit').textContent='Guardar base del Gantt';
+  $('diagram-picker-summary').textContent=error||'Al apagar el ajuste libre se aplicarán las dependencias a estas fechas.';
+  return;
+ }
  const valid=input.validity.valid&&activityFocus.validDate(input.value);
  d.target=valid?resizeDay(input.value):d.base;
  const active=valid&&(d.target!==d.base||d.due.canAppend||d.edge==='start'&&d.interval.endOnly);
@@ -179,7 +221,7 @@ function beginDateResize(button,event){
  const record=resizeRecord(Number(range.dataset.resizeId),host.id==='critical-gantt');
  if(!record||!Number.isInteger(record.revision))return null;
  const due=activityFocus.deadline(record.data);
- if(!dateResizeAllowed(record.data,due))return null;
+ if(!dateResizeAllowed(record.data,due,host.id))return null;
  const interval=diagramDateInterval(host.id,{...record.data,id:record.id},due);
  if(range.dataset.planStart!==interval.start||range.dataset.planEnd!==interval.end||range.dataset.editKind!==interval.kind){
   syncState('Actualiza o guarda las fechas antes de ajustar esta barra.');return null;
@@ -211,16 +253,18 @@ function showResize(d,delta){
  if(d.target!==d.base){
   if(d.lastImpactTarget!==d.target){
    d.lastImpactTarget=d.target;
-   const fields=diagramEditFields(d,resizeISO(d.target));
-   d.impact=previewDateImpact(d,fields);
+   const manual=d.interval.kind==='manual';
+   const fields=manual?null:diagramEditFields(d,resizeISO(d.target));
+   d.impact=manual?null:previewDateImpact(d,fields);
    let first=start?d.target:resizeDay(d.interval.start),last=start?resizeDay(d.interval.end):d.target;
-   if(d.host.id==='critical-gantt'&&d.due.canAppend){
+   if(manual&&d.record.data.fieldPlan?.milestone){first=last=d.target}
+   else if(!manual&&d.host.id==='critical-gantt'&&d.due.canAppend){
     first=resizeDay(fields.proposalStarts.at(-1));last=resizeDay(fields.additionalEnds?.at(-1)||fields.revisedEnd);
    }else if(d.interval.endOnly&&!start){first=last}
    d.previewLeft=d.left+(first-resizeDay(d.interval.start))*d.unit;
    d.previewWidth=(last-first+1)*d.unit;
   }
-  text=label+' · '+resizeShiftLabel(d.base,d.target)+' · '+(d.impact.editError||d.impact.description);
+  text=label+' · '+resizeShiftLabel(d.base,d.target)+(d.impact?' · '+(d.impact.editError||d.impact.description):'');
  }
  d.range.style.left=(d.target===d.base?d.left:d.previewLeft)+'px';
  d.range.style.width=(d.target===d.base?d.width:d.previewWidth)+'px';
@@ -324,6 +368,7 @@ document.addEventListener('click',event=>{
  const button=event.target.closest('[data-date-calendar]');
  if(button)openDatePicker(document.getElementById(button.dataset.dateHost),Number(button.dataset.dateOwner),button.dataset.dateCalendar);
 });
+document.getElementById('diagram-free-end').addEventListener('input',updateDatePicker);
 document.getElementById('diagram-picker-date').addEventListener('input',updateDatePicker);
 document.getElementById('diagram-picker-cancel').onclick=()=>document.getElementById('diagram-picker').close();
 document.getElementById('diagram-picker').addEventListener('close',()=>{if(!document.getElementById('diagram-picker').open)datePickerEdit=null});
@@ -333,8 +378,14 @@ document.getElementById('diagram-picker-form').onsubmit=event=>{
  if(!d||!input.reportValidity()||$('diagram-picker-submit').disabled||saveBusy)return;
  const now=resizeRecord(d.record.id,d.host.id==='critical-gantt');
  const due=now&&activityFocus.deadline(now.data);
- if(!now||now.revision!==d.record.revision||!dateResizeAllowed(now.data,due)||due.canAppend!==d.due.canAppend||!sameEditInterval(d.interval,diagramDateInterval(d.host.id,{...now.data,id:now.id},due))){
+ if(!now||now.revision!==d.record.revision||!dateResizeAllowed(now.data,due,d.host.id)||d.interval.kind!=='manual'&&due.canAppend!==d.due.canAppend||!sameEditInterval(d.interval,diagramDateInterval(d.host.id,{...now.data,id:now.id},due))){
   $('diagram-picker-summary').textContent='La actividad cambió. Cierra y vuelve a seleccionar la fecha.';return;
+ }
+ if(d.interval.kind==='manual'){
+  const start=input.value,end=d.record.data.fieldPlan?.milestone?start:$('diagram-free-end').value;
+  if(manualDateError(start,end)){updateDatePicker();return}
+  $('diagram-picker').close();datePickerEdit=null;
+  void saveFreeGanttDates(d,start,end);return;
  }
  $('diagram-picker').close();datePickerEdit=null;submitDateEdit(d);
 };

@@ -1296,6 +1296,7 @@ async function persistScheduleFields(record,fields,success,place='proposal',onEr
     const keys=['start','end','revisedEnd','additionalEnds','proposalStarts'];
     if(Object.keys(fields).every(k=>JSON.stringify(latest.data[k])===JSON.stringify(fields[k]))){note('saved',success);scheduleCloudRefresh();return}
     if(fields.fieldPlan)keys.push('fieldPlan');
+    if(Object.hasOwn(fields,'ganttDateBase'))keys.push('ganttDateBase','fieldPlan');
     if(keys.some(k=>JSON.stringify(latest.data[k])!==JSON.stringify(record.data[k]))){
      note('error','Otra persona modificó las fechas. Revisa el plazo vigente antes de ajustarlo.');return;
     }

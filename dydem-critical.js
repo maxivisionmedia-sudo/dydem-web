@@ -53,6 +53,13 @@ function computeCriticalCPM(rows,configuration){
  const result=computeObraSchedule(rows,configuration);
  const entries=result.all.map(n=>cgEntryMonday(n.t)).filter(Number.isFinite);
  result.firstEntryMonday=entries.length?Math.min(...entries):null;
+ // Only explicitly dated Gantt bases may extend the chart before the first week of entry.
+ const manualStarts=result.all.filter(n=>n.manual).map(n=>n.start);
+ result.chartFirstMonday=result.firstEntryMonday;
+ if(manualStarts.length&&result.firstEntryMonday!==null){
+  const first=Math.min(...manualStarts);
+  result.chartFirstMonday=Math.min(result.firstEntryMonday,first-(new Date(first*CG_DAY_MS).getUTCDay()+6)%7);
+ }
  return result;
 }
 function cgRenderSummary(result){
@@ -203,7 +210,19 @@ function cgUpdateBottleneckCount(result,visible){
  const label=parts.join(' · '),counter=$('critical-bottleneck-count');
  if(counter.textContent!==label)counter.textContent=label;
 }
-let displayedCriticalPlan=null;
+let displayedCriticalPlan=null,ganttFreeDates=false;
+function setGanttFreeDates(enabled){
+ ganttFreeDates=enabled;
+ $('critical-free-dates').setAttribute('aria-pressed',String(enabled));
+ $('critical-free-help').hidden=!enabled;
+ $('critical-date-help').hidden=enabled;
+}
+$('critical-free-dates').onclick=()=>{
+ if(!criticalMode||!isAdmin()||saveBusy)return;
+ if(activeDateResize)finishDateResize(false);
+ setGanttFreeDates(!ganttFreeDates);
+ renderCriticalGantt();
+};
 function renderCriticalGantt(zoomOnly=false){
  if(!criticalMode||!isAdmin())return;
  if(activeDateResize?.host.id==='critical-gantt')finishDateResize(false);
@@ -232,7 +251,7 @@ function renderCriticalGantt(zoomOnly=false){
  const nowDay=cgDateDay(criticalDisplayDate);
  let first=Math.min(result.start,nowDay),last=Math.max(result.last,nowDay);
  for(const n of visible)for(const span of cgPlanningSpans(n)){first=Math.min(first,span.start);last=Math.max(last,span.end)}
- const left=Math.max(result.firstEntryMonday??-Infinity,first-(new Date(first*CG_DAY_MS).getUTCDay()+6)%7);
+ const left=Math.max(result.chartFirstMonday??result.firstEntryMonday??-Infinity,first-(new Date(first*CG_DAY_MS).getUTCDay()+6)%7);
  const right=last+6-(new Date(last*CG_DAY_MS).getUTCDay()+6)%7;
  const zoom=diagramZoom.layout('critical-gantt',left,Math.max(28,right-left+1)),dayWidth=zoom.unit;
  const header=diagramZoom.header(zoom,nowDay);
@@ -266,17 +285,17 @@ function renderCriticalGantt(zoomOnly=false){
    const annex=esc(n.t.annex||n.id);
    const alertText=n.bottleneck?'Posible cuello de botella · '+activityRef(n.t):'';
    const riskButton=n.bottleneck?`<button class="cg-bn-mark" type="button" data-bottleneck="${n.id}" aria-label="${esc(alertText)}" title="${esc(alertText)}"><b aria-hidden="true">!</b></button>`:'';
-   const spans=cgPlanningSpans(n),summary=cgPlanningSummary(n);
+   const spans=ganttFreeDates?[]:cgPlanningSpans(n),summary=cgPlanningSummary(n);
    const planned=trackRect(n.start,n.end);
    const calculated=Number.isFinite(n.earlyStart)&&Number.isFinite(n.earlyEnd);
-   const scheduledStart=calculated?n.earlyStart:n.reference?.projected?n.reference.from:n.start;
-   const scheduledEnd=calculated?n.earlyEnd:n.reference?.projected?n.reference.to:n.end;
-   const effective=calculated||n.reference?.projected||!n.included||n.due.days?trackRect(scheduledStart,scheduledEnd):null;
+   const scheduledStart=ganttFreeDates?n.start:calculated?n.earlyStart:n.reference?.projected?n.reference.from:n.start;
+   const scheduledEnd=ganttFreeDates?n.end:calculated?n.earlyEnd:n.reference?.projected?n.reference.to:n.end;
+   const effective=ganttFreeDates||calculated||n.reference?.projected||!n.included||n.due.days?trackRect(scheduledStart,scheduledEnd):null;
    const ports=Number.isFinite(scheduledEnd)&&scheduledEnd<left?'':ganttNodes.ports(n,effective);
-   const period=cgLatestPeriod(n),separate=cgSeparatePlan(n);
+   const period=!ganttFreeDates&&cgLatestPeriod(n),separate=!ganttFreeDates&&cgSeparatePlan(n);
    const proposal=period&&trackRect(period.startDay??period.day,period.day);
-   const placement=cgSchedulePlacement(n);
-   const editable=n.id===criticalSelectedId&&dateResizeAllowed(n.t,n.due);
+   const placement=ganttFreeDates?'inline':cgSchedulePlacement(n);
+   const editable=n.id===criticalSelectedId&&dateResizeAllowed(n.t,n.due,'critical-gantt');
    const interval=editable?diagramDateInterval('critical-gantt',{...n.t,id:n.id},n.due):null;
    // Keep the real width for drag distance when only the end is on screen.
    const editBar=interval&&(effective||proposal)?trackRect(cgDateDay(interval.start),cgDateDay(interval.end),false):null;
@@ -294,14 +313,14 @@ function renderCriticalGantt(zoomOnly=false){
    const baseline=original?`<span class="critical-original" style="left:${original.left}px;width:${original.width}px" title="Propuesta original · ${n.t.start} – ${n.due.original}">${caption(original.width)}</span>`:'';
    const proposalTitle=period?titleFor({period,kind:'current'}):'';
    const sameProposal=proposal&&effective&&placement==='shared';
-   const scheduleLabel=separate||calculated&&(n.earlyStart!==n.start||n.earlyEnd!==n.end)?(n.earlyStart!==null?'CPM':'Prevista'):esc(n.t.annex);
+   const scheduleLabel=ganttFreeDates?'Base':separate||calculated&&(n.earlyStart!==n.start||n.earlyEnd!==n.end)?(n.earlyStart!==null?'CPM':'Prevista'):esc(n.t.annex);
    const barContent=label=>`<span class="cg-bar-caption">${label}</span>${dot}`;
-   const bar=effective?`<button type="button" class="critical-bar cg-work-bar ${effective.width<24?'cg-work-tiny':''} ${color} ${n.milestone?'cg-milestone':''} ${sameProposal?'cg-current':''}" aria-label="${n.milestone?'Hito · ':''}${esc(alertText||activityRef(n.t))} · ${workSummary}" data-critical-pick="${n.id}" style="left:${effective.left}px;width:${effective.width}px" title="${esc(n.t.annex)}: ${esc(n.t.title)} · ${workSummary} · ${esc(n.earlyStart!==null?'CPM '+cgISO(n.earlyStart)+' – '+cgISO(n.earlyEnd):'Fechas previstas')}${sameProposal?' · '+esc(activityFocus.segmentTitle({kind:'current',period})):''}">${barContent(n.milestone?'◆':scheduleLabel+(effective.width>110?' · '+esc(n.t.title):''))}</button>`:'';
+   const bar=effective?`<button type="button" class="critical-bar cg-work-bar ${effective.width<24?'cg-work-tiny':''} ${color} ${n.milestone?'cg-milestone':''} ${sameProposal?'cg-current':''}" aria-label="${n.milestone?'Hito · ':''}${esc(alertText||activityRef(n.t))} · ${workSummary}" data-critical-pick="${n.id}" style="left:${effective.left}px;width:${effective.width}px" title="${esc(n.t.annex)}: ${esc(n.t.title)} · ${workSummary} · ${esc(ganttFreeDates?'Base del Gantt '+cgISO(scheduledStart)+' – '+cgISO(scheduledEnd):n.earlyStart!==null?'CPM '+cgISO(n.earlyStart)+' – '+cgISO(n.earlyEnd):'Fechas previstas')}${sameProposal?' · '+esc(activityFocus.segmentTitle({kind:'current',period})):''}">${barContent(n.milestone?'◆':scheduleLabel+(effective.width>110?' · '+esc(n.t.title):''))}</button>`:'';
    const current=proposal&&!sameProposal?`<button type="button" class="cg-current critical-original ${!effective?'cg-work-bar'+(proposal.width<24?' cg-work-tiny':''):''}" data-critical-pick="${n.id}" style="left:${proposal.left}px;width:${proposal.width}px" title="${proposalTitle}${!effective?' · '+workSummary:''}">${effective?caption(proposal.width):barContent(caption(proposal.width))}</button>`:'';
-   const ghost=!period&&!separate&&planned&&n.included&&n.earlyStart!==null&&n.earlyStart!==n.start?`<span class="critical-planned" title="Fechas propuestas vigentes" style="left:${planned.left}px;width:${planned.width}px"></span>`:'';
-   const delayRect=!period&&trackRect(n.delayStart,n.delayEnd);
+   const ghost=!ganttFreeDates&&!period&&!separate&&planned&&n.included&&n.earlyStart!==null&&n.earlyStart!==n.start?`<span class="critical-planned" title="Fechas propuestas vigentes" style="left:${planned.left}px;width:${planned.width}px"></span>`:'';
+   const delayRect=!ganttFreeDates&&!period&&trackRect(n.delayStart,n.delayEnd);
    const delay=delayRect?`<span class="critical-delay" style="left:${delayRect.left}px;width:${delayRect.width}px" title="${delayText} · ${n.due.original} a ${n.due.until}">${delayRect.width>=105?delayText:''}</span>`:'';
-   const revision=proposalMarkers(n.periods.filter(p=>p.day>=left),'critical-revised',p=>((p.day-left+.5)*dayWidth)+'px');
+   const revision=ganttFreeDates?'':proposalMarkers(n.periods.filter(p=>p.day>=left),'critical-revised',p=>((p.day-left+.5)*dayWidth)+'px');
    const line=n.critical?'Crítica · Holgura: 0 días':!n.included?'Excluida':n.duration===null?'Sin fechas':n.slack===null?'Sin calcular':'Holgura: '+cgDigits(n.slack);
    rows.push(`<div class="critical-activity-row ${n.bottleneck?'cg-bn-row':''} ${!n.included?'is-blocked':''} ${selected}" data-critical-row="${n.id}">
     <div class="critical-row-info"><input type="checkbox" data-critical-include="${n.id}" aria-label="Incluir actividad ${esc(n.t.annex)}" ${n.included?'checked':''}>
@@ -417,7 +436,7 @@ async function showCriticalPath(){
  if(!isAdmin())return;
  if(saveBusy){alert('Termina primero el guardado pendiente.');return}
  if(isDirty()&&!confirm('Hay cambios de actividades sin guardar. ¿Abrir el Gantt general sin guardarlos?'))return;
- if(!criticalMode){cgEndIsolation();ganttNodes.reset()}
+ if(!criticalMode){setGanttFreeDates(false);cgEndIsolation();ganttNodes.reset()}
  $('critical-bottleneck-count').textContent='Calculando cuellos de botella…';
  criticalMode=true;$('category-admin-actions').hidden=true;$('category-workspace').hidden=true;$('critical-path-panel').hidden=false;
  $('category-create-form').hidden=true;$('critical-show').disabled=true;
@@ -956,8 +975,9 @@ function cgPrintPlan(result,visible=cgVisibleActivities(result)){
   return {n,spans,undated};
  });
  if(!Number.isFinite(first)){first=cgDateDay(activityFocus.todayISO());last=first}
- if(Number.isFinite(result.firstEntryMonday)){
-  first=Math.max(first,result.firstEntryMonday);
+ const firstMonday=result.chartFirstMonday??result.firstEntryMonday;
+ if(Number.isFinite(firstMonday)){
+  first=Math.max(first,firstMonday);
   last=Math.max(first,last);
  }
  if(format){
