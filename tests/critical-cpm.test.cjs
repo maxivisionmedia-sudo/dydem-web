@@ -189,9 +189,11 @@ test('La pantalla y el PDF comienzan en la primera semana de alta y recortan los
  const rail=id=>$('critical-gantt').innerHTML.split('data-critical-row="'+id+'"')[1].split('class="critical-activity-row')[0];
  assert.doesNotMatch(rail(1),/class="critical-bar |data-port/);
  assert.match(rail(2),/class="critical-bar [^"]*"[^>]*style="left:0px;width:30px"/);
- for(const format of [0,2,3,4])for(const links of [false,true]){
+ for(const format of [0,2,3,4,6,8])for(const links of [false,true]){
   $('critical-print-format').value=String(format);$('critical-print-links').checked=links;
   const plan=ctx.cgPrintPlan(result,result.all);
+  assert.equal(plan.format,format);
+  if(format)assert.equal(plan.sheets.length,Math.min(format,plan.items.length));
   assert.equal(plan.first,day('2026-10-19'));
   assert(plan.sheets.every(p=>p.first>=plan.first));
   if(format)ctx.printCriticalOverview(plan);else ctx.printCriticalGanttPdf(plan);

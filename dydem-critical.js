@@ -934,7 +934,7 @@ function cgPrintPlan(result,visible=cgVisibleActivities(result)){
  const full=$('critical-print-scope').value==='all';
  const scopeLabel=full?'Todas las actividades':isolatedChain?'Cadena de dependencias':'Actividades visibles';
  const selected=Number($('critical-print-format').value);
- const format=[2,3,4].includes(selected)?selected:0;
+ const format=[2,3,4,6,8].includes(selected)?selected:0;
  const showLinks=$('critical-print-links').checked;
  const items=(full?result.all:visible).slice().sort((a,b)=>cgCompareGroups(a,b)||
   (a.earlyStart??a.start??Infinity)-(b.earlyStart??b.start??Infinity)||a.id-b.id);
