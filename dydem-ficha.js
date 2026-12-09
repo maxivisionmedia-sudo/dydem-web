@@ -47,7 +47,9 @@ function pendingSheetTask(id){
 }
 async function openActivitySheet(value,tab='summary',opener=document.activeElement,fresh=false){
  const id=Number(value);if(!Number.isSafeInteger(id)||!isSignedIn()||sheet&&!canLeaveSheet())return;
- const from=sheet?.from||rememberSheetView(opener),epoch=++sheetEpoch,account=currentAccount;
+ const from=sheet?.from||rememberSheetView(opener);
+ if(!sheet&&opener?.dataset?.quickTab){from.queue=sortedCompactItems(tasks.filter(t=>activityFocus.matchesSearch(t,$('search').value)&&activityMatchesFilter(t,activityFocus.todayISO()))).map(t=>t.id)}
+ const epoch=++sheetEpoch,account=currentAccount;
  if(tab==='card'&&!(from.view==='gantt'&&isAdmin()))tab='summary';
  sheet={id,tab:tab==='next'?'summary':tab,row:null,account,from,dirty:false,busy:false,stage:null};
  activitySheet.classList.toggle('sheet-editor',from.view==='gantt');
@@ -62,7 +64,7 @@ async function openActivitySheet(value,tab='summary',opener=document.activeEleme
    fresh=true;
   }
   if(epoch!==sheetEpoch||account!==currentAccount)return;
-  const cached=!fresh&&from.view==='gantt'&&criticalActivities.find(r=>r.id===id&&Number.isInteger(r.revision));
+  const cached=!fresh&&(from.view==='gantt'?criticalActivities.find(r=>r.id===id&&Number.isInteger(r.revision)):rowCacheOwner===account.id&&cachedRows.get(id));
   const row=cached||await readSheetRow(id);
   if(epoch!==sheetEpoch||account!==currentAccount)return;
   sheet.row={id,data:row.data,revision:row.revision};$('sheet-list').hidden=false;sheetMessage();
@@ -82,11 +84,11 @@ async function refreshActivitySheet(){
 }
 function sheetHeading(){
  const t=sheetTask();$('sheet-title').textContent=t.title;
- $('sheet-ref').textContent=(t.workCategory||'Sin rubro asignado')+' · '+(t.annex||'#'+t.id);
+ $('sheet-ref').textContent=(t.workCategory||'Sin rubro asignado')+' · '+(t.annex||'#'+t.id);$('sheet-ref').title=activityFocus.annexHint(t)+' · ID interno '+t.id;
 }
 function acceptSheetRow(row){
  if(!sheet||Number(row.id)!==sheet.id)return;
- ++loadSequence;sheet.row=row;sheet.dirty=false;
+ ++loadSequence;refreshQueued=true;rememberRow(row);sheet.row=row;sheet.dirty=false;
  const t=migrate({...row.data,id:sheet.id});allActivityIndex.set(sheet.id,t);
  const index=tasks.findIndex(a=>a.id===sheet.id);
  if(index>=0&&!pendingSheetTask(sheet.id)){tasks[index]=t;lastSynced.set(t.id,JSON.stringify(t));revisions.set(t.id,row.revision)}
@@ -179,6 +181,9 @@ async function saveSheetCard(finish=false){
  if(!Object.keys(changed).length){sheet.dirty=false;paintActivitySheet();sheetMessage('La ficha está al día.');return true}
  return sheetWrite(row=>sheetPatch(row,changed),finish?'Actividad finalizada.':'Cambios guardados.',{retry:()=>saveSheetCard(finish)});
 }
+function nextQuickId(){const queue=sheet?.from.queue;if(!queue)return null;
+ const i=queue.indexOf(sheet.id);return i<0?null:queue.slice(i+1).find(id=>task(id))??null}
+function nextQuickActivity(){const id=nextQuickId();if(id)return openActivitySheet(id,sheet.tab,sheet.from.opener)}
 function paintActivitySheet(){
  if(!sheet?.row)return;
  const t=sheetTask();sheetHeading();
@@ -188,11 +193,14 @@ function paintActivitySheet(){
  const tabs=[editor?['card','Datos de la actividad']:['summary','Actividad'],['dates','Fechas'],['progress','Avance y bloqueos']];
  $('sheet-tabs').innerHTML=tabs.map(([k,v])=>'<button type="button" data-sheet-tab="'+k+'" aria-pressed="'+(sheet.tab===k)+'">'+v+'</button>').join('');
  const body=$('sheet-body');
- if(cardOpen)paintSheetCard(t);
+ if(cardOpen){paintSheetCard(t);loadVisibleComments()}
  else if(sheet.tab==='progress'){
   body.innerHTML='<section id="sheet-field-update"></section>';mountFieldUpdate($('sheet-field-update'),sheet.row,acceptSheetRow);
  }else if(sheet.tab==='dates')body.innerHTML=sheetDatesHTML(t);
  else{body.innerHTML=sheetSummaryHTML(t);if(sheet.stage!==null)showSheetStage(sheet.stage,false)}
+ if(nextQuickId())for(const btn of body.querySelectorAll('form.field-update button[type=submit],form[data-sheet-form="dates"] button[type=submit],form[data-sheet-form="append"] button[type=submit]')){
+  const next=document.createElement('button');next.type='submit';next.className='btn secondary';next.dataset.saveNext='true';next.textContent='Guardar y pasar a la siguiente';btn.after(next);
+ }
 }
 function changeSheetTab(tab){
  if(!canLeaveSheet())return false;
@@ -296,7 +304,7 @@ activitySheet.addEventListener('change',async e=>{
  },approved?'Aprobación registrada.':'Confirmación retirada.');
  if(vote.isConnected){vote.checked=!approved;vote.disabled=false}
 });
-activitySheet.addEventListener('submit',e=>{
+activitySheet.addEventListener('submit',async e=>{
  const f=e.target.closest('[data-sheet-form]');if(!f)return;e.preventDefault();
  if(!sheet?.row||sheetBusy()||!f.reportValidity())return;
  const t=sheetTask(),due=activityFocus.deadline(t),mode=f.dataset.sheetForm;
@@ -331,7 +339,14 @@ activitySheet.addEventListener('submit',e=>{
    fields=activityFocus.historyFields(periods,t);
   }
  }else return;
- void sheetWrite(r=>sheetPatch(r,fields),success);
+ const state=sheet,advance=!!e.submitter?.dataset.saveNext;
+ if(mode!=='finish'){
+  const host=criticalMode?$('critical-gantt'):$('timeline'),impact=previewDateImpact({host,record:state.row},fields);
+  if(impact.editError){sheetMessage(impact.editError);return}
+  if((impact.names.length||impact.flexible?.length||impact.finishChanged||impact.uncertain)&&
+    !confirm([impact.description,...impact.names.slice(0,4),'¿Guardar estas fechas?'].join('\n')))return;
+ }
+ if(await sheetWrite(r=>sheetPatch(r,fields),success)&&advance&&sheet===state)await nextQuickActivity();
 });
 activitySheet.addEventListener('click',async e=>{
  if(!sheet?.row||sheetBusy())return;
@@ -364,7 +379,7 @@ activitySheet.addEventListener('click',async e=>{
  }
 });
 document.addEventListener('click',async e=>{
- const open=e.target.closest('[data-open-unified]');if(open){await openActivitySheet(open.dataset.openUnified,'summary',open);return}
+ const open=e.target.closest('[data-open-unified]');if(open){await openActivitySheet(open.dataset.openUnified,open.dataset.quickTab||'summary',open);return}
  const undo=e.target.closest('[data-sheet-undo]');if(!undo||undo.disabled)return;
  if(sheet?.dirty){sheetMessage('Guarda los cambios de la ficha antes de deshacer.');return}
  await planningUndo.apply();await refreshActivitySheet();

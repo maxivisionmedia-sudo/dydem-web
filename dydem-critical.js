@@ -187,7 +187,7 @@ function cgVisibleActivities(result){
  const included=$('critical-only-included').checked,critical=$('critical-only-critical').checked;
  const onlyBottlenecks=$('critical-only-bottlenecks').checked;
  return result.all.filter(n=>(!included||n.included)&&(!critical||n.critical)&&(!onlyBottlenecks||n.bottleneck)&&
-  (!query||[n.id,n.t.annex,n.t.title,cgCategory(n)].join(' ').toLowerCase().includes(query)));
+  (!query||(activityFocus.matchesSearch(n.t,query)||cgCategory(n).toLowerCase().includes(query))));
 }
 function cgChainControls(result,visible,selected){
  const anchor=isolatedChain&&result.byId.get(isolatedChain.id),button=$('critical-chain');
@@ -267,12 +267,13 @@ function renderCriticalGantt(zoomOnly=false){
  const link=$('critical-open-activity');link.hidden=!focus;$('critical-context-open').hidden=!focus;
  if(focus){link.dataset.openActivity=String(focus.id);link.title='Abrir ficha de '+(focus.t.annex||focus.id)}else delete link.dataset.openActivity;
  const previous=new Set(focus?.predecessors||[]);
- const startOf=n=>n.earlyStart??n.reference?.from??n.start??Infinity;
+ const positions=ganttOrder.positions(result.all);
+ const withYear=activityFocus.mixedYears(visible.map(n=>n.t));
  const rows=[];
  for(const [pid,items] of groups){
   if(!items.length)continue;
   rows.push(`<div class="critical-category-row"><div class="critical-category-name">${esc(pid)} · ${items.length} actividad${items.length===1?'':'es'}</div><div class="critical-category-rail"></div></div>`);
-  items.sort((a,b)=>ganttNodes.order(a.id)-ganttNodes.order(b.id)||startOf(a)-startOf(b)||a.id-b.id);
+  items.sort((a,b)=>ganttNodes.order(a.id)-ganttNodes.order(b.id)||ganttOrder.compare(a,b));
   for(const n of items){
    const role=n===focus?'Seleccionada':previous.has(n.id)?'Predecesora':focus&&n.predecessors.includes(focus.id)?'Sucesora':'';
    const accent=role==='Seleccionada'?'#8a5400':role==='Predecesora'?'#155782':'#934711';
@@ -280,7 +281,7 @@ function renderCriticalGantt(zoomOnly=false){
    const selected=n.id===criticalSelectedId?'selected':'';
    const work=cgWorkState(n.t),progress=activityFocus.progress(n.t),dot=cgWorkDot(work);
    const workSummary=`${n.due.waiting?'En espera de predecesora · ':''}${work.label} · Avance de obra: ${progress}%`;
-   const annex=esc(n.t.annex||n.id);
+   const annex=esc(activityFocus.shortAnnex(n.t,withYear));
    const alertText=n.bottleneck?'Posible cuello de botella · '+activityRef(n.t):'';
    const riskButton=n.bottleneck?`<button class="cg-bn-mark" type="button" data-bottleneck="${n.id}" aria-label="${esc(alertText)}" title="${esc(alertText)}"><b aria-hidden="true">!</b></button>`:'';
    const spans=cgPlanningSpans(n),summary=cgPlanningSummary(n);
@@ -302,7 +303,7 @@ function renderCriticalGantt(zoomOnly=false){
     interval.kind==='revision'?'revised-grips':'forecast-grips',interval):'';
    const original=separate&&!period?trackRect(n.originalStart,n.original):null;
    const delayText=cgDigits(n.due.days)+' desde el fin original';
-   const caption=width=>esc(n.t.annex)+(width>110?' · '+esc(n.t.title):'');
+   const caption=width=>annex+(width>110?' · '+esc(n.t.title):'');
    const titleFor=p=>esc(activityRef(n.t)+' · '+activityFocus.segmentTitle(p));
    const band=period?proposalBandHTML(cgRevisedSegments(n),trackRect,(p,rect)=>{
     const position=`left:${rect.left}px;width:${rect.width}px`;
@@ -312,7 +313,7 @@ function renderCriticalGantt(zoomOnly=false){
    const baseline=original?`<span class="critical-original" style="left:${original.left}px;width:${original.width}px" title="Propuesta original · ${n.t.start} – ${n.due.original}">${caption(original.width)}</span>`:'';
    const proposalTitle=period?titleFor({period,kind:'current'}):'';
    const sameProposal=proposal&&effective&&placement==='shared';
-   const scheduleLabel=freeBar?'Propuesta '+period.number:separate||calculated&&(n.earlyStart!==n.start||n.earlyEnd!==n.end)?(n.earlyStart!==null?'CPM':'Prevista'):esc(n.t.annex);
+   const scheduleLabel=freeBar?'Propuesta '+period.number:separate||calculated&&(n.earlyStart!==n.start||n.earlyEnd!==n.end)?(n.earlyStart!==null?'CPM':'Prevista'):annex;
    const barContent=label=>`<span class="cg-bar-caption">${label}</span>${dot}`;
    const bar=effective?`<button type="button" class="critical-bar cg-work-bar ${effective.width<24?'cg-work-tiny':''} ${color} ${n.milestone?'cg-milestone':''} ${sameProposal?'cg-current':''}" aria-label="${n.milestone?'Hito · ':''}${esc(alertText||activityRef(n.t))} · ${workSummary}" data-critical-pick="${n.id}" style="left:${effective.left}px;width:${effective.width}px" title="${esc(n.t.annex)}: ${esc(n.t.title)} · ${workSummary} · ${esc(freeBar?'Plazo registrado':n.earlyStart!==null?'CPM '+cgISO(n.earlyStart)+' – '+cgISO(n.earlyEnd):'Fechas previstas')}${sameProposal?' · '+esc(activityFocus.segmentTitle({kind:'current',period})):''}">${barContent(n.milestone?'◆':scheduleLabel+(effective.width>110?' · '+esc(n.t.title):''))}</button>`:'';
    const current=proposal&&!sameProposal?`<button type="button" class="cg-current critical-original ${!effective?'cg-work-bar'+(proposal.width<24?' cg-work-tiny':''):''}" data-critical-pick="${n.id}" style="left:${proposal.left}px;width:${proposal.width}px" title="${proposalTitle}${!effective?' · '+workSummary:''}">${effective?caption(proposal.width):barContent(caption(proposal.width))}</button>`:'';
@@ -322,10 +323,10 @@ function renderCriticalGantt(zoomOnly=false){
    const revision=proposalMarkers(n.periods.filter(p=>p.day>=left),'critical-revised',p=>((p.day-left+.5)*dayWidth)+'px');
    const line=n.critical?'Crítica · Holgura: 0 días':!n.included?'Excluida':n.duration===null?'Sin fechas':n.slack===null?'Sin calcular':'Holgura: '+cgDigits(n.slack);
    rows.push(`<div class="critical-activity-row ${n.bottleneck?'cg-bn-row':''} ${!n.included?'is-blocked':''} ${selected}" data-critical-row="${n.id}">
-    <div class="critical-row-info"><input type="checkbox" data-critical-include="${n.id}" aria-label="Incluir actividad ${esc(n.t.annex)}" ${n.included?'checked':''}>
+    <div class="critical-row-info">${ganttOrder.handle(n,positions.get(n.id))}<input type="checkbox" data-critical-include="${n.id}" aria-label="Incluir actividad ${esc(n.t.annex)}" ${n.included?'checked':''}>
       <button type="button" class="critical-row-label" data-critical-pick="${n.id}" aria-label="${annex} · ${esc(n.t.title)} · ${workSummary}" title="${annex} · ${esc(n.t.title)} · ${workSummary}">
-       <span class="cg-work-identity"><span class="cg-work-ref">${dot}<span>${annex}</span></span><span class="cg-work-pct"><span>Avance </span>${progress}%</span></span><b>ID ${n.id} · ${esc(n.t.title)}</b><small>${role?`<strong style="color:${accent}">${role}</strong> · `:""}<span>${esc(line)}</span>${n.due.waiting?'<span>En espera de predecesora</span>':n.reference?.provisionalFinish?'<span>Fin provisional para sucesoras: hoy</span>':''}${n.due.days?'<span class="deadline-note">'+n.due.days+' d desde el fin original</span>':''}${n.duration!==null?'<span>Duración: '+cgDigits(n.duration)+'</span>':''}${n.milestone?'<span>Hito</span>':''}${summary?'<span>'+esc(summary)+'</span>':''}</small>
-      </button>${riskButton}${n.critical?'<span class="critical-flag">CRÍTICA</span>':''}<button type="button" class="cg-open-activity" aria-haspopup="dialog" aria-controls="activity-sheet" data-open-activity="${n.id}" aria-label="Abrir ${esc(n.t.annex||n.id)} · ${esc(cgCategory(n))}" title="Abrir ficha de ${esc(n.t.title)}">Ficha</button></div>
+       <b>${esc(n.t.title)}</b><span class="cg-work-identity"><span class="cg-work-ref">${dot}<span title="${esc(activityFocus.annexHint(n.t))}">${annex}</span></span><span class="cg-work-pct"><span>Avance </span>${progress}%</span></span><small>${role?`<strong style="color:${accent}">${role}</strong> · `:""}<span>${esc(line)}</span>${n.due.waiting?'<span>En espera de predecesora</span>':n.reference?.provisionalFinish?'<span>Fin provisional para sucesoras: hoy</span>':''}${n.due.days?'<span class="deadline-note">'+n.due.days+' d desde el fin original</span>':''}${n.duration!==null?'<span>Duración: '+cgDigits(n.duration)+'</span>':''}${n.milestone?'<span>Hito</span>':''}${summary?'<span>'+esc(summary)+'</span>':''}</small>
+      </button>${riskButton}${n.critical?'<span class="critical-flag">CRÍTICA</span>':''}<button type="button" class="cg-open-activity" aria-haspopup="dialog" aria-controls="activity-sheet" data-open-activity="${n.id}" aria-label="Abrir ${annex} · ${esc(cgCategory(n))}" title="Abrir ficha de ${esc(n.t.title)}">Ficha</button></div>
     <div class="critical-rail${period?' cg-reprogrammed':''}${effective&&placement==='stacked'?' cg-stacked':''}${spans.length?' cg-has-layers':''}${separate?' has-forecast':delayRect?' ends-at-delay':''}" data-critical-pick="${n.id}">${ghost}${bar}${ports}${baseline}${delay}${band}${current}${revision}${markToday()}${editRange}${cgLayerHTML(spans,left,dayWidth)}</div></div>`);
   }
  }
@@ -363,7 +364,7 @@ function updatePredecessorChoices(){
   const input=row.querySelector('input'),id=Number(input.value);
   input.checked=dependencyDraft.ids.has(id);
   if(input.checked)selected.push('<button type="button" class="ux-chip" data-remove-peer="'+id+'" aria-label="Quitar '+esc(row.textContent.trim())+'">'+esc(row.dataset.annex||id)+' · '+esc(row.dataset.title)+' ×</button>');
-  row.hidden=!normalize(row.textContent).includes(needle);if(!row.hidden)visible++;
+  row.hidden=!normalize(row.textContent+' '+(row.dataset.fullAnnex||'')).includes(needle);if(!row.hidden)visible++;
  }
  $('predecessor-chips').innerHTML=selected.join('')||'Ninguna seleccionada';
  $('predecessor-empty').hidden=visible!==0;renderPlanRules();
@@ -390,7 +391,8 @@ function renderCriticalInspector(result=computeCriticalCPM(criticalActivities,cr
  const chosen=new Set(node.predecessors);
  const signature=JSON.stringify([currentAccount?.id,node.id,node.included,[...chosen].sort((a,b)=>a-b),canonicalPlanRules(chosen,node.rules)]);
  if(dependencyDraft?.signature!==signature)dependencyDraft={signature,ids:new Set(chosen),rules:structuredClone(node.rules),query:'',included:node.included,revision:criticalActivities.find(r=>r.id===node.id)?.revision,prior:criticalConfiguration.has(node.id)?[node.included,criticalConfiguration.get(node.id).predecessors]:null};
- const options=peers.map(n=>`<label data-peer data-annex="${esc(n.t.annex)}" data-title="${esc(n.t.title)}"><input type="checkbox" value="${n.id}"><span>${esc(cgCategory(n))} · ${esc(n.t.annex)} · ${esc(n.t.title)}${n.included?'':' (excluida del cálculo)'}</span></label>`).join('');
+ const peerYears=activityFocus.mixedYears(peers.map(n=>n.t));
+ const options=peers.map(n=>`<label data-peer data-full-annex="${esc(n.t.annex)}" data-annex="${esc(activityFocus.shortAnnex(n.t,peerYears))}" data-title="${esc(n.t.title)}"><input type="checkbox" value="${n.id}"><span>${esc(cgCategory(n))} · ${esc(activityFocus.shortAnnex(n.t,peerYears))} · ${esc(n.t.title)}${n.included?'':' (excluida del cálculo)'}</span></label>`).join('');
  box.innerHTML=`<h3>Configurar · ${esc(node.t.annex)} · ${esc(node.t.title)}</h3>
  <p class="muted">Rubro: ${esc(cgCategory(node))} · Inicio vigente: ${esc(node.due.currentStart||'Sin fecha')} · Fin original: ${esc(node.t.end||'Sin fecha')}
  · Duración: ${node.duration!==null?node.duration+(node.milestone?' (hito)':node.natural?' días naturales':' jornadas'):'no disponible'}</p>
@@ -423,7 +425,7 @@ async function loadCriticalPath(){
  if(!$('critical-gantt').querySelector('.critical-chart'))$('critical-gantt').innerHTML='<p style="padding:18px">Consultando las actividades…</p>';
  const [data,config]=await Promise.all([
   criticalPages(()=>cloud.from('activities').select('id,data,revision').is('deleted_at',null).order('id')),
-  criticalPages(()=>cloud.from('dydem_critical_config').select('activity_id,included,predecessors').order('activity_id')),loadObraRecords()
+  criticalPages(()=>cloud.from('dydem_critical_config').select('activity_id,included,predecessors').order('activity_id')),loadObraRecords(),ganttOrder.load()
  ]);
  if(currentAccount!==account||!criticalMode)return;
  criticalActivities=data.map(r=>({...r,id:Number(r.id)}));
@@ -584,7 +586,7 @@ $('critical-config-panel').addEventListener('submit',async e=>{
 
 // A relationship leaves the sheet containing the finish and enters the one
 // containing the start. Keep both references, even when both bars share a sheet.
-function cgPrintRelations(pages,activities){
+function cgPrintRelations(pages,activities,printRefs){
  const starts=new Map(),finishes=new Map(),known=new Set(activities.map(n=>n.id));
  const plans=pages.map((page,sheet)=>{
   const rows=page.nodes.map((node,row)=>{
@@ -601,7 +603,7 @@ function cgPrintRelations(pages,activities){
  });
  function ref(id,other,sheet,provisional,edge,rule){
   const location=other?(other.sheet===sheet?'':'/H'+(other.sheet+1)):(known.has(id)?' (filtrada)':' (ausente)');
-  return {id,edge,text:'#'+id+location+(rule.type==='FS'&&!rule.lag?'':' '+cgRuleText(rule))+(provisional?'†':'')};
+  return {id,edge,text:(printRefs.get(id)||'Sin referencia')+location+(rule.type==='FS'&&!rule.lag?'':' '+cgRuleText(rule))+(provisional?'†':'')};
  }
  for(const target of activities){
   for(const id of new Set(target.predecessors)){
@@ -800,7 +802,7 @@ function cgPrintDimensions(sheets,items,detail){
  }
  return {rowMm,barMm:cgPrintBarHeight(items,rowMm,Math.min(3,rowMm/2))};
 }
-function cgLinkedChart(page,plan,dimensions,detail){
+function cgLinkedChart(page,plan,dimensions,detail,printRefs){
  const L=cgLinkedLayout,rows=page.nodes,days=page.last-page.first+1;
  const unitsPerMm=L.width/cgPrintWidthMm;
  const h=dimensions.rowMm*unitsPerMm,barHeight=dimensions.barMm*unitsPerMm;
@@ -850,8 +852,8 @@ function cgLinkedChart(page,plan,dimensions,detail){
   }
   ticks.push(label(detail?px+w/2:px+1,34,detail?cgISO(d).slice(-2):cgDateText(d),detail?12:11,detail?w-1:Math.min(40,L.lastX-px),{center:detail}));
  }
- const fields=detail?label(5,24,'ID · Rubro · Anexo · Actividad',15,L.labelsEnd-12,title):
-  label(4,24,'ID',14,34,title)+label(43,24,'Actividad por rubro',14,L.labelsEnd-50,title);
+ const fields=detail?label(5,24,'Anexo · Rubro · Actividad',15,L.labelsEnd-12,title):
+  label(43,24,'Actividad por rubro',14,L.labelsEnd-50,title);
  const headers=fields+label(L.labelsEnd+7,24,'Predecesoras',15,154,{color:cgPrintInk.in,bold:true})+
   label(L.outPort+10,24,'Sucesoras',15,150,{color:cgPrintInk.out,bold:true});
  function references(list,currentId,incoming,y){
@@ -877,7 +879,7 @@ function cgLinkedChart(page,plan,dimensions,detail){
   let markup=`<line x1="0" x2="${L.width}" y1="${y-h/2}" y2="${y-h/2}" stroke="${separator}"/>`;
   if(detail){
    markup+=cgPrintWorkDot(n,9,y-h*.20-4,6.5)+
-    label(19,y-h*.20,(n.t.annex||'Sin anexo')+' · #'+n.id+' · '+cgCategory(n),12,L.labelsEnd-26,title)+
+    label(19,y-h*.20,printRefs.get(n.id)+' · '+cgCategory(n),12,L.labelsEnd-26,title)+
     label(5,y+h*.13,cgPrintActivityName(n),14,L.labelsEnd-12)+
     label(5,y+h*.43,(n.milestone?'Hito · ':'')+(n.critical?'Crítica':!n.included?'Excluida':n.slack===null?'Sin cálculo':'Holgura '+cgDigits(n.slack))+' · Avance '+activityFocus.progress(n.t)+'%'+(cgPlanningSummary(n)?' · '+cgPlanningSummary(n):''),11,L.labelsEnd-12);
   }else{
@@ -886,7 +888,7 @@ function cgLinkedChart(page,plan,dimensions,detail){
     markup+=`<rect x="0" y="${gy}" width="${L.labelsEnd}" height="${headingHeight}" fill="#e3ebf2"/>`+
      label(5,gy+headingHeight*.5+groupFont*.34,cgCategory(n),groupFont,L.labelsEnd-12,title);
    }
-   const activityTitle=(n.t.annex||n.id)+' · '+activityFocus.progress(n.t)+'% · '+(n.milestone?'◆ ':'')+cgPrintActivityName(n)+(cgPlanningSummary(n)?' · '+cgPlanningSummary(n):''),available=L.labelsEnd-66;
+   const activityTitle=printRefs.get(n.id)+' · '+activityFocus.progress(n.t)+'% · '+(n.milestone?'◆ ':'')+cgPrintActivityName(n)+(cgPlanningSummary(n)?' · '+cgPlanningSummary(n):''),available=L.labelsEnd-66;
    markup+=cgPrintWorkDot(n,47,y,Math.min(6.5,h*.36));
    measure.font=font+'px Arial';
    if(h>=18&&measure.measureText(activityTitle).width>available*1.15){
@@ -897,7 +899,7 @@ function cgLinkedChart(page,plan,dimensions,detail){
     markup+=label(55,y-h*.22+small*.32,words.slice(0,cut).join(' '),small,available)+
      label(55,y+h*.25+small*.32,words.slice(cut).join(' '),small,available);
    }else markup+=label(55,baseline,activityTitle,font,available);
-   markup+=label(4,baseline,n.id,font,35,title);
+
   }
   markup+=references(incoming,n.id,true,y)+references(outgoing,n.id,false,y);
   const color=!n.included?'#718096':n.critical?'#ab2639':'#4280ad';
@@ -955,7 +957,9 @@ function cgPrintPlan(result,visible=cgVisibleActivities(result)){
  const format=[2,3,4,6,8].includes(selected)?selected:0;
  const showLinks=$('critical-print-links').checked;
  const items=(full?result.all:visible).slice().sort((a,b)=>cgCompareGroups(a,b)||
-  (a.earlyStart??a.start??Infinity)-(b.earlyStart??b.start??Infinity)||a.id-b.id);
+  ganttOrder.compare(a,b));
+ const withYear=activityFocus.mixedYears(items.map(n=>n.t));
+ const printRefs=new Map(result.all.map(n=>[n.id,activityFocus.shortAnnex(n.t,withYear)]));
  const sheets=[];
  let first=Infinity,last=-Infinity;
  const intervals=items.map(n=>{
@@ -1000,7 +1004,7 @@ function cgPrintPlan(result,visible=cgVisibleActivities(result)){
    }
   }
  }
- return {result,items,scopeLabel,format,showLinks,first,last,sheets};
+ return {result,items,printRefs,scopeLabel,format,showLinks,first,last,sheets};
 }
 function cgPrintCount(count,singular,plural){return count+' '+(count===1?singular:plural)}
 function cgUpdatePrintSummary(plan){
@@ -1012,7 +1016,7 @@ function cgUpdatePrintSummary(plan){
  $('critical-print').disabled=!sheets.length;
  $('critical-print-summary').textContent=[scopeLabel,count,categories,pages,showLinks?'Con flechas':'Sin flechas'].join(' · ')+help;
 }
-function printCriticalGanttPdf({result:cpm,items,scopeLabel,showLinks,sheets}){
+function printCriticalGanttPdf({result:cpm,items,printRefs,scopeLabel,showLinks,sheets}){
  const dimensions=cgPrintDimensions(sheets,items,true);
  const thickness=dimensions.barMm*28/dimensions.rowMm;
  const DAY=cgPrintDays;
@@ -1026,11 +1030,11 @@ function printCriticalGanttPdf({result:cpm,items,scopeLabel,showLinks,sheets}){
  const dateLabel=n=>cgDateText(n);
  const summarize=n=>{
   const label=n.critical?'CRÍTICA':!n.included?'Excluida':n.duration===null?'Sin fechas':n.slack===null?'Por calcular':'Holgura '+cgDigits(n.slack);
-  const refs=showLinks?[]:n.predecessors.map(id=>"#"+id);
+  const refs=showLinks?[]:n.predecessors.map(id=>printRefs.get(id)||'Sin referencia');
   return (n.milestone?'Hito · ':'')+label+' · Avance '+Math.max(0,Math.min(100,Number(n.t.progress)||0))+'%'+(refs.length?' · Dep.: '+refs.join(', '):'')+(cgPlanningSummary(n)?' · '+cgPlanningSummary(n):'');
  };
  const weekNumber=n=>{const dt=new Date(n*CG_DAY_MS);return weekInfo(new Date(dt.getUTCFullYear(),dt.getUTCMonth(),dt.getUTCDate())).week};
- const plans=showLinks?cgPrintRelations(sheets,cpm.all):null;
+ const plans=showLinks?cgPrintRelations(sheets,cpm.all,printRefs):null;
  const pages=sheets.map((sheet,pageIndex)=>{
    const {first:start,last:end,nodes,w,group,groups,periodCount}=sheet;
    const plan=plans?.[pageIndex];
@@ -1055,14 +1059,14 @@ function printCriticalGanttPdf({result:cpm,items,scopeLabel,showLinks,sheets}){
       +(rect&&!rect.continuedRight?cgPrintBarDot(n,at(Math.max(a,start)),at(Math.min(b,end)+1),tracks.scheduleY,tracks.scheduleH):'');
      const delayTrack=overlays?`<svg viewBox="0 0 784 28" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;z-index:3">${overlays}</svg>`:'';
      return `<div class="cp-row">
-      <div class="cp-label"><b>${cgWorkDot(cgWorkState(n.t))} ${esc(n.t.annex||n.id)} · #${n.id} · ${esc(cgCategory(n))}</b>
+      <div class="cp-label"><b>${cgWorkDot(cgWorkState(n.t))} ${esc(printRefs.get(n.id))} · ${esc(cgCategory(n))}</b>
         <span class="cp-name">${esc(cgPrintActivityName(n))}</span><small>${esc(summarize(n))}</small></div>
       <div class="cp-track"><div class="cp-grid">${bg}</div>${rectHTML}${note}${delayTrack}</div></div>`;
     }).join('')||'<div class="cp-empty">No hay actividades en este periodo con los filtros actuales.</div>';
     return `<div class="cp-chart"><div class="cp-header"><div class="cp-caption">RUBRO · ANEXO · ACTIVIDAD · DEPENDENCIAS</div>
      <div class="cp-calendar"><div class="cp-weeks">${weeks}</div><div class="cp-dates">${dates}</div></div></div><div class="cp-rows">${rows}</div></div>`;
    };
-   const chart=plan?cgLinkedChart(sheet,plan,dimensions,true):plainChart();
+   const chart=plan?cgLinkedChart(sheet,plan,dimensions,true,printRefs):plainChart();
    const partial=groups>1?` · Grupo ${group+1} de ${groups}`:'';
    const warning=cpm.cyclic?'Advertencia: hay dependencias circulares.':cpm.provisional?'Cálculo provisional: verifica fechas y dependencias.':'Ruta crítica calculada por CPM.';
    return `<section class="cp-sheet${plan?' cp-with-links':''}">
@@ -1136,7 +1140,7 @@ function printCriticalGanttPdf({result:cpm,items,scopeLabel,showLinks,sheets}){
  printWindow('DYDEM · Ruta crítica general · Gantt',html,css,true);
 }
 
-function printCriticalOverview({result,items,scopeLabel,showLinks,first,last,sheets:pageRows}){
+function printCriticalOverview({result,items,printRefs,scopeLabel,showLinks,first,last,sheets:pageRows}){
  const startOf=n=>n.earlyStart??n.reference?.from??n.start;
  const endOf=n=>n.earlyEnd??n.reference?.to??n.end;
  const pages=pageRows.length,days=last-first+1;
@@ -1157,7 +1161,7 @@ function printCriticalOverview({result,items,scopeLabel,showLinks,first,last,she
  const dimensions=cgPrintDimensions(pageRows,items,false),unitsPerMm=1400/cgPrintWidthMm;
  const rowHeight=dimensions.rowMm*unitsPerMm,barHeight=dimensions.barMm*unitsPerMm;
  const font=Math.min(14,rowHeight*.72);
- const plans=showLinks?cgPrintRelations(pageRows,result.all):null;
+ const plans=showLinks?cgPrintRelations(pageRows,result.all,printRefs):null;
  const sheets=pageRows.map((page,i)=>{
   const {begin,end,nodes:rows}=page,plan=plans?.[i];
   const plainChart=()=>{
@@ -1183,18 +1187,18 @@ function printCriticalOverview({result,items,scopeLabel,showLinks,first,last,she
      `<rect data-bar="${n.id}" x="${x1}" y="${tracks.scheduleY-tracks.scheduleH/2}" width="${x2-x1}" height="${tracks.scheduleH}" fill="${color}"/>`;
     const boundary=(j===0||cgCategory(rows[j-1])!==cgCategory(n));
     return `<g data-activity="${n.id}">${boundary?`<line x1="0" x2="1400" y1="${y}" y2="${y}" stroke="#587593" stroke-width="1.5"/>`:'' }<line x1="0" x2="1400" y1="${y+rowHeight}" y2="${y+rowHeight}" stroke="#dce3e9"/>`+
-     label(1,baseline,n.id,font,32)+label(36,baseline,cgCategory(n),font,183)+
+     label(3,baseline,cgCategory(n),font,213)+
      cgPrintWorkDot(n,titleX+4,y+rowHeight*.5,Math.min(6.5,rowHeight*.36))+
-     label(titleX+12,baseline,(n.t.annex||n.id)+' · '+activityFocus.progress(n.t)+'% · '+(n.milestone?'◆ ':'')+cgPrintActivityName(n)+(cgPlanningSummary(n)?' · '+cgPlanningSummary(n):''),font,579-titleX)+label(598,baseline,n.predecessors.join(', ')||'—',font,144)+bar+cgDeadlineSVG(n,first,last,chartX,tracks)+cgPlanningSVG(n,first,last,chartX,y+rowHeight*.5,rowHeight)+(visible&&b<=last?cgPrintBarDot(n,x1,x2,tracks.scheduleY,tracks.scheduleH):'')+'</g>';
+     label(titleX+12,baseline,printRefs.get(n.id)+' · '+activityFocus.progress(n.t)+'% · '+(n.milestone?'◆ ':'')+cgPrintActivityName(n)+(cgPlanningSummary(n)?' · '+cgPlanningSummary(n):''),font,579-titleX)+label(598,baseline,n.predecessors.map(id=>printRefs.get(id)||'Sin referencia').join(', ')||'—',font,144)+bar+cgDeadlineSVG(n,first,last,chartX,tracks)+cgPlanningSVG(n,first,last,chartX,y+rowHeight*.5,rowHeight)+(visible&&b<=last?cgPrintBarDot(n,x1,x2,tracks.scheduleY,tracks.scheduleH):'')+'</g>';
    }).join('');
    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 ${cgOverviewHeightMm*unitsPerMm}" preserveAspectRatio="xMinYMin meet">
-    ${label(1,17,'ID',13,32,true)}${label(36,17,'Rubro',13,183,true)}${label(titleX,17,'Actividad',13,591-titleX,true)}${label(598,17,'Predecesoras (ID)',13,145,true)}${weekHeader}${grid}${body}</svg>`;
+    ${label(3,17,'Rubro',13,213,true)}${label(titleX,17,'Actividad',13,591-titleX,true)}${label(598,17,'Predecesoras',13,145,true)}${weekHeader}${grid}${body}</svg>`;
   };
-  const chart=plan?cgLinkedChart(page,plan,dimensions,false):plainChart();
+  const chart=plan?cgLinkedChart(page,plan,dimensions,false,printRefs):plainChart();
   return `<section><header><h1>DYDEM · Ruta crítica general</h1><b>Hoja ${i+1} de ${pages}</b></header>
    <p>${scopeLabel} · ${cgISO(first)} – ${cgISO(last)} · Actividades ${begin+1} a ${end} de ${items.length} · ${result.cyclic?'Dependencias circulares':result.provisional?'Cálculo provisional':'Fechas calculadas por CPM'}</p>
    ${chart}
-   <footer>${cgPrintWorkKey}<br><b style="color:#ab2639">■ Crítica</b>　<b style="color:#357cb4">■ Incluida</b>　<b style="color:#718096">■ Excluida</b> · ${cgDeadlineLegend} · ${cgPlanLegend} · ${plan?cgPrintArrowKey:'Las predecesoras se identifican por su ID en cualquier hoja.'}</footer></section>`;
+   <footer>${cgPrintWorkKey}<br><b style="color:#ab2639">■ Crítica</b>　<b style="color:#357cb4">■ Incluida</b>　<b style="color:#718096">■ Excluida</b> · ${cgDeadlineLegend} · ${cgPlanLegend} · ${plan?cgPrintArrowKey:'Las predecesoras se identifican por su anexo en cualquier hoja.'}</footer></section>`;
  }).join('');
  printWindow('DYDEM · Gantt panorámico',sheets,`@page{size:A4 landscape;margin:7mm}
  *{box-sizing:border-box;print-color-adjust:exact;-webkit-print-color-adjust:exact}

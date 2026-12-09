@@ -75,7 +75,7 @@ test('La vista de cadena recorre ramas y convergencias, incluso sin fechas o fue
   if(!controls.has(id))controls.set(id,{value:'',checked:false});
   return controls.get(id);
  };
- const ctx=vm.createContext({$,cgCategory:()=>'HVAC',cgRelationMode:'all'});
+ const ctx=vm.createContext({$,activityFocus:env.activityFocus,cgCategory:()=>'HVAC',cgRelationMode:'all'});
  vm.runInContext(source.slice(source.indexOf('let criticalDisplayDate='),source.indexOf('function cgChainControls(')),ctx);
  const ids=()=>Array.from(ctx.cgVisibleActivities(result),n=>n.id);
  $('critical-search').value='47_2';$('critical-only-included').checked=true;
@@ -175,7 +175,7 @@ test('La pantalla y el PDF comienzan en la primera semana de alta y recortan los
   printWindow(title,html){ctx.printed=html}
  });
  const read=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
- vm.runInContext(read('dydem-obraplan.js'),ctx);vm.runInContext(source,ctx);
+ vm.runInContext(read('dydem-obraplan.js'),ctx);vm.runInContext(read('dydem-orden.js'),ctx);vm.runInContext(source,ctx);
  const core=read('dydem.js');
  vm.runInContext(core.slice(core.indexOf('function weekInfo('),core.indexOf('function workCategoryOptions(')),ctx);
  assert.equal(ctx.cgEntryMonday({weekCode:'2020-S53'}),day('2020-12-28'));

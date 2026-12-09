@@ -128,14 +128,18 @@
   return [0,1,2,3,4,5,6].find(i=>!t.steps?.[i]);
  }
  const normalized=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
- const matchesSearch=(t,query)=>normalized(`${t.id} ${t.annex||''} ${t.title||''}`).includes(normalized(query).trim());
+ function annexParts(t){return /^(\d{4})-(\d{2})-(\d+)$/.exec(t?.annex||'')}
+ function shortAnnex(t,year=false){const p=annexParts(t);return p?(year?p[1]+' · ':'')+'S'+p[2]+'-'+String(Number(p[3])).padStart(2,'0'):String(t?.annex||'#'+t.id)}
+ function annexHint(t){const p=annexParts(t);return p?'Semana '+Number(p[2])+' de '+p[1]+' · Actividad '+Number(p[3])+' · '+t.annex:String(t.annex||'')}
+ function mixedYears(items){return new Set(items.map(t=>annexParts(t)?.[1]).filter(Boolean)).size>1}
+ const matchesSearch=(t,query)=>normalized(`${t.id} ${t.annex||''} ${shortAnnex(t)} ${shortAnnex(t,true)} ${t.title||''}`).includes(normalized(query).trim());
  function matchesFilter(t,filter,{today=todayISO(),pendingApproval=false}={}){
   if(filter==='approval')return !finished(t)&&pendingApproval;
   if(filter==='overdue')return deadline(t,today).canAppend;
   if(filter==='closure')return closure(t);
   return true;
  }
- const api=Object.freeze({setReferences,referenceFor,historyFields,periods,proposalSegments,segmentLabel,segmentTitle,periodText,validatePeriod,filters,progress,finished,workDone,validDate,todayISO,firstProposalDate,closure,deadline,overdue,stage,matchesSearch,matchesFilter});
+ const api=Object.freeze({setReferences,referenceFor,historyFields,periods,proposalSegments,segmentLabel,segmentTitle,periodText,validatePeriod,filters,progress,finished,workDone,validDate,todayISO,firstProposalDate,closure,deadline,overdue,stage,shortAnnex,annexHint,mixedYears,matchesSearch,matchesFilter});
  if(typeof module==='object'&&module.exports)module.exports=api;
  else root.DydemActivityFocus=api;
 })(typeof globalThis==='undefined'?this:globalThis);

@@ -73,10 +73,11 @@ function sortedCompactItems(items){
  }).map(entry=>entry.t);
 }
 function compactListHTML(items){
+ const withYear=activityFocus.mixedYears(items);
  if(!items.length)return '<p class="empty">Sin actividades con estos filtros.</p>';
- return '<div class="planning-table-scroll"><table class="planning-table"><caption class="visually-hidden">Actividades del rubro</caption><thead><tr><th>Anexo</th><th>Actividad</th><th>Avance</th><th>Próxima acción</th><th>Fin previsto</th></tr></thead><tbody>'+sortedCompactItems(items).map(t=>{
+ return '<div class="planning-table-scroll"><table class="planning-table"><caption class="visually-hidden">Actividades del rubro</caption><thead><tr><th>Anexo</th><th>Actividad</th><th>Avance</th><th>Próxima acción</th><th>Fin previsto</th><th>Editar</th></tr></thead><tbody>'+sortedCompactItems(items).map(t=>{
   const readiness=readinessText(t);
-  return '<tr><td>'+esc(t.annex||'#'+t.id)+'</td><td><button class="planning-link" data-open-unified="'+t.id+'">'+esc(t.title)+'</button></td><td>'+activityFocus.progress(t)+'%</td><td>'+esc(activityNextAction(t).text)+(readiness?'<small>'+esc(readiness)+'</small>':'')+'</td><td>'+esc(shortDate(activityFocus.deadline(referenceTask(t)).current))+'</td></tr>';
+  return '<tr><td title="'+esc(activityFocus.annexHint(t))+'">'+esc(activityFocus.shortAnnex(t,withYear))+'</td><td><button class="planning-link" data-open-unified="'+t.id+'">'+esc(t.title)+'</button></td><td>'+activityFocus.progress(t)+'%</td><td>'+esc(activityNextAction(t).text)+(readiness?'<small>'+esc(readiness)+'</small>':'')+'</td><td>'+esc(shortDate(activityFocus.deadline(referenceTask(t)).current))+'</td><td class="quick-edits"><button type="button" class="planning-link" data-open-unified="'+t.id+'" data-quick-tab="dates">Fechas</button> <button type="button" class="planning-link" data-open-unified="'+t.id+'" data-quick-tab="progress">Avance</button></td></tr>';
  }).join('')+'</tbody></table></div>';
 }
 const scheduleMonth=new Intl.DateTimeFormat('es-MX',{month:'short',timeZone:'UTC'});

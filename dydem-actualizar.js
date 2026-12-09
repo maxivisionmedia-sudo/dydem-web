@@ -65,14 +65,19 @@ function mountFieldUpdate(host,initialRow,onSaved=()=>{}) {
   notify(success);reload.hidden=true;undo.hidden=false;undo.disabled=!planningUndo.available;preview();
   await onSaved(saved);
  }
- form.addEventListener('input',()=>{
-  if(!busy){undo.hidden=true;preview()}
+ let forecastTimer;
+ form.addEventListener('input',e=>{
+  if(busy)return;undo.hidden=true;
+  if(e.target.name==='report'){if(blocker){blocker.hidden=!report();blocker.disabled=!report()}if(submit)submit.disabled=!mayPlan&&!report();return}
+  if(!['progress','remaining'].includes(e.target.name))return;
+  clearTimeout(forecastTimer);forecastTimer=setTimeout(()=>{if(current()&&!busy)preview()},160);
  });
  form.addEventListener('submit',async event=>{
   event.preventDefault();if(!mayWrite||busy||!current()||!form.reportValidity())return;
+  const advance=!!event.submitter?.dataset.saveNext;let savedForNext=false;
   const pct=mayPlan?Number(input('progress').value):null,rest=mayPlan?amount():null;
   const item=report()?{id:issueId,title:input('title').value.trim(),owner:input('owner').value,due:input('due').value,status:'open'}:null;
-  if(!item&&(!mayPlan||pct===activityFocus.progress(row.data)&&rest===(row.data.fieldPlan?.remaining??null))){notify('Sin cambios para guardar.');return}
+  if(!item&&(!mayPlan||pct===activityFocus.progress(row.data)&&rest===(row.data.fieldPlan?.remaining??null))){notify('Sin cambios para guardar.');if(advance){sheet.dirty=false;await nextQuickActivity()}return}
   if(item&&!item.title){input('title').focus();notify('Escribe qué impide avanzar.');return}
   const params={p_id:Number(row.id),p_revision:row.revision,p_progress:pct,p_remaining:rest,p_blocker:item};
   busy=true;form.setAttribute('aria-busy','true');controls.disabled=true;submit.disabled=true;undo.hidden=true;reload.hidden=true;notify('Guardando…');
@@ -93,7 +98,7 @@ function mountFieldUpdate(host,initialRow,onSaved=()=>{}) {
    const {data,error}=await cloud.rpc('dydem_save_field_update',params);
    if(error)throw error;
    scheduleCloudRefresh();
-   if(current())await accept(data,'Guardado.');
+   if(current()){await accept(data,'Guardado.');savedForNext=true}
   }catch(e){
    if(current()){
     const changed=e.code==='40001'||/cambi[oó]|versi[oó]n|conflicto/i.test(messageError(e));
@@ -101,7 +106,7 @@ function mountFieldUpdate(host,initialRow,onSaved=()=>{}) {
    }
   }finally{
    busy=false;controls.disabled=false;form.removeAttribute('aria-busy');
-   if(current())preview();
+   if(current()){preview();if(advance&&savedForNext)await nextQuickActivity()}
   }
  });
  reload.addEventListener('click',async()=>{

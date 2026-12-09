@@ -40,6 +40,7 @@ test('Los controladores coinciden con la barra activa en el Gantt y en el cronog
   weekInfo:()=>({start:after(-3),end:after(4)}),needsMyApproval:()=>false,status:empty,isBuilt:()=>false,
   statusDot:empty,planTimelineLayers:empty,commitmentText:empty
  });
+ install(c,'dydem-orden.js');
  install(c,'dydem-obraplan.js');
  install(c,'dydem-date-resize.js');
  install(c,'dydem-critical.js','function cgLatestPeriod(','function cgPrintBarHeight(');

@@ -87,3 +87,12 @@ test('Una propuesta libre anterior a la original conserva ambos intervalos y el 
  const segments=focus.proposalSegments(periods,20);
  assert.deepEqual(segments.map(({kind,start,end})=>[kind,start,end]),[['current',2,5],['original',10,15],['delay',16,20]]);
 });
+
+test('El mismo anexo admite búsqueda corta y completa y distingue años al mostrarlos juntos',()=>{
+ const api=require('../dydem-activity-focus.js');
+ const a={id:10,annex:'2026-47-004',title:'Cortes'},b={...a,id:11,annex:'2027-47-004'};
+ assert.equal(api.shortAnnex(a),'S47-04');
+ assert(api.mixedYears([a,b]));assert.equal(api.shortAnnex(b,true),'2027 · S47-04');
+ for(const query of ['s47-04','2026-47-004','Cortes'])assert(api.matchesSearch(a,query));
+ assert(!api.matchesSearch(b,'2026-47-004'));assert.equal(api.shortAnnex({...a,annex:'47_4'}),'47_4');
+});
