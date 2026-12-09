@@ -23,7 +23,7 @@ function buildDependencyIndex(){
  dependencyIndex=result;
 }
 function readinessText(t){
- if(n.due.proposals.at(-1)?.free||activityFocus.progress(t)>0||activityFocus.workDone(t)||activityFocus.finished(t)||activityFocus.deadline(t).actual)return '';
+ if(activityFocus.progress(t)>0||activityFocus.workDone(t)||activityFocus.finished(t)||activityFocus.deadline(t).actual)return '';
  if(configuredLinks===null)return 'Dependencias pendientes de verificar';
  const ids=dependencyIndex.get(Number(t.id))||new Set();
  const waiting=[];let missing=configuredLinks[t.id]?.unavailable||false;
