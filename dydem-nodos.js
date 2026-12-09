@@ -27,7 +27,8 @@ const ganttNodes=(()=>{
  }
  function say(message){if(info.textContent!==message)info.textContent=message}
  function current(s){return session===s&&currentAccount===s.account&&criticalMode&&isAdmin()}
- function order(id){return session?.picking?(session.order.get(id)??Number.MAX_SAFE_INTEGER):0}
+ function rowOrder(){return new Map(Array.from(host.querySelectorAll('[data-critical-row]'),(row,i)=>[Number(row.dataset.criticalRow),i]))}
+ function order(id){return session?.picking&&session.mode===$('gantt-order-mode').value?(session.order.get(id)??Number.MAX_SAFE_INTEGER):0}
  async function flush(){
   const s=session;
   while(s?.pending.size&&current(s))await s.tail;
@@ -64,6 +65,9 @@ const ganttNodes=(()=>{
   // A refresh can replace the element holding pointer capture.
   if(gesture&&!gesture.button.isConnected)stopDrag();
   if(session&&(!current(session)||!displayedCriticalPlan.byId.has(session.id)))reset();
+  if(session?.picking&&session.mode!==$('gantt-order-mode').value){
+   session.order=rowOrder();session.mode=$('gantt-order-mode').value;
+  }
   paint(true);
  }
  function endPick(){
@@ -77,8 +81,7 @@ const ganttNodes=(()=>{
   if(hasUnsavedCriticalDraft()){say('Guarda primero los cambios pendientes en «Selección múltiple e inclusión».');return}
   const t=displayedCriticalPlan.byId.get(id).t;
   // Hold row order while the user chooses several names, even as CPM recalculates.
-  const order=new Map(Array.from(host.querySelectorAll('[data-critical-row]'),(row,i)=>[Number(row.dataset.criticalRow),i]));
-  session={id,side,task:t,account:currentAccount,picking,order,pending:new Map(),tail:Promise.resolve()};
+  session={id,side,task:t,account:currentAccount,picking,order:rowOrder(),mode:$('gantt-order-mode').value,pending:new Map(),tail:Promise.resolve()};
   criticalSelectedId=id;if(!isolatedChain)cgRelationMode='related';
   say('');renderCriticalGantt();
   return session;

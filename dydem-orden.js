@@ -4,20 +4,40 @@ const ganttOrder=(()=>{
  const mode=$('gantt-order-mode'),edit=$('gantt-order-edit'),note=$('gantt-order-note'),dialog=$('gantt-position');
  const category=n=>n.t.workCategory||'';
  const manual=()=>mode.value==='manual';
+ const grouped=()=>!['global-date','global-annex'].includes(mode.value);
+ const collator=new Intl.Collator('es',{numeric:true,sensitivity:'base'});
+ function annexKey(t){
+  const annex=String(t.annex||'').trim().replaceAll('_','-');
+  const year=/^(\d{4})/.exec(t.weekCode||t.weekStart||'')?.[1];
+  return year&&/^\d{1,2}-\d+$/.test(annex)?year+'-'+annex:annex;
+ }
+ function compareAnnex(a,b){
+  const x=annexKey(a.t),y=annexKey(b.t);
+  return Number(!x)-Number(!y)||collator.compare(x,y)||a.id-b.id;
+ }
  function compare(a,b){
+  if(mode.value==='global-annex'||mode.value==='group-annex')return compareAnnex(a,b);
   if(manual()){
    const ranks=records.get(category(a))?.ranks;
    const diff=(ranks?.get(a.id)??Infinity)-(ranks?.get(b.id)??Infinity);
    if(diff)return diff;
   }
-  const start=n=>n.earlyStart??n.reference?.from??n.start??Infinity;
+  const start=n=>{
+   const latest=mode.value==='global-date'&&ganttFreeDates?cgLatestPeriod(n):null;
+   return latest?.startDay??latest?.day??n.earlyStart??n.reference?.from??n.start??Infinity;
+  };
   return start(a)-start(b)||a.id-b.id;
+ }
+ function ordered(nodes,holdRows=false){
+  const byCategory=grouped();
+  return nodes.slice().sort((a,b)=>(byCategory?cgCompareGroups(a,b):0)||
+   (holdRows?ganttNodes.order(a.id)-ganttNodes.order(b.id):0)||compare(a,b));
  }
  function group(n){return displayedCriticalPlan.all.filter(x=>category(x)===category(n)).sort(compare)}
  function index(row){return {...row,ranks:new Map(row.activity_ids.map((id,i)=>[Number(id),i]))}}
  async function load(){
   const account=currentAccount,token=++read;
-  if(owner!==account?.id){records.clear();owner=account?.id;editing=false;mode.value=storeGet('gantt-order:'+owner)==='manual'?'manual':'date';note.textContent=''}
+  if(owner!==account?.id){records.clear();owner=account?.id;editing=false;const saved=storeGet('gantt-order:'+owner);mode.value=[...mode.options].some(o=>o.value===saved)?saved:'date';note.textContent=''}
   const {data,error}=await cloud.from('dydem_gantt_order').select('category,activity_ids,version');
   if(token!==read||account!==currentAccount)return false;
   if(error)throw error;
@@ -69,5 +89,5 @@ const ganttOrder=(()=>{
  host.addEventListener('drop',e=>{const row=target(e),p=dragId;if(!row)return;e.preventDefault();row.classList.remove('gantt-drop');dragId=null;
   void move(p.n,p.ids.indexOf(Number(row.dataset.criticalRow))+1,p.ids,p.version)});
  host.addEventListener('dragend',()=>{dragId=null;host.querySelectorAll('.gantt-drop').forEach(r=>r.classList.remove('gantt-drop'))});
- return {load,compare,handle,positions(nodes){const positions=new Map();if(editing){const counters=new Map();for(const n of [...nodes].sort((a,b)=>cgCompareGroups(a,b)||compare(a,b))){const k=category(n),p=(counters.get(k)||0)+1;counters.set(k,p);positions.set(n.id,p)}}return positions}};
+ return {load,grouped,ordered,handle,positions(nodes){const positions=new Map();if(editing){const counters=new Map();for(const n of [...nodes].sort((a,b)=>cgCompareGroups(a,b)||compare(a,b))){const k=category(n),p=(counters.get(k)||0)+1;counters.set(k,p);positions.set(n.id,p)}}return positions}};
 })();

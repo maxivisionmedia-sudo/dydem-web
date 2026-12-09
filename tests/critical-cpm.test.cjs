@@ -189,17 +189,53 @@ test('La pantalla y el PDF comienzan en la primera semana de alta y recortan los
  const rail=id=>$('critical-gantt').innerHTML.split('data-critical-row="'+id+'"')[1].split('class="critical-activity-row')[0];
  assert.doesNotMatch(rail(1),/class="critical-bar |data-port/);
  assert.match(rail(2),/class="critical-bar [^"]*"[^>]*style="left:0px;width:30px"/);
- for(const format of [0,2,3,4,6,8])for(const links of [false,true]){
-  $('critical-print-format').value=String(format);$('critical-print-links').checked=links;
+ for(const format of [0,1,2,3,5,7,11])for(const links of [false,true]){
+  $('critical-print-format').value=format?'custom':'detail';$('critical-print-pages').value=String(format);$('critical-print-links').checked=links;
   const plan=ctx.cgPrintPlan(result,result.all);
   assert.equal(plan.format,format);
-  if(format)assert.equal(plan.sheets.length,Math.min(format,plan.items.length));
+  if(format)assert.equal(plan.sheets.length,format);
   assert.equal(plan.first,day('2026-10-19'));
   assert(plan.sheets.every(p=>p.first>=plan.first));
   if(format)ctx.printCriticalOverview(plan);else ctx.printCriticalGanttPdf(plan);
   assert.doesNotMatch(ctx.printed,/data-bar="1"|NaN/);
   if(format)assert.match(ctx.printed,new RegExp('data-bar="2" x="'+(links?675:748)+'"'));
  }
- const filtered=ctx.cgPrintPlan(result,[result.byId.get(2)]);
+ const selected=[result.byId.get(2)];
+ $('critical-print-pages').value='5';
+ const split=ctx.cgPrintPlan(result,selected);
+ assert.equal(split.sheets.length,5);assert.equal(split.sheets[0].first,split.first);
+ assert.equal(split.sheets.at(-1).last,split.last);
+ for(const [i,p] of split.sheets.entries()){
+  assert.deepEqual(Array.from(p.nodes,n=>n.id),[2]);if(i)assert.equal(p.first,split.sheets[i-1].last+1);
+ }
+ for(const invalid of ['', '0','-1','2.5','999999999']){
+  $('critical-print-pages').value=invalid;
+  const invalidPlan=ctx.cgPrintPlan(result,selected);
+  assert(invalidPlan.pageError);assert.equal(invalidPlan.sheetCount,0);assert.deepEqual(Array.from(invalidPlan.sheets),[]);
+ }
+ const filtered=ctx.cgPrintPlan(result,selected);
  assert.equal(filtered.first,result.firstEntryMonday);
+});
+
+test('El orden global mezcla rubros y respeta el número de anexo, las fechas y el modo manual',async()=>{
+ const controls=new Map();
+ const $=id=>{
+  if(!controls.has(id))controls.set(id,{value:'',options:[],setAttribute(){},addEventListener(){}});
+  return controls.get(id);
+ };
+ const mode=$('gantt-order-mode');mode.options=['date','manual','group-annex','global-date','global-annex'].map(value=>({value}));
+ const orderFile=fs.readFileSync(path.join(__dirname,'../dydem-orden.js'),'utf8');
+ const ctx=vm.createContext({$,workCategories:['HVAC','Acabados'],storeGet:()=>'global-annex',currentAccount:{id:'qa'},isAdmin:()=>true,
+  cloud:{from:()=>({select:async()=>({data:[{category:'HVAC',activity_ids:[3,2],version:'r1'}]})})},ganttFreeDates:false});
+ vm.runInContext(source.slice(source.indexOf('const cgCategory='),source.indexOf('function cgWeekBands(')),ctx);
+ vm.runInContext(orderFile,ctx);
+ const order=vm.runInContext('ganttOrder',ctx);await order.load();
+ const nodes=[[1,'Acabados','2026-47-010',1],[2,'HVAC','2026-47-002',5],[3,'HVAC','2027-02-001',2],[4,'Acabados','',null],
+  [5,'Acabados','47_4',3]].map(([id,cat,annex,start])=>({id,start,t:{annex,workCategory:cat,weekCode:'2026-S47'}}));
+ const ids=()=>Array.from(order.ordered(nodes),n=>n.id);
+ assert.equal(mode.value,'global-annex');assert.deepEqual(ids(),[2,5,1,3,4]);
+ mode.value='global-date';assert.deepEqual(ids(),[1,3,5,2,4]);
+ mode.value='group-annex';assert.deepEqual(ids(),[2,3,5,1,4]);
+ mode.value='manual';assert.deepEqual(ids(),[3,2,1,5,4]);
+ assert.deepEqual(nodes.map(n=>n.id),[1,2,3,4,5]);
 });

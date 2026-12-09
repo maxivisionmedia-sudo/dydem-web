@@ -935,7 +935,9 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
 .critical-export legend{padding:0 5px;color:#263c59;font-size:13px;font-weight:700}
 .critical-export-controls{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px}
 .critical-export-controls label{display:inline-flex;align-items:center;gap:6px;color:#33465e;font-size:13px}
-.critical-export-controls select{max-width:100%;min-height:36px;padding:5px 8px;color:inherit;background:white;border:1px solid #aebfd3;border-radius:6px}
+.critical-export-controls label[hidden]{display:none}
+.cg-row-category{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#475569;font-weight:500}
+.critical-export-controls select,.critical-export-controls input[type=number]{max-width:100%;min-height:36px;padding:5px 8px;color:inherit;background:white;border:1px solid #aebfd3;border-radius:6px}
 .critical-export-controls [type=checkbox]{width:16px;height:16px;accent-color:#1f4fb8}
 .critical-export p{margin:8px 0 0;color:#365777;font-size:13px}
 @media(max-width:650px){.critical-export-controls{align-items:stretch;flex-direction:column}.critical-export-controls label{flex-wrap:wrap}}
@@ -1167,13 +1169,14 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
  <label><input id="critical-only-included" type="checkbox"> Solo incluidas</label>
  <label><input id="critical-only-critical" type="checkbox"> Solo críticas</label>
  <label><input id="critical-only-bottlenecks" type="checkbox"> Solo cuellos de botella</label>
- <label>Orden de filas <select id="gantt-order-mode"><option value="date">Por fecha de inicio</option><option value="manual">Manual por rubro</option></select></label>
+ <label>Orden de filas <select id="gantt-order-mode"><optgroup label="Toda la tabla"><option value="global-date">Cronológico en toda la tabla</option><option value="global-annex">Por anexo en toda la tabla</option></optgroup><optgroup label="Dentro de cada rubro"><option value="date" selected>Por fecha dentro del rubro</option><option value="group-annex">Por anexo dentro del rubro</option><option value="manual">Manual por rubro</option></optgroup></select></label>
  <button type="button" class="btn secondary" id="gantt-order-edit" aria-pressed="false" hidden>Reordenar</button><span role="status" id="gantt-order-note"></span>
  <button type="button" class="btn secondary" id="critical-refresh">Actualizar Gantt</button></div>
  <fieldset class="critical-export"><legend>Exportar Gantt a PDF</legend>
   <div class="critical-export-controls">
    <label>Alcance <select id="critical-print-scope"><option value="visible" selected>Actividades visibles</option><option value="all">Todas las actividades</option></select></label>
-   <label>Formato <select id="critical-print-format"><option value="0">Detalle · 4 semanas por bloque</option><option value="2">Panorámica · hasta 2 hojas</option><option value="3">Panorámica · hasta 3 hojas</option><option value="4" selected>Panorámica · hasta 4 hojas</option><option value="6">Panorámica · hasta 6 hojas</option><option value="8">Panorámica · hasta 8 hojas</option></select></label>
+   <label>Formato <select id="critical-print-format"><option value="custom" selected>Panorámica</option><option value="detail">Detalle · 4 semanas por bloque</option></select></label>
+   <label id="critical-pages-label">Número de hojas <input id="critical-print-pages" type="number" min="1" step="1" value="4" required inputmode="numeric" aria-describedby="critical-print-summary" style="width:6em"></label>
    <label><input id="critical-print-links" type="checkbox" checked> Incluir flechas de dependencia</label>
    <button type="button" class="btn" id="critical-print" aria-describedby="critical-print-summary" disabled>Exportar PDF</button>
   </div>
@@ -1220,4 +1223,4 @@ body.custom-mode .task .step:has(input[data-step]:disabled){background:#f0f3f7}
  <div id="sheet-body"></div><div id="sheet-status" role="status" aria-live="polite"></div>
  <footer><div id="sheet-card-actions" hidden><button type="button" class="btn" id="sheet-card-save">Guardar cambios</button><button type="button" class="btn secondary" id="sheet-card-finish">Finalizar actividad</button></div><button type="button" class="btn secondary" id="sheet-list">Ver en la lista del rubro</button></footer>
 </dialog>
-<script src="./config.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script><script src="./dydem-activity-focus.js?v=captura-1"></script><script src="./dydem-date-resize.js?v=propuesta-libre-1"></script><script src="./dydem-seguimiento.js?v=captura-1"></script><script src="./dydem-obraplan.js?v=propuesta-libre-1"></script><script src="./dydem-campo.js?v=espera-predecesora-1"></script><script src="./plano-visual.js?v=obra-1"></script><script src="./dydem-undo.js?v=captura-1"></script><script src="./dydem-zoom.js?v=limite-gantt-1"></script><script src="./dydem.js?v=captura-1"></script><script src="./dydem-relaciones.js?v=nodos-1"></script><script src="./dydem-nodos.js?v=presentacion-1"></script><script src="./dydem-orden.js?v=captura-1"></script><script src="./dydem-critical.js?v=captura-1"></script><script src="./dydem-menu-gantt.js?v=propuesta-libre-1"></script><script src="./dydem-actualizar.js?v=captura-1"></script><script src="./dydem-ficha.js?v=captura-1"></script><script src="./dydem-cuellos.js?v=espera-predecesora-1"></script><script src="./dydem-diagnostico.js?v=inicio-fs-1"></script></body></html>
+<script src="./config.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script><script src="./dydem-activity-focus.js?v=captura-1"></script><script src="./dydem-date-resize.js?v=propuesta-libre-1"></script><script src="./dydem-seguimiento.js?v=captura-1"></script><script src="./dydem-obraplan.js?v=propuesta-libre-1"></script><script src="./dydem-campo.js?v=espera-predecesora-1"></script><script src="./plano-visual.js?v=obra-1"></script><script src="./dydem-undo.js?v=captura-1"></script><script src="./dydem-zoom.js?v=limite-gantt-1"></script><script src="./dydem.js?v=captura-1"></script><script src="./dydem-relaciones.js?v=nodos-1"></script><script src="./dydem-nodos.js?v=orden-hojas-1"></script><script src="./dydem-orden.js?v=orden-hojas-1"></script><script src="./dydem-critical.js?v=orden-hojas-1"></script><script src="./dydem-menu-gantt.js?v=propuesta-libre-1"></script><script src="./dydem-actualizar.js?v=captura-1"></script><script src="./dydem-ficha.js?v=captura-1"></script><script src="./dydem-cuellos.js?v=espera-predecesora-1"></script><script src="./dydem-diagnostico.js?v=inicio-fs-1"></script></body></html>
