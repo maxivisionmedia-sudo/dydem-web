@@ -15,13 +15,15 @@ function install(ctx,file,start,end){
 }
 
 test('Los controladores coinciden con la barra activa en el Gantt y en el cronograma',()=>{
- const rows=[[-15,-10],[-9,-3],[-29,-20],[-30,-22]].map(([a,b],i)=>({
+ const rows=[[-15,-10],[-9,-3],[-29,-20],[-30,-22],[-90,-90]].map(([a,b],i)=>({
   id:i+1,data:{id:i+1,title:'Actividad '+(i+1),annex:'A'+(i+1),start:after(a),end:after(b),steps:[],progress:0}
  }));
  rows[1].data.after=1;
  Object.assign(rows[2].data,{after:2,revisedEnd:after(0),proposalStarts:[after(-2)]});
  Object.assign(rows[3].data,{revisedEnd:after(9),proposalStarts:[after(6)]});
 
+ // An actual finish was recorded on this one-day plan while the work stage was still open.
+ Object.assign(rows[4].data,{after:1,workCompletedDate:after(-90)});
  const elements=new Map(),empty=()=>'';
  function $(id){
   if(!elements.has(id))elements.set(id,{dataset:{},classList:{contains:()=>false},addEventListener(){}});
@@ -53,7 +55,7 @@ test('Los controladores coinciden con la barra activa en el Gantt y en el cronog
  c.allPlanNodes=()=>c.displayedCriticalPlan;
  c.renderDateSelection=()=>{};
 
- for(const id of [2,3,4]){
+ for(const id of [2,3,4,5]){
   c.criticalSelectedId=id;
   c.renderCriticalGantt(true);
   const row=$('critical-gantt').innerHTML.split('data-critical-row="'+id+'"')[1].split('class="critical-activity-row')[0];
@@ -71,4 +73,18 @@ test('Los controladores coinciden con la barra activa en el Gantt y en el cronog
   assert(card&&handles);
   assert.equal(handles[1],card[1]);
  }
+
+ const open=rows[4].data,due=focus.deadline(open);
+ assert.equal(due.actual,open.workCompletedDate);
+ assert.equal(due.canAppend,false);
+ const interval=c.diagramDateInterval('critical-gantt',open,due);
+ const end=iso(day(interval.end)+2);
+ const fields=c.diagramEditFields({record:rows[4],due,edge:'end',interval,host:{id:'critical-gantt'}},end);
+ assert.deepEqual({...fields},{start:interval.start,end});
+ assert.equal(focus.deadline({...open,...fields}).actual,open.workCompletedDate);
+ for(const closed of [{progress:100},{steps:[false,false,false,true]},{steps:[false,false,false,false,false,false,true]}]){
+  assert.equal(c.dateResizeAllowed({...open,...closed},due),false);
+ }
+ c.canEditStep=()=>false;
+ assert.equal(c.dateResizeAllowed(open,due),false);
 });

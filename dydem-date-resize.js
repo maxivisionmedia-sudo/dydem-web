@@ -7,7 +7,7 @@ function freeDateEditing(host){
 }
 function dateResizeAllowed(t,due){
  return !t.fieldPlan?.milestone&&canEditStep(0)&&activityFocus.validDate(t.start)&&due.original>=t.start&&
-  !activityFocus.finished(t)&&!activityFocus.workDone(t)&&!due.actual;
+  !activityFocus.finished(t)&&!activityFocus.workDone(t);
 }
 // Resolve both dates from the same interval the user sees in this diagram.
 function diagramDateInterval(host,t,due){
@@ -46,7 +46,9 @@ function renderDateSelection(host,t){
   const date=edge==='start'&&interval.endOnly?'Definir inicio':(edge==='start'?'Inicio':'Fin vigente')+' · '+shortDate(interval[edge]);
   return '<button type="button" class="btn secondary selected-date" data-date-calendar="'+edge+'" data-date-owner="'+Number(t.id)+'" data-date-host="'+host+'">' +esc(date)+'</button>';
  }).join(''):'';
- box.innerHTML='<strong>'+esc(activityRef(t))+(editable&&interval.label?' · '+esc(interval.label):'')+'</strong>'+(activityFocus.referenceFor(t)?.projected?'<span>'+esc(dependencyReferenceNote(t))+'</span>':'')+buttons+(host==='timeline'?'<button type="button" class="btn secondary" data-open-unified="'+Number(t.id)+'">Ficha</button>':'');
+ // A recorded actual finish remains independent of edits to an open activity's plan.
+ const actualNote=editable&&due.actual?'<span>Fin real registrado: '+esc(shortDate(due.actual))+'. Estás ajustando la programación.</span>':'';
+ box.innerHTML='<strong>'+esc(activityRef(t))+(editable&&interval.label?' · '+esc(interval.label):'')+'</strong>'+(activityFocus.referenceFor(t)?.projected?'<span>'+esc(dependencyReferenceNote(t))+'</span>':'')+buttons+actualNote+(host==='timeline'?'<button type="button" class="btn secondary" data-open-unified="'+Number(t.id)+'">Ficha</button>':'');
 }
 function resizeScheduleSource(host){
  if(host.id==='critical-gantt')return {rows:criticalActivities,config:criticalConfiguration,known:true};
