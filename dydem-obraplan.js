@@ -161,15 +161,19 @@ function fsStartLimit(t,source){
  const configured=source?source.config.get(Number(t.id))?.predecessors:gantt?criticalConfiguration.get(Number(t.id))?.predecessors:configuredLinks?.[t.id]?.ids;
  const ids=new Set(configured?.map(Number)??[Number(t.after),...rows.filter(r=>Number(r.before)===Number(t.id)).map(r=>Number(r.id))]);
  ids.delete(0);ids.delete(NaN);ids.delete(Number(t.id));
- let min='',name='',missing='';
+ let min='',name='',missing='',unavailable=false;
  const rules=t.fieldPlan?.rules||{},natural=!!t.fieldPlan?.natural;
  for(const id of ids){
   if((rules[id]?.type||'FS')!=='FS')continue;
   const parent=rows.find(r=>Number(r.id)===id);
-  if(!parent){missing='#'+id;continue}
+  if(!parent){
+   // The administrator's Gantt loads every active activity. Other views may load a subset.
+   if(!gantt)unavailable=true;
+   continue;
+  }
   const due=activityFocus.deadline(parent);
   const end=due.actual||(parent.fieldPlan?.milestone?(due.currentStart||parent.fieldPlan.target||due.current):due.current);
-  const label=parent.annex||parent.title||'#'+id;
+  const label=parent.annex?activityFocus.shortAnnex(parent):parent.title||'sin anexo';
   if(!activityFocus.validDate(end)){missing=label;continue}
   const ref=isolated?isolated.get(id):activityFocus.referenceFor(parent);
   const reference=due.actual?cgDateDay(due.actual):ref?.to??cgDateDay(end);
@@ -178,16 +182,17 @@ function fsStartLimit(t,source){
   const release=cgISO(planEdgeStart({rules,natural},id,day,day,1));
   if(release>min){min=release;name=label}
  }
- return {min,name,missing};
+ return {min,name,missing,unavailable};
 }
 function fsMinimum(t,other='',source){const {min}=fsStartLimit(t,source);return min>other?min:other}
 function fsStartHint(limit){
+ if(limit.unavailable)return 'Hay una predecesora no disponible en esta vista. Actualiza los datos para verificar la dependencia.';
  if(limit.missing)return 'Falta la fecha de fin de la predecesora '+limit.missing+'.';
  return limit.min?'Inicio permitido desde '+shortDate(limit.min)+' por la predecesora '+limit.name+'.':'';
 }
 function fsStartError(t,start,source){
  const limit=fsStartLimit(t,source);
- return limit.missing||limit.min&&(!start||start<limit.min)?fsStartHint(limit):'';
+ return limit.unavailable||limit.missing||limit.min&&(!start||start<limit.min)?fsStartHint(limit):'';
 }
 function fsPlannedFinish(parent,child,finish){
  if((child.rules[parent.id]?.type||'FS')!=='FS')return finish;

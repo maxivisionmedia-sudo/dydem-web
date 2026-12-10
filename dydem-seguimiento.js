@@ -9,7 +9,7 @@ function scheduleIssue(t){
  return t.end<t.start?'Revisar fechas':'';
 }
 function shortDate(iso){return activityFocus.validDate(iso)?iso.split('-').reverse().join('/'):'Sin fecha'}
-function activityRef(t){return (t.annex||'#'+t.id)+' · '+t.title}
+function activityRef(t){return activityFocus.shortAnnex(t)+' · '+t.title}
 function buildDependencyIndex(){
  const result=new Map();
  function add(id,predecessor){

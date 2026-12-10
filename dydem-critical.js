@@ -259,9 +259,9 @@ function renderCriticalGantt(zoomOnly=false){
   return {left:(from-left)*dayWidth,width:(end-from+1)*dayWidth};
  };
  const focus=result.byId.get(Number(criticalSelectedId));
- $('critical-mobile-selection').textContent=focus?(focus.t.annex||'#'+focus.id)+' · '+focus.t.title:'Toca un anexo para ver el nombre de la actividad.';
+ $('critical-mobile-selection').textContent=focus?activityRef(focus.t):'Toca un anexo para ver el nombre de la actividad.';
  const link=$('critical-open-activity');link.hidden=!focus;$('critical-context-open').hidden=!focus;
- if(focus){link.dataset.openActivity=String(focus.id);link.title='Abrir ficha de '+(focus.t.annex||focus.id)}else delete link.dataset.openActivity;
+ if(focus){link.dataset.openActivity=String(focus.id);link.title='Abrir ficha de '+activityFocus.shortAnnex(focus.t)}else delete link.dataset.openActivity;
  const previous=new Set(focus?.predecessors||[]);
  const positions=ganttOrder.positions(result.all);
  const withYear=activityFocus.mixedYears(visible.map(n=>n.t));
@@ -361,7 +361,7 @@ function updatePredecessorChoices(){
  for(const row of panel.querySelectorAll('[data-peer]')){
   const input=row.querySelector('input'),id=Number(input.value);
   input.checked=dependencyDraft.ids.has(id);
-  if(input.checked)selected.push('<button type="button" class="ux-chip" data-remove-peer="'+id+'" aria-label="Quitar '+esc(row.textContent.trim())+'">'+esc(row.dataset.annex||id)+' · '+esc(row.dataset.title)+' ×</button>');
+  if(input.checked)selected.push('<button type="button" class="ux-chip" data-remove-peer="'+id+'" aria-label="Quitar '+esc(row.textContent.trim())+'">'+esc(row.dataset.annex||'Sin anexo')+' · '+esc(row.dataset.title)+' ×</button>');
   row.hidden=!normalize(row.textContent+' '+(row.dataset.fullAnnex||'')).includes(needle);if(!row.hidden)visible++;
  }
  $('predecessor-chips').innerHTML=selected.join('')||'Ninguna seleccionada';

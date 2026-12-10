@@ -84,7 +84,7 @@ async function refreshActivitySheet(){
 }
 function sheetHeading(){
  const t=sheetTask();$('sheet-title').textContent=t.title;
- $('sheet-ref').textContent=(t.workCategory||'Sin rubro asignado')+' · '+(t.annex||'#'+t.id);$('sheet-ref').title=activityFocus.annexHint(t)+' · ID interno '+t.id;
+ $('sheet-ref').textContent=(t.workCategory||'Sin rubro asignado')+' · '+activityFocus.shortAnnex(t);$('sheet-ref').title=activityFocus.annexHint(t);
 }
 function acceptSheetRow(row){
  if(!sheet||Number(row.id)!==sheet.id)return;

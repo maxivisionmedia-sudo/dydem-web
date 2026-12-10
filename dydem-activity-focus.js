@@ -129,7 +129,7 @@
  }
  const normalized=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
  function annexParts(t){return /^(\d{4})-(\d{2})-(\d+)$/.exec(t?.annex||'')}
- function shortAnnex(t,year=false){const p=annexParts(t);return p?(year?p[1]+' · ':'')+'S'+p[2]+'-'+String(Number(p[3])).padStart(2,'0'):String(t?.annex||'#'+t.id)}
+ function shortAnnex(t,year=false){const p=annexParts(t);return p?(year?p[1]+' · ':'')+'S'+p[2]+'-'+String(Number(p[3])).padStart(2,'0'):String(t?.annex||'Sin anexo')}
  function annexHint(t){const p=annexParts(t);return p?'Semana '+Number(p[2])+' de '+p[1]+' · Actividad '+Number(p[3])+' · '+t.annex:String(t.annex||'')}
  function mixedYears(items){return new Set(items.map(t=>annexParts(t)?.[1]).filter(Boolean)).size>1}
  // Small spelling differences are useful for words, but neighboring annex numbers identify different work.

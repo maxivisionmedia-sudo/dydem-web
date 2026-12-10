@@ -133,7 +133,7 @@ async function openSiteDrawing(activityId=null){
   if(t){
    const evidence=Array.isArray(t.attachments)?t.attachments.length:0;
    const blockers=(Array.isArray(t.fieldPlan?.blockers)?t.fieldPlan.blockers:[]).filter(b=>b.status!=='closed').length;
-   text('details',(t.annex||'#'+t.id)+' · '+t.title+' · '+evidence+' '+(evidence===1?'archivo de evidencia':'archivos de evidencia')+' · '+blockers+' '+(blockers===1?'bloqueo abierto':'bloqueos abiertos')+(existing(t)?' · Punto en esta revisión':' · Sin punto en esta revisión'));
+   text('details',activityRef(t)+' · '+evidence+' '+(evidence===1?'archivo de evidencia':'archivos de evidencia')+' · '+blockers+' '+(blockers===1?'bloqueo abierto':'bloqueos abiertos')+(existing(t)?' · Punto en esta revisión':' · Sin punto en esta revisión'));
   }else text('details','');
  }
  function selectActivity(id){

@@ -1167,7 +1167,7 @@ async function applyApprovalResponse(data){
 function evidencePct(t){return Math.max(0,Math.min(100,Number(t.evidenceProgress)||0))}
 function status(t){return t.steps[6]?'Terminado':Number(t.progress)>0?'En proceso':'Por empezar'}
 function isBuilt(t){return !t.steps[6]&&t.steps[3]===true}
-function selectOptions(self,selected,all=false){return '<option value="">Ninguna</option>'+[...allActivityIndex.values()].filter(t=>t.id!==self&&(all||String(t.id)===String(selected))).map(t=>`<option value="${t.id}" ${String(selected)===String(t.id)?'selected':''}>${esc(t.annex||'#'+t.id)} · ${esc(t.title.slice(0,65))} · ${esc(t.workCategory||'Sin rubro')}</option>`).join('')}
+function selectOptions(self,selected,all=false){return '<option value="">Ninguna</option>'+[...allActivityIndex.values()].filter(t=>t.id!==self&&(all||String(t.id)===String(selected))).map(t=>`<option value="${t.id}" ${String(selected)===String(t.id)?'selected':''}>${esc(activityFocus.shortAnnex(t))} · ${esc(t.title.slice(0,65))} · ${esc(t.workCategory||'Sin rubro')}</option>`).join('')}
 
 function commitmentText(due,today=activityFocus.todayISO()){
  if(!due.revised)return '';
@@ -1305,7 +1305,7 @@ async function persistScheduleFields(record,fields,success,place='proposal',onEr
  }
  const {id}=record,account=currentAccount;
  const key='schedule-'+place+(place==='timeline'||place==='critical-gantt'?'':'-'+id);
- const ref=record.data.annex||id;
+ const ref=activityFocus.shortAnnex(record.data);
  const note=(state,text,retry)=>setEditFeedback(key,id,place,state,'Actividad '+ref+' · '+text,retry);
  note('saving','Guardando fechas…');
  saveBusy=true;syncState('Guardando fechas…',false,true);
@@ -1428,7 +1428,7 @@ function dudasSection(t){return threadSection(t,'dudas')}
 function viewerLinkedActivity(value){
  if(!value)return 'Ninguna';
  const linked=task(value);
- return linked?`${linked.annex} · ${linked.title}`:`Actividad ${value}`;
+ return linked?activityRef(linked):'Actividad no disponible';
 }
 
 // Límite actual comprobado del bucket en Supabase: 50 MiB. Aumentarlo requiere configuración del plan.
@@ -1673,7 +1673,7 @@ function timelineHTML(){
   const interval=editable?diagramDateInterval('timeline',registered,recorded):null;
   const editStart=interval?d.day(interval.start):null;
   const editRange=interval?dateResizeRange(registered,recorded,pos(editStart)+'%',width(d.day(interval.end)-editStart+1)+'%','',interval,false):'';
-  return `<div class="planning-line"><button class="planning-annex ${plan?.byId.get(Number(t.id))?.crewConflicts.length?'obra-conflict':''}" type="button" data-jump="${t.id}" title="${esc(activityRef(t))}${plan?.byId.get(Number(t.id))?.crewConflicts.length?' · Traslape de cuadrilla':''}" aria-label="${esc(activityRef(t))}"><span>${esc(t.annex||t.id)}</span><span class="zoom-row-name">${esc(title)}</span></button><div class="tl-row-ref${period?' is-reprogrammed':''}${red||segments.some(p=>p.kind==='delay')?' has-overrun':''}" data-timeline-activity="${t.id}" ${Number(t.id)===timelineDateSelection?'data-date-selected="true"':''}><div class="tl-row-cells"></div>${card}${red}${band}${revised}${actual}${editRange}${planTimelineLayers(plan?.byId.get(Number(t.id)),pos,width)}<span class="planning-today" style="left:${pos(todayDay+.5)}%"></span></div></div>`;
+  return `<div class="planning-line"><button class="planning-annex ${plan?.byId.get(Number(t.id))?.crewConflicts.length?'obra-conflict':''}" type="button" data-jump="${t.id}" title="${esc(activityRef(t))}${plan?.byId.get(Number(t.id))?.crewConflicts.length?' · Traslape de cuadrilla':''}" aria-label="${esc(activityRef(t))}"><span>${esc(activityFocus.shortAnnex(t))}</span><span class="zoom-row-name">${esc(title)}</span></button><div class="tl-row-ref${period?' is-reprogrammed':''}${red||segments.some(p=>p.kind==='delay')?' has-overrun':''}" data-timeline-activity="${t.id}" ${Number(t.id)===timelineDateSelection?'data-date-selected="true"':''}><div class="tl-row-cells"></div>${card}${red}${band}${revised}${actual}${editRange}${planTimelineLayers(plan?.byId.get(Number(t.id)),pos,width)}<span class="planning-today" style="left:${pos(todayDay+.5)}%"></span></div></div>`;
  }).join('');
  return `<div class="tl-reference-grid" ${diagramZoom.attrs(zoom)}><div class="planning-line planning-header"><span class="planning-annex">Anexo</span>${head}</div>${rows}</div>`;
 }
@@ -1852,7 +1852,7 @@ function requiredDates(t){return !!t.start&&!!t.end&&t.end>=t.start}
 function missing(){return tasks.filter(t=>!requiredDates(t)||t.steps[6]&&!t.completedDate)}
 function startup(){
  const incomplete=missing();if(!incomplete.length)return;
- const fields=incomplete.map(t=>`<fieldset style="border:1px solid #dce3ed;border-radius:8px"><legend>#${t.id} — ${esc(t.title.slice(0,75))}</legend><div class="row">
+ const fields=incomplete.map(t=>`<fieldset style="border:1px solid #dce3ed;border-radius:8px"><legend>${esc(activityFocus.shortAnnex(t))} — ${esc(t.title.slice(0,75))}</legend><div class="row">
  ${!requiredDates(t)?`<div class="field"><label>Inicio tentativo *</label><input type="date" name="start-${t.id}" min="${fsMinimum(t)}" value="${esc(t.start)}" required></div><div class="field"><label>Final tentativo *</label><input type="date" name="end-${t.id}" value="${esc(t.end)}" required></div>`:''}
  ${t.steps[6]&&!t.completedDate?`<div class="field"><label>Fecha de finalización *</label><input type="date" name="completedDate-${t.id}" required></div>`:''}
  </div></fieldset>`).join('');
@@ -2131,7 +2131,7 @@ $('board').addEventListener('click',async e=>{
   }
   persistCollapsed();render();if(!collapsedActivities.has(id))loadVisibleComments();return
  }
- if(b.dataset.delete){if(!canDeleteActivity())return;if(!confirm(`¿Eliminar actividad ${t.id}?`))return;syncState('Eliminando…',false,true);const {error}=await cloud.rpc('delete_activity',{p_id:t.id,p_expected_revision:revisions.get(Number(t.id))});if(error){alert('No se pudo eliminar: '+messageError(error));await reloadActivities(true);return}collapsedActivities.delete(String(t.id));persistCollapsed();await reloadActivities(true);return}
+ if(b.dataset.delete){if(!canDeleteActivity())return;if(!confirm(`¿Eliminar ${activityRef(t)}?`))return;syncState('Eliminando…',false,true);const {error}=await cloud.rpc('delete_activity',{p_id:t.id,p_expected_revision:revisions.get(Number(t.id))});if(error){alert('No se pudo eliminar: '+messageError(error));await reloadActivities(true);return}collapsedActivities.delete(String(t.id));persistCollapsed();await reloadActivities(true);return}
  if(b.dataset.rename){if(!canEditStep(0))return;let title=prompt('Descripción de la actividad:',t.title);if(title?.trim()){t.title=title.trim();setEditFeedback('field-'+t.id+'-title',t.id,'title','saving','Guardando…');save();render()}return}
  if(b.dataset.reviewFiles!==undefined){editReviewFiles(t);return}
  if(b.dataset.edit!==undefined){const i=Number(b.dataset.edit);if((approvalStageKey(i)!==null?isAdmin():canEditStep(i)))editStep(t,i)}
@@ -2327,7 +2327,7 @@ $('modal-form').onsubmit=async e=>{e.preventDefault();if(!active||attachmentUplo
   close();
   return;
  }
- if(active.type==='startup'){for(let id of active.ids){let t=task(id);for(let f of ['start','end','completedDate']){let k=f+'-'+id;if(form.has(k))t[f]=String(form.get(k)).trim()}if(requiredDates(t))autoCheck(t,0);if(!requiredDates(t))err=`Las fechas de la actividad ${id} deben estar completas y la final no puede ser anterior a la inicial.`}}else if(['files','review-files'].includes(active.type)){
+ if(active.type==='startup'){for(let id of active.ids){let t=task(id);for(let f of ['start','end','completedDate']){let k=f+'-'+id;if(form.has(k))t[f]=String(form.get(k)).trim()}if(requiredDates(t))autoCheck(t,0);if(!requiredDates(t))err=`Las fechas de la actividad ${activityFocus.shortAnnex(t)} deben estar completas y la final no puede ser anterior a la inicial.`}}else if(['files','review-files'].includes(active.type)){
  const action=active,retryId=action.retryId;
  action.retryId=null;$('modal-error').textContent='';renderUploadQueue();
  await uploadSelectedFiles(action,retryId);
@@ -2642,7 +2642,7 @@ function pdfTimeline(){
     const actual=r.real!==null&&r.real>=from&&r.real<=to?
       `<span class="rp-actual" style="left:${pct(r.real-from+.5)}%" title="Fin real: ${esc(t.workCompletedDate)}">◆</span>`:'';
     const revision=proposalMarkers(r.proposals.filter(p=>p.day>=from&&p.day<=to),'rp-revised',p=>pct(p.day-from+.5)+'%');
-    const continuedLabel=!main&&!r.segments.some(p=>p.kind!=='delay'&&clip(p.start,p.end,from))&&(band||overrun||revision)?`<span class="rp-continuation-label">#${esc(t.id)} · ${esc(t.annex)} · ${esc(name)}</span>`:'';
+    const continuedLabel=!main&&!r.segments.some(p=>p.kind!=='delay'&&clip(p.start,p.end,from))&&(band||overrun||revision)?`<span class="rp-continuation-label">${esc(activityFocus.shortAnnex(t))} · ${esc(name)}</span>`:'';
     return `<div class="rp-row${r.latest?' rp-reprogrammed':''}" data-activity="${esc(t.id)}"><div class="rp-cells">${bg}</div>${late}${band}${bar}${actual}${revision}${continuedLabel}</div>`;
    }).join('');
    const todayLine=todayDay>=from&&todayDay<=to?`<span class="rp-today-line" style="left:${pct(todayDay-from+.5)}%"><b>HOY</b></span>`:'';
@@ -2653,7 +2653,7 @@ function pdfTimeline(){
     <header class="rp-heading"><div><h1>DYDEM · ${esc(categoryName())}</h1><p>Periodo: ${fDate(from)} – ${fDate(to)} · 4 semanas por hoja${filtered?' · Resultados filtrados':''}</p></div>
     <div class="rp-info">Bloque semanal ${block+1} de ${weeksCount}${more}<br>Generado ${esc(generated)}</div></header>
     <div class="rp-board">
-     <div class="rp-code-column"><strong>Anexo</strong>${chosen.map(({t})=>`<div>${esc(t.annex||'#'+t.id)}</div>`).join('')}</div>
+     <div class="rp-code-column"><strong>Anexo</strong>${chosen.map(({t})=>`<div>${esc(activityFocus.shortAnnex(t))}</div>`).join('')}</div>
      <div class="rp-calendar"><div class="rp-weeks">${weekHeader}</div><div class="rp-days">${days}</div>
       <div class="rp-rows">${rows||'<div class="rp-no-activities">No hay actividades programadas en estas cuatro semanas.</div>'}</div>
       ${todayLine}
@@ -2670,7 +2670,7 @@ function pdfTimeline(){
   }
  }
  for(let i=0;i<backlog.length;i+=12){
-  const lines=backlog.slice(i,i+12).map(t=>'<tr><td>'+esc(t.annex||t.id)+'</td><td>'+esc(t.title)+'</td><td>'+esc(scheduleIssue(t))+'</td><td>'+esc(shortDate(t.workCompletedDate))+'</td></tr>').join('');
+  const lines=backlog.slice(i,i+12).map(t=>'<tr><td>'+esc(activityFocus.shortAnnex(t))+'</td><td>'+esc(t.title)+'</td><td>'+esc(scheduleIssue(t))+'</td><td>'+esc(shortDate(t.workCompletedDate))+'</td></tr>').join('');
   pages.push('<section class="rp-sheet"><h1>'+esc(categoryName())+' · Por programar</h1><table class="rp-backlog"><thead><tr><th>Anexo</th><th>Actividad</th><th>Fecha pendiente</th><th>Fin real</th></tr></thead><tbody>'+lines+'</tbody></table><p>Página '+(pages.length+1)+' de __TOTAL__</p></section>');
  }
  const css=`

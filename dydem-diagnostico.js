@@ -26,8 +26,8 @@ function bnDrivers(d,result){
 }
 function bnOverview(){
  const s=bottleneckSession,d=s.diagnosis,n=d.target,r=s.source.result;
- $('bn-title').textContent=n.t.title||'Actividad';$('bn-ref').textContent=(n.t.workCategory||'Sin rubro asignado')+' · '+(n.t.annex||n.id);
- const extra=d.missing.length?'<p class="bn-warning">Diagnóstico parcial. Revisa las actividades excluidas, sin fechas o ausentes: '+d.missing.map(id=>esc(bnName(r.byId.get(id))+' (#'+id+')')).join(', ')+'.</p>':'';
+ $('bn-title').textContent=n.t.title||'Actividad';$('bn-ref').textContent=(n.t.workCategory||'Sin rubro asignado')+' · '+activityFocus.shortAnnex(n.t);
+ const extra=d.missing.length?'<p class="bn-warning">Diagnóstico parcial. Revisa las actividades excluidas, sin fechas o ausentes: '+d.missing.map(id=>esc(bnName(r.byId.get(id)))).join(', ')+'.</p>':'';
  const recovery=bottleneckRecovery(d),forecast=Number.isFinite(n.forecastEnd)?planFmt(n.forecastEnd):'Sin calcular';
  let explanation='';
  if(recovery){
@@ -106,7 +106,7 @@ function bnFields(){
  if(kind==='relation'){
   const candidates=bottleneckSession.source.result.all.filter(p=>p.id!==n.id&&(n.predecessors.includes(p.id)||p.included&&p.duration!==null)).sort((a,b)=>Number(n.predecessors.includes(b.id))-Number(n.predecessors.includes(a.id))||bnName(a).localeCompare(bnName(b),'es'));
   const missing=n.predecessors.filter(id=>!bottleneckSession.source.result.byId.has(id));
-  $('bn-fields').innerHTML='<label>Predecesora<select id="bn-peer" required><option value="">Elegir actividad</option>'+missing.map(id=>planOpt(id,'Vinculada · Referencia ausente #'+id)).join('')+candidates.map(p=>planOpt(p.id,(n.predecessors.includes(p.id)?'Vinculada · ':'Añadir · ')+bnName(p)+' · '+(p.t.workCategory||'Sin rubro'))).join('')+'</select></label>'+
+  $('bn-fields').innerHTML='<label>Predecesora<select id="bn-peer" required><option value="">Elegir actividad</option>'+missing.map(id=>planOpt(id,'Vinculada · Actividad no disponible')).join('')+candidates.map(p=>planOpt(p.id,(n.predecessors.includes(p.id)?'Vinculada · ':'Añadir · ')+bnName(p)+' · '+(p.t.workCategory||'Sin rubro'))).join('')+'</select></label>'+
    '<div class="bn-pair"><label>Relación<select id="bn-type">'+[['FS','Fin a inicio'],['SS','Inicio a inicio'],['FF','Fin a fin'],['SF','Inicio a fin']].map(([k,v])=>planOpt(k,v)).join('')+'</select></label><label>Desfase en jornadas de la sucesora<input id="bn-lag" type="number" min="0" max="999" step="1" value="0" required></label></div>'+
    '<label class="bn-check" hidden id="bn-remove-label"><input id="bn-remove" type="checkbox"> Probar sin esta dependencia</label>';return;
  }
@@ -144,7 +144,7 @@ function bnPreview(){
   let detail='';
   if(op.kind==='relation'){
    const peer=trial.result.byId.get(op.peer);
-   detail=op.remove?'Quitar la relación con '+(peer?bnName(peer):'la referencia ausente #'+op.peer)+'.':cgRelationText(peer,p,{type:op.type,lag:op.lag});
+   detail=op.remove?'Quitar la relación con '+(peer?bnName(peer):'la actividad no disponible')+'.':cgRelationText(peer,p,{type:op.type,lag:op.lag});
   }
   else if(op.kind==='remaining'||op.kind==='plannedDays')detail=(op.kind==='remaining'?'Duración restante':'Duración programada')+' · '+bnUnit(ref,op.value);
   else detail=op.start?'Nueva propuesta · '+activityFocus.periodText({start:op.start,date:op.value}):(op.kind==='start'?'Inicio':'Fin propuesto')+' · '+shortDate(op.value);

@@ -357,3 +357,19 @@ test('Fin a inicio protege la propuesta vigente y respeta una fecha real y las r
  assert.equal(context.fsMinimum(target,'',source),date(13));
  rows[0].data.end='';assert.equal(context.fsStartLimit(target,source).missing,'A1');
 });
+
+test('Una referencia retirada no bloquea el Gantt y la fecha faltante de una predecesora activa muestra su anexo',()=>{
+ const child=activity(73,10,10).data,parent=activity(71,3,5).data;
+ parent.annex='2026-47-037';
+ const source={rows:[parent,child],config:configs({73:[58,71]})};
+ const before=context.criticalMode;
+ try{
+  context.criticalMode=true;
+  assert.equal(context.fsStartError(child,date(10),source),'');
+  assert.equal(context.fsStartLimit(child,source).name,'S47-37');
+  parent.end='';
+  assert.match(context.fsStartError(child,date(10),source),/fin de la predecesora S47-37/);
+  context.criticalMode=false;
+  assert.match(context.fsStartError(child,date(10),source),/no disponible/);
+ }finally{context.criticalMode=before}
+});
