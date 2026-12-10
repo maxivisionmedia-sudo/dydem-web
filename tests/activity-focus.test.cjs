@@ -96,3 +96,16 @@ test('El mismo anexo admite búsqueda corta y completa y distingue años al most
  for(const query of ['s47-04','2026-47-004','Cortes'])assert(api.matchesSearch(a,query));
  assert(!api.matchesSearch(b,'2026-47-004'));assert.equal(api.shortAnnex({...a,annex:'47_4'}),'47_4');
 });
+
+test('el buscador prioriza título y anexo exactos y admite palabras parciales, acentos y erratas',()=>{
+ const ducts={id:65,annex:'2026-47-004',title:'Ductería',workCategory:'Instalaciones'};
+ const supports={...ducts,id:80,annex:'2026-47-014',title:'Soportes de ductería'};
+ assert(focus.searchMatcher('ducteria')(ducts)<focus.searchMatcher('ducteria')(supports));
+ assert.equal(focus.searchMatcher('duct sop')(supports),3);
+ assert.equal(focus.searchMatcher('ductreia')(ducts),4);
+ for(const q of ['S47-04','47_4','s47-4','2026–47–004','#65'])
+  assert.equal(focus.searchMatcher(q)(ducts),0);
+ for(const q of ['#80','2025-47-004','s47-14','fontanería'])
+  assert.equal(focus.searchMatcher(q)(ducts),Infinity);
+ assert.equal(focus.searchMatcher('instalaciones')(ducts),1);
+});

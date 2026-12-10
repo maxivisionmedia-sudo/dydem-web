@@ -79,12 +79,12 @@ test('La vista de cadena recorre ramas y convergencias, incluso sin fechas o fue
  vm.runInContext(source.slice(source.indexOf('let criticalDisplayDate='),source.indexOf('function cgChainControls(')),ctx);
  const ids=()=>Array.from(ctx.cgVisibleActivities(result),n=>n.id);
  $('critical-search').value='47_2';$('critical-only-included').checked=true;
- assert.deepEqual(ids(),[2]);
+ assert.deepEqual(ids(),[1,2,3,5,6,7,8]);
  vm.runInContext("isolatedChain={id:2,arrowMode:'in'}",ctx);
  assert.deepEqual(ids(),[1,2,3,4,5,6]);
  assert.deepEqual([...ctx.cgConnectedIds(result,8)],[8]);
  assert.equal(ctx.cgConnectedIds(result,99).size,0);
- ctx.cgEndIsolation();assert.deepEqual(ids(),[2]);assert.equal(ctx.cgRelationMode,'in');
+ ctx.cgEndIsolation();assert.deepEqual(ids(),[1,2,3,5,6,7,8]);assert.equal(ctx.cgRelationMode,'in');
 });
 
 test('parallel 5- and 3-day work followed by a 2-day joint test: slack 0, 2, 0',()=>{

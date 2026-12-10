@@ -48,7 +48,7 @@ function pendingSheetTask(id){
 async function openActivitySheet(value,tab='summary',opener=document.activeElement,fresh=false){
  const id=Number(value);if(!Number.isSafeInteger(id)||!isSignedIn()||sheet&&!canLeaveSheet())return;
  const from=sheet?.from||rememberSheetView(opener);
- if(!sheet&&opener?.dataset?.quickTab){from.queue=sortedCompactItems(tasks.filter(t=>activityFocus.matchesSearch(t,$('search').value)&&activityMatchesFilter(t,activityFocus.todayISO()))).map(t=>t.id)}
+ if(!sheet&&opener?.dataset?.quickTab){from.queue=sortedCompactItems(tasks.filter(t=>activityMatchesFilter(t,activityFocus.todayISO()))).map(t=>t.id)}
  const epoch=++sheetEpoch,account=currentAccount;
  if(tab==='card'&&!(from.view==='gantt'&&isAdmin()))tab='summary';
  sheet={id,tab:tab==='next'?'summary':tab,row:null,account,from,dirty:false,busy:false,stage:null};

@@ -306,7 +306,7 @@ function enterAccount(profile){
  const name=String(profile.display_name||profile.email||'Usuario').trim();
  const switched=currentAccount?.id!==profile.id;
  currentAccount={...profile,name};planningUndo.account();
- if(switched){cachedRows.clear();rowCacheOwner=null;catalogUpdated=0;clearObraRecords();compactActivityList=storeGet('dydem-lista:'+profile.id)!=='cards';compactOrder='end';compactDescending=false;timelineFiltered=false;agendaWeekOffset=0;configuredLinks=null;pinnedActivityId=null;viewScroll={activities:null,timeline:null,agenda:null};const savedView=storeGet(rubroViewKey());rubroView=['timeline','agenda'].includes(savedView)?savedView:'activities'}
+ if(switched){$('critical-search').value='';$('search').value='';cachedRows.clear();rowCacheOwner=null;catalogUpdated=0;clearObraRecords();compactActivityList=storeGet('dydem-lista:'+profile.id)!=='cards';compactOrder='end';compactDescending=false;timelineFiltered=false;agendaWeekOffset=0;configuredLinks=null;pinnedActivityId=null;viewScroll={activities:null,timeline:null,agenda:null};const savedView=storeGet(rubroViewKey());rubroView=['timeline','agenda'].includes(savedView)?savedView:'activities'}
  displayRubroView();
  $('add').hidden=!canAddActivity();$('save').hidden=!canEditAnyStep();document.body.classList.add('signed-in');document.body.classList.toggle('viewer-mode',!isAdmin()&&!isCustom());document.body.classList.toggle('custom-mode',isCustom());if(recoverMode)showRecoveryForm();else {$('access-gate').hidden=true;$('reset-container').hidden=true;}$('session-label').textContent='Conectado: '+currentAccount.name+' · '+roleLabel(currentAccount.role);$('manage-users').hidden=!isAdmin();$('user-management').hidden=true;$('category-switcher').hidden=false;renderCategoryPicker();render();}
 async function loadAccount(){const {data:sessionData,error:sessionError}=await cloud.auth.getSession();if(sessionError)throw sessionError;const user=sessionData.session?.user;if(!user){await leaveAccount(false);return}const {data:profile,error}=await cloud.from('profiles').select('id,email,display_name,role,permissions,active').eq('id',user.id).single();if(error||!profile||!profile.active){await cloud.auth.signOut();throw Error('Esta cuenta no tiene acceso activo a DYDEM. Consulta a un administrador.')}
@@ -1097,12 +1097,12 @@ function activityFocusHTML(t){
 function activityMatchesFilter(t,today=activityFocus.todayISO()){
  return activityFocus.matchesFilter(t,activityListFilter,{today,pendingApproval:needsMyApproval(t)});
 }
-function renderActivityFilters(searchMatches,visibleCount,filtered){
+function renderActivityFilters(visibleCount,filtered){
  const today=activityFocus.todayISO();
  for(const [key,label] of Object.entries(activityFocus.filters)){
   const button=$('activity-filter-'+key);
   if(!button)continue;
-  const count=searchMatches.filter(t=>activityFocus.matchesFilter(t,key,{today,pendingApproval:needsMyApproval(t)})).length;
+  const count=tasks.filter(t=>activityFocus.matchesFilter(t,key,{today,pendingApproval:needsMyApproval(t)})).length;
   button.setAttribute('aria-pressed',String(activityListFilter===key));
   button.querySelector('[data-filter-count]').textContent=String(count);
   button.setAttribute('aria-label',label+': '+count+(count===1?' actividad':' actividades'));
@@ -1749,16 +1749,14 @@ const collapsedActivities=new Set(collapsedIds);
 function persistCollapsed(){storeSet(COLLAPSE_KEY,JSON.stringify([...collapsedActivities]))}
 
 let listMixedYears=false;
-function render(listOnly=false){
+function render(){
  if(activeDateResize?.host.id==='timeline')finishDateResize(false);
  if(criticalMode&&typeof renderCriticalGantt==='function'&&criticalDisplayDate!==activityFocus.todayISO())renderCriticalGantt();
  rememberOpenStages();
- if(!listOnly){
  buildDependencyIndex();
  if(criticalMode&&displayedCriticalPlan&&displayedCriticalPlan.asOf===activityFocus.todayISO())activityFocus.setReferences(displayedCriticalPlan.references,displayedCriticalPlan.asOf);
  else if(criticalMode&&criticalActivities.length)refreshDependencyReferences(criticalActivities,criticalConfiguration);
  else refreshDependencyReferences([...allActivityIndex.values()],rubroDependencyConfig());
- }
  const w=weekInfo();
  document.querySelector('header small').textContent=`CONTROL DE OBRA · ${categoryName().toUpperCase()} · SEMANA ${w.week} / ${w.year}`;
  document.querySelector('header p').textContent=`Semana actual: ${w.start} al ${w.end} · Seguimiento por 7 etapas`;
@@ -1772,12 +1770,12 @@ function render(listOnly=false){
   banner.hidden=!pending;
   banner.textContent=pending?`Tienes ${pending} actividad${pending===1?'':'es'} pendiente${pending===1?'':'s'} de tu aprobación. Ver pendientes del rubro →`:'';
  }
- const searchMatches=tasks.filter(t=>activityFocus.matchesSearch(t,$('search').value)),today=activityFocus.todayISO();
- const visible=searchMatches.filter(t=>activityMatchesFilter(t,today));
+ const today=activityFocus.todayISO();
+ const visible=tasks.filter(t=>activityMatchesFilter(t,today));
  listMixedYears=activityFocus.mixedYears(visible);
- const filtered=activityListFilter!=='all'||$('search').value.trim()!=='';
+ const filtered=activityListFilter!=='all';
  if(!filtered)timelineFiltered=false;
- renderActivityFilters(searchMatches,visible.length,filtered);
+ renderActivityFilters(visible.length,filtered);
  updateSummaryLayout();
  const pinned=pinnedActivityId===null?null:task(pinnedActivityId);
  const external=pinned&&!visible.includes(pinned);
@@ -1787,24 +1785,10 @@ function render(listOnly=false){
  $('list-sort').value=compactOrder;$('list-direction').textContent=compactDescending?'Descendente ↓':'Ascendente ↑';
  $('board').classList.toggle('is-compact-list',compactActivityList);
  if(criticalMode)return;
- if(!listOnly&&rubroView==='activities'&&editingBoardField()){refreshQueued=true;return}
+ if(rubroView==='activities'&&editingBoardField()){refreshQueued=true;return}
  if(rubroView==='agenda'){renderWeeklyAgenda();return}
  if(rubroView==='timeline'){renderCalendarScope();$('timeline').innerHTML=timelineHTML();showSelectedActivity();return}
  if(compactActivityList)$('board').innerHTML=(pinned?'<div class="ux-pinned">'+card(pinned)+'</div>':'')+compactListHTML(visible);
- else if(listOnly&&!pinned&&$('board').querySelectorAll('.column').length===3){
-  const columns=[...$('board').querySelectorAll('.column')];
-  ['Por empezar','En proceso','Terminado'].forEach((st,i)=>{
-   const col=columns[i],rows=visible.filter(t=>status(t)===st),wanted=new Set(rows.map(t=>'activity-'+t.id));
-   col.querySelector('h2').textContent=st+' ('+(filtered?rows.length+' de '+counts[st]:rows.length)+')';
-   col.querySelectorAll('.task,.empty').forEach(el=>{if(!wanted.has(el.id))el.remove()});
-   let after=col.querySelector('h2');
-   for(const t of rows){const el=$('activity-'+t.id);
-    if(!el)after.insertAdjacentHTML('afterend',card(t));else if(after.nextElementSibling!==el)after.after(el);
-    after=after.nextElementSibling;
-   }
-   if(!rows.length)col.insertAdjacentHTML('beforeend','<div class="empty">Sin actividades'+(counts[st]?' con estos filtros':'')+'</div>');
-  });
- }
  else $('board').innerHTML=(external?'<div class="ux-pinned">'+card(pinned)+'</div>':'')+['Por empezar','En proceso','Terminado'].map(st=>{
   const list=visible.filter(t=>status(t)===st),counter=filtered?list.length+' de '+counts[st]:String(list.length);
   return `<section class="column"><h2>${st} (${counter})</h2>${list.length?list.map(card).join(''):'<div class="empty">Sin actividades'+(counts[st]?' con estos filtros':'')+'</div>'}</section>`;
@@ -2480,7 +2464,6 @@ $('new-activity-form').onsubmit=async event=>{
  }catch(err){error.textContent=messageError(err)}
  finally{buttons.forEach(b=>b.disabled=false)}
 };
-$('search').oninput=()=>{const pinned=pinnedActivityId;pinnedActivityId=null;render(!pinned)};
 $('return-results').onclick=returnToResults;
 for(const view of ['activities','timeline','agenda']){
  const tab=$('tab-'+view);
@@ -2494,7 +2477,7 @@ for(const view of ['activities','timeline','agenda']){
 }
 $('pending-approvals-banner').onclick=()=>{
  if(criticalMode)closeCriticalPath();switchRubroView('activities',false);
- pinnedActivityId=null;$('search').value='';activityListFilter='approval';render();
+ pinnedActivityId=null;activityListFilter='approval';render();
  $('activity-filter-approval').focus();$('activity-list-heading').scrollIntoView({block:'start'});
 };
 for(const menu of document.querySelectorAll('.ux-menu')){
@@ -2518,7 +2501,7 @@ $('activity-filters').addEventListener('click',event=>{
  pinnedActivityId=null;activityListFilter=button.dataset.activityFilter;render();
 });
 $('activity-filters-clear').onclick=()=>{
- pinnedActivityId=null;activityListFilter='all';$('search').value='';render();$('search').focus();
+ pinnedActivityId=null;activityListFilter='all';render();$('activity-filter-all').focus();
 };
 $('save').onclick=()=>save();
 $('backup').onclick=()=>{if(!isAdmin())return;let blob=new Blob([JSON.stringify({obra:'DYDEM',rubro:categoryName(),version:5,exportedAt:new Date().toISOString(),tasks},null,2)],{type:'application/json'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='respaldo_dydem_'+categoryName().toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,30)+'_'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};

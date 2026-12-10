@@ -152,7 +152,7 @@ function cgWeekBands(first,last){
 }
 let criticalDisplayDate='';
 let isolatedChain=null;
-const criticalFilters=['critical-search','critical-only-included','critical-only-critical','critical-only-bottlenecks'];
+const criticalFilters=['critical-only-included','critical-only-critical','critical-only-bottlenecks'];
 
 // Read the declared links, including activities with no dates or excluded from CPM.
 function cgConnectedIds(result,rootId){
@@ -183,11 +183,9 @@ function cgVisibleActivities(result){
   const chain=cgConnectedIds(result,isolatedChain.id);
   return result.all.filter(n=>chain.has(n.id));
  }
- const query=$('critical-search').value.trim().toLowerCase();
  const included=$('critical-only-included').checked,critical=$('critical-only-critical').checked;
  const onlyBottlenecks=$('critical-only-bottlenecks').checked;
- return result.all.filter(n=>(!included||n.included)&&(!critical||n.critical)&&(!onlyBottlenecks||n.bottleneck)&&
-  (!query||(activityFocus.matchesSearch(n.t,query)||cgCategory(n).toLowerCase().includes(query))));
+ return result.all.filter(n=>(!included||n.included)&&(!critical||n.critical)&&(!onlyBottlenecks||n.bottleneck));
 }
 function cgChainControls(result,visible,selected){
  const anchor=isolatedChain&&result.byId.get(isolatedChain.id),button=$('critical-chain');
@@ -499,7 +497,7 @@ $('critical-chain').onclick=()=>{
  }
 };
 for(const name of criticalFilters){
- $(name)?.addEventListener(name==='critical-search'?'input':'change',()=>{if(criticalMode)renderCriticalGantt()});
+ $(name)?.addEventListener('change',()=>{if(criticalMode)renderCriticalGantt()});
 }
 function hasUnsavedCriticalDraft(){
  if(!dependencyDraft)return false;

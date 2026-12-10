@@ -1,0 +1,13 @@
+.activity-finder{position:sticky;top:0;z-index:12;display:flex;align-items:center;gap:.4rem;flex-wrap:wrap;padding:.45rem .65rem;margin:0 0 .3rem;background:#f5f8fb;border:1px solid #c6d3df;border-radius:8px;color:#34495d}
+.activity-finder label{font-size:.84rem;font-weight:650}
+.activity-finder input{min-width:8rem;width:clamp(10rem,25vw,23rem);min-height:34px}
+.activity-finder .find-count{font-size:.8rem;font-variant-numeric:tabular-nums}
+.find-arrow{min-width:34px;min-height:34px;background:white;color:#2d4963;border:1px solid #aec2d3;border-radius:6px;font-size:1rem;cursor:pointer}
+.find-arrow:disabled{opacity:.43;cursor:default}
+.find-arrow:focus-visible,.activity-finder input:focus-visible{outline:2px solid #235c91;outline-offset:2px}
+#board .task.find-hit .head,#board tr.find-hit>td,#critical-gantt .find-hit .critical-row-info{background-color:#fff1c4}
+#board .task.find-current .head,#board tr.find-current>td,#critical-gantt .find-current .critical-row-info{background-color:#cce8fa}
+#board .task.find-current .head,#board tr.find-current>td:first-child,#critical-gantt .find-current .critical-row-info{box-shadow:inset 4px 0 #17608d}
+#critical-gantt .find-hit .cg-work-bar{outline:2px solid #a76c16;outline-offset:-2px}
+#critical-gantt .find-current .cg-work-bar{outline:3px solid #0b507c;outline-offset:-2px}
+@media(max-width:600px){.activity-finder{gap:.3rem}.activity-finder label{width:100%}.activity-finder input{flex:1 1 8rem;width:8rem}.find-arrow{min-width:36px;min-height:36px}}

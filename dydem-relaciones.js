@@ -23,8 +23,7 @@ function cgRelationButtons(node,result){
   (links.length?links.map(([p,c])=>'<button type="button" class="rel-rule" '+cgRelationTag(p,c)+'>'+esc(cgRelationText(p,c,cgRule(c,p.id)))+'</button>').join(''):'<p class="muted">Sin dependencias.</p>')+'</details>').join('')+'</div>';
 }
 function cgRelationControls(node){
- let nav=$('cg-rel-tools');
- if(!nav){nav=document.createElement('div');nav.id='cg-rel-tools';nav.className='ux-diagram-tools rel-tools';nav.setAttribute('role','group');nav.setAttribute('aria-label','Flechas de dependencia');$('critical-gantt').before(nav)}
+ const nav=$('cg-rel-tools');
  if(!node&&cgRelationMode!=='all')cgRelationMode='related';
  nav.innerHTML=Object.entries(cgRelationModes).filter(([k])=>node||k==='all').map(([k,label])=>
   '<button type="button" class="btn secondary" data-rel-mode="'+k+'" aria-pressed="'+(k===cgRelationMode)+'">'+label+'</button>').join('')+

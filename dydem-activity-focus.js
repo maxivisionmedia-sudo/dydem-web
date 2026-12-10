@@ -132,14 +132,45 @@
  function shortAnnex(t,year=false){const p=annexParts(t);return p?(year?p[1]+' · ':'')+'S'+p[2]+'-'+String(Number(p[3])).padStart(2,'0'):String(t?.annex||'#'+t.id)}
  function annexHint(t){const p=annexParts(t);return p?'Semana '+Number(p[2])+' de '+p[1]+' · Actividad '+Number(p[3])+' · '+t.annex:String(t.annex||'')}
  function mixedYears(items){return new Set(items.map(t=>annexParts(t)?.[1]).filter(Boolean)).size>1}
- const matchesSearch=(t,query)=>normalized(`${t.id} ${t.annex||''} ${shortAnnex(t)} ${shortAnnex(t,true)} ${t.title||''}`).includes(normalized(query).trim());
+ // Small spelling differences are useful for words, but neighboring annex numbers identify different work.
+ function closeWord(a,b){
+  if(a.length<4||!/^\p{L}+$/u.test(a)||!/^\p{L}+$/u.test(b)||Math.abs(a.length-b.length)>1)return false;
+  let i=0;while(i<a.length&&a[i]===b[i])i++;
+  if(a.length!==b.length)return a.length<b.length?a.slice(i)===b.slice(i+1):a.slice(i+1)===b.slice(i);
+  return a.slice(i+1)===b.slice(i+1)||(a[i]===b[i+1]&&a[i+1]===b[i]&&a.slice(i+2)===b.slice(i+2));
+ }
+ function searchMatcher(query){
+  const clean=s=>normalized(s).trim().replace(/[_–—]/g,'-').replace(/\s+/g,' ');
+  const q=clean(query),number=/^#?(\d+)$/.exec(q),annexQuery=/^(?:\d{4}-)?s?\d{1,2}-\d+$/u.test(q),tokens=s=>s.match(/[\p{L}\p{N}]+/gu)||[],words=tokens(q);
+  return (t,category=t.workCategory)=>{
+   if(!words.length)return Infinity;
+   const p=annexParts(t),codes=[t.id,t.annex,shortAnnex(t),shortAnnex(t,true)];
+   if(p)codes.push(p[2]+'-'+Number(p[3]),'s'+p[2]+'-'+Number(p[3]));
+   const refs=codes.filter(v=>v!=null).map(clean),name=clean(t.title),rubro=clean(category);
+   if(number){
+    if(String(t.id)===number[1])return 0;
+    if(q.startsWith('#'))return Infinity;
+    const parts=tokens(clean(t.annex));
+    return parts.some(part=>Number(part)===Number(q))?2:Infinity;
+   }
+   if(refs.includes(q)||name===q)return 0;
+   if(annexQuery)return refs.some(code=>code.startsWith(q))?2:Infinity;
+   if(name.startsWith(q)||rubro===q)return 1;
+   if(name.includes(q)||rubro.includes(q)||refs.some(c=>c.includes(q)))return 2;
+   const all=tokens([name,rubro,...refs].join(' '));
+   const found=w=>all.some(x=>x.startsWith(w));
+   if(words.every(found))return 3;
+   return words.every(w=>found(w)||all.some(x=>closeWord(w,x)))?4:Infinity;
+  };
+ }
+ const matchesSearch=(t,q)=>!String(q??'').trim()||Number.isFinite(searchMatcher(q)(t));
  function matchesFilter(t,filter,{today=todayISO(),pendingApproval=false}={}){
   if(filter==='approval')return !finished(t)&&pendingApproval;
   if(filter==='overdue')return deadline(t,today).canAppend;
   if(filter==='closure')return closure(t);
   return true;
  }
- const api=Object.freeze({setReferences,referenceFor,historyFields,periods,proposalSegments,segmentLabel,segmentTitle,periodText,validatePeriod,filters,progress,finished,workDone,validDate,todayISO,firstProposalDate,closure,deadline,overdue,stage,shortAnnex,annexHint,mixedYears,matchesSearch,matchesFilter});
+ const api=Object.freeze({setReferences,referenceFor,historyFields,periods,proposalSegments,segmentLabel,segmentTitle,periodText,validatePeriod,filters,progress,finished,workDone,validDate,todayISO,firstProposalDate,closure,deadline,overdue,stage,shortAnnex,annexHint,mixedYears,searchMatcher,matchesSearch,matchesFilter});
  if(typeof module==='object'&&module.exports)module.exports=api;
  else root.DydemActivityFocus=api;
 })(typeof globalThis==='undefined'?this:globalThis);
