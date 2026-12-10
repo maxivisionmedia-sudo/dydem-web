@@ -2131,7 +2131,7 @@ $('board').addEventListener('click',async e=>{
   }
   persistCollapsed();render();if(!collapsedActivities.has(id))loadVisibleComments();return
  }
- if(b.dataset.delete){if(!canDeleteActivity())return;if(!confirm(`¿Eliminar ${activityRef(t)}?`))return;syncState('Eliminando…',false,true);const {error}=await cloud.rpc('delete_activity',{p_id:t.id,p_expected_revision:revisions.get(Number(t.id))});if(error){alert('No se pudo eliminar: '+messageError(error));await reloadActivities(true);return}collapsedActivities.delete(String(t.id));persistCollapsed();await reloadActivities(true);return}
+ if(b.dataset.delete){if(!canDeleteActivity())return;if(!confirm(`¿Eliminar ${activityRef(t)}?\n\nCada sucesora directa quedará vinculada a las predecesoras de esta actividad. Los vínculos directos que ya existan se conservarán.`))return;syncState('Eliminando…',false,true);const {error}=await cloud.rpc('delete_activity',{p_id:t.id,p_expected_revision:revisions.get(Number(t.id))});if(error){alert('No se pudo eliminar: '+messageError(error));await reloadActivities(true);return}collapsedActivities.delete(String(t.id));persistCollapsed();await reloadActivities(true);return}
  if(b.dataset.rename){if(!canEditStep(0))return;let title=prompt('Descripción de la actividad:',t.title);if(title?.trim()){t.title=title.trim();setEditFeedback('field-'+t.id+'-title',t.id,'title','saving','Guardando…');save();render()}return}
  if(b.dataset.reviewFiles!==undefined){editReviewFiles(t);return}
  if(b.dataset.edit!==undefined){const i=Number(b.dataset.edit);if((approvalStageKey(i)!==null?isAdmin():canEditStep(i)))editStep(t,i)}
