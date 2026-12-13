@@ -20,6 +20,9 @@
 .sheet-next,.sheet-stage-box{border:1px solid #c6d8e6;border-radius:9px;padding:.8rem}.sheet-next{background:#f2f7fa;display:flex;align-items:center;justify-content:space-between;gap:.7rem;flex-wrap:wrap}
 .sheet-detail{border-top:1px solid #d9e2e9;padding-top:.65rem}.sheet-detail summary{cursor:pointer;font-weight:600;padding:.35rem 0}
 .sheet-detail li{margin:.45rem 0}.sheet-detail li button{margin-inline-start:.4rem}
+.sheet-original{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem .8rem;margin:.65rem 0;color:#36516b;font-size:.92rem;font-variant-numeric:tabular-nums}
+#sheet-body [data-sheet-form="original"] .row{display:flex;flex-wrap:wrap;gap:.5rem}
+@media(max-width:420px){#sheet-body [data-sheet-form="original"] .sheet-pair{grid-template-columns:1fr}}
 .sheet-stages li{display:grid;grid-template-columns:minmax(6rem,1fr) auto auto;align-items:center;gap:.4rem}
 #sheet-status{padding-block:.4rem;color:#204867;font-size:.93rem}#sheet-status:empty{display:none}
 #activity-sheet footer{border-top:1px solid #dde5ec}#sheet-body .field-update .obra-actions{align-items:center}

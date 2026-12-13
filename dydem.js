@@ -1212,6 +1212,9 @@ function proposalMarkers(proposals,css,left){
  }).join('');
 }
 const proposalKey=due=>[due.originalStart,due.original,...due.proposals.flatMap(p=>[p.start||'',p.date])].join(',');
+function editOriginalButton(t){
+ return isAdmin()?`<button type="button" class="btn secondary" data-open-unified="${t.id}" data-quick-tab="original">Editar propuesta original</button>`:'';
+}
 function proposalHistory(t,due){
  if(!isAdmin()||!due.proposals.length)return '';
  const rows=due.proposals.map(p=>`<li>
@@ -1219,7 +1222,7 @@ function proposalHistory(t,due){
   <div><button type="button" class="btn secondary" data-proposal-action="edit" data-number="${p.number}" aria-label="Editar propuesta ${p.number}">Editar</button>
   <button type="button" class="btn secondary proposal-remove" data-proposal-action="remove" data-number="${p.number}" aria-label="Eliminar propuesta ${p.number}">Eliminar</button></div></li>`).join('');
  return `<section class="proposal-history" data-proposal-history="${t.id}" data-dates="${proposalKey(due)}">
-  <h4>Propuestas por retraso</h4><ul><li><span><strong>Propuesta 1 · Original</strong> ${activityFocus.periodText(activityFocus.periods(due)[0])}</span></li>${rows}</ul>${due.proposals.length>1?'<button type="button" class="btn secondary proposal-remove" data-proposal-action="clear">Eliminar todas las propuestas por retraso</button>':''}</section>`;
+  <h4>Propuestas por retraso</h4><ul><li><span><strong>Propuesta 1 · Original</strong> ${activityFocus.periodText(activityFocus.periods(due)[0])}</span>${editOriginalButton(t)}</li>${rows}</ul>${due.proposals.length>1?'<button type="button" class="btn secondary proposal-remove" data-proposal-action="clear">Eliminar todas las propuestas por retraso</button>':''}</section>`;
 }
 function proposalDateInputs(start,date,previous,minimum='',free=false){
  const min=free?'':activityFocus.firstProposalDate();
@@ -1823,9 +1826,23 @@ function hybridReadOnlyStage(t,i){
   ${progress}
  </div>`;
 }
+function originalDatesHTML(t,inSheet){
+ const due=activityFocus.deadline(t,activityFocus.todayISO(),null);
+ if(due.revised&&!inSheet)return ''; // The list already includes the original in its proposal history.
+ if(due.revised||due.overdue||activityFocus.finished(t)){
+  const edit=inSheet?sheetButton('original','Editar propuesta original'):editOriginalButton(t);
+  return `<div class="sheet-original"><span>Propuesta original · ${shortDate(t.start)} – ${shortDate(t.end)}</span>${isAdmin()?edit:''}</div>`;
+ }
+ const disabled=isAdmin()?'':'disabled';
+ return `<div class="row" style="margin-top:8px">
+  <div class="field"><label>Inicio de la propuesta original</label><input type="date" data-id="${t.id}" data-field="start" min="${fsMinimum(t)}" ${disabled} value="${esc(t.start)}"></div>
+  <div class="field"><label>Terminación propuesta original</label><input type="date" data-id="${t.id}" data-field="end" ${disabled} value="${esc(t.end)}"></div>
+ </div>`;
+}
 function activityStepsHTML(t,inSheet=false){return names.map((n,i)=>{
  if(approvalStageKey(i)!==null&&!isAdmin())return `<div class="viewer-step approval-stage-readonly ${i===1?'review-with-dudas':''}" data-focus-stage="${i}"><b>${i+1}. ${esc(n)}:</b><div class="viewer-approval-value">${approvalStageSummary(t,i)}</div>${i===1?`<div class="review-dudas-wide">${reviewFilesSection(t)}${dudasSection(t)}</div>`:''}</div>`;
- if(isCustom()&&!canEditStep(i))return hybridReadOnlyStage(t,i);const canEdit=canEditStep(i);let detail='';if(i===0)detail=`<div class="row" style="margin-top:8px"><div class="field"><label>Inicio de la propuesta original</label><input type="date" data-id="${t.id}" data-field="start" min="${fsMinimum(t)}" ${canEdit&&!activityFocus.deadline(t).proposals.length?'':'disabled'} value="${esc(t.start)}"></div><div class="field"><label>Terminación propuesta original</label><input type="date" data-id="${t.id}" data-field="end" ${canEdit&&!activityFocus.deadline(t,activityFocus.todayISO(),null).overdue&&!t.revisedEnd?'':'disabled'} value="${esc(t.end)}"></div></div><div class="row" style="margin-top:8px"><div class="field"><label for="after-${t.id}">Puede empezar cuando termine</label><select id="after-${t.id}" data-id="${t.id}" data-field="after" ${canEdit?'':'disabled'}>${selectOptions(t.id,t.after)}</select></div><div class="field"><label for="before-${t.id}">Al terminar, permite iniciar</label><select id="before-${t.id}" data-id="${t.id}" data-field="before" ${canEdit?'':'disabled'}>${selectOptions(t.id,t.before)}</select></div></div>`;
+ if(isCustom()&&!canEditStep(i))return hybridReadOnlyStage(t,i);const canEdit=canEditStep(i);let detail='';
+ if(i===0)detail=originalDatesHTML(t,inSheet)+`<div class="row" style="margin-top:8px"><div class="field"><label for="after-${t.id}">Puede empezar cuando termine</label><select id="after-${t.id}" data-id="${t.id}" data-field="after" ${canEdit?'':'disabled'}>${selectOptions(t.id,t.after)}</select></div><div class="field"><label for="before-${t.id}">Al terminar, permite iniciar</label><select id="before-${t.id}" data-id="${t.id}" data-field="before" ${canEdit?'':'disabled'}>${selectOptions(t.id,t.before)}</select></div></div>`;
 if(i===0)detail+=(inSheet?deadlineNote(t)+sheetButton('dates','Fechas e historial de propuestas'):revisedEndField(t))+`<div class="field"><label for="proposal-category-${t.id}">Rubro de obra</label><select id="proposal-category-${t.id}" data-id="${t.id}" data-field="workCategory" ${canEdit?'':'disabled'}>${workCategoryOptions(t.workCategory)}</select></div><div class="field proposal-optional-section"><label for="proposal-description-${t.id}">Descripción (opcional)</label><textarea id="proposal-description-${t.id}" data-id="${t.id}" data-field="proposalDescription" rows="3" maxlength="10000" placeholder="Descripción adicional de la propuesta (opcional)" ${canEdit?'':'disabled'}>${esc(t.proposalDescription||'')}</textarea></div>`;
 if(i===3){const v=t.progress;detail=`<div class="row" style="margin-top:6px"><span class="muted">Avance de obra</span><input class="pct" type="number" min="0" max="100" data-id="${t.id}" data-field="progress" ${canEdit?'':'disabled'} value="${v}">%</div><div class="progress"><div style="width:${v}%"></div></div>`}
 if(i===5){
