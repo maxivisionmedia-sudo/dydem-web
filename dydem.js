@@ -305,6 +305,11 @@ function showSetupError(){const el=$('access-error');$('access-help').textConten
 function enterAccount(profile){
  const name=String(profile.display_name||profile.email||'Usuario').trim();
  const switched=currentAccount?.id!==profile.id;
+ if(switched){
+  if(newActivityDialog.open)newActivityDialog.close();
+  $('cg-creation-notice').replaceChildren();
+  delete $('cg-creation-notice').dataset.activity;
+ }
  currentAccount={...profile,name};planningUndo.account();
  if(switched){$('critical-search').value='';$('search').value='';cachedRows.clear();rowCacheOwner=null;catalogUpdated=0;clearObraRecords();compactActivityList=storeGet('dydem-lista:'+profile.id)!=='cards';compactOrder='end';compactDescending=false;timelineFiltered=false;agendaWeekOffset=0;configuredLinks=null;pinnedActivityId=null;viewScroll={activities:null,timeline:null,agenda:null};const savedView=storeGet(rubroViewKey());rubroView=['timeline','agenda'].includes(savedView)?savedView:'activities'}
  displayRubroView();
@@ -323,7 +328,7 @@ async function loadAccount(){const {data:sessionData,error:sessionError}=await c
  enterAccount({...profile,display_name:loginName||user.user_metadata?.display_name||profile.email});await loadCategories(true);
  {await reloadActivities(true);startRealtime()}
  if(isAdmin()&&!recoverMode)setTimeout(startup,150)}
-async function leaveAccount(signout=true){cachedRows.clear();rowCacheOwner=null;catalogUpdated=0;if(refreshTimer){clearInterval(refreshTimer);refreshTimer=null}if(subscription&&cloud){await cloud.removeChannel(subscription);subscription=null}if(signout&&cloud)await cloud.auth.signOut();currentAccount=null;window.dismissActivitySheet?.();clearObraRecords();closeSiteDrawing();if($('obra-dialog').open)$('obra-dialog').close();planningUndo.account();configuredLinks=null;dependencyIndex.clear();timelineDateSelection=null;for(const id of ['plan-dialog','impact-dialog','diagram-picker','cg-rel-dialog','bn-dialog'])if($(id)?.open)$(id).close();activityListFilter='all';$('search').value='';loadSequence++;activeCategory='';workCategories=[];categoryRecords=[];allActivityIndex.clear();criticalMode=false;displayedCriticalPlan=null;criticalActivities=[];criticalConfiguration.clear();criticalSelectedId=null;
+async function leaveAccount(signout=true){cachedRows.clear();rowCacheOwner=null;catalogUpdated=0;if(refreshTimer){clearInterval(refreshTimer);refreshTimer=null}if(subscription&&cloud){await cloud.removeChannel(subscription);subscription=null}if(signout&&cloud)await cloud.auth.signOut();currentAccount=null;window.dismissActivitySheet?.();clearObraRecords();closeSiteDrawing();if($('obra-dialog').open)$('obra-dialog').close();planningUndo.account();configuredLinks=null;dependencyIndex.clear();timelineDateSelection=null;for(const id of ['plan-dialog','impact-dialog','diagram-picker','cg-rel-dialog','bn-dialog','new-activity-dialog'])if($(id)?.open)$(id).close();activityListFilter='all';$('search').value='';loadSequence++;activeCategory='';workCategories=[];categoryRecords=[];allActivityIndex.clear();criticalMode=false;displayedCriticalPlan=null;criticalActivities=[];criticalConfiguration.clear();criticalSelectedId=null;
  $('category-switcher').hidden=true;$('category-create-form').hidden=true;$('category-workspace').hidden=false;$('critical-path-panel').hidden=true;
  for(const entry of editFeedback.values())$('edit-note-'+entry.key)?.remove();
  editFeedback.clear();unconfirmedActivityWrites.clear();
@@ -2429,29 +2434,51 @@ $('modal-fields').addEventListener('change',e=>{
 
 const newActivityDialog=$('new-activity-dialog');
 let creationRequest='',newParents=new Map();
-function resetCreation(category){
+function resetCreation(category,suggestedId){
  $('new-activity-form').reset();creationRequest=crypto.randomUUID();
  $('new-activity-category').innerHTML=workCategoryOptions(category);
  $('new-activity-plan').hidden=!canEditStep(0);$('new-predecessor-label').hidden=!isAdmin();
  $('new-activity-error').textContent='';$('new-activity-saved').textContent='';
  $('new-activity-start').min='';$('new-activity-end').min='';
- const rows=[...allActivityIndex.values()],multi=activityFocus.mixedYears(rows);
- newParents=new Map(rows.map(t=>[activityFocus.shortAnnex(t,multi)+' · '+t.title,t.id]));
+ const rows=criticalMode?criticalActivities.map(r=>({...r.data,id:r.id})):[...allActivityIndex.values()];
+ const multi=activityFocus.mixedYears(rows);
+ const parentLabel=t=>activityFocus.shortAnnex(t,multi)+' · '+t.title;
+ newParents=new Map(rows.map(t=>[parentLabel(t),t]));
  $('new-predecessors').innerHTML=isAdmin()?[...newParents].map(([label])=>'<option value="'+esc(label)+'"></option>').join(''):'';
+ const shortcut=$('new-use-parent'),source=rows.find(t=>t.id===suggestedId);
+ shortcut.value=source?parentLabel(source):'';
+ shortcut.textContent=source?'Usar '+activityFocus.shortAnnex(source,multi)+' como predecesora':'';
+ updateNewParent();
 }
-$('add').onclick=()=>{if(canAddActivity()){resetCreation(activeCategory);newActivityDialog.showModal()}};
+function openActivityCreation(category,suggestedId){
+ if(!canAddActivity()||newActivityDialog.open)return;
+ resetCreation(category,suggestedId);
+ newActivityDialog.showModal();
+}
+$('add').onclick=()=>openActivityCreation(activeCategory);
 function selectedNewParent(){
  const value=$('new-predecessor').value.trim();
- if(!value)return null;
- if(newParents.has(value))return newParents.get(value);
- const same=[...allActivityIndex.values()].filter(t=>[t.annex,activityFocus.shortAnnex(t)].some(code=>String(code).toLowerCase()===value.toLowerCase()));
+ if(!value||!isAdmin())return null;
+ if(newParents.has(value))return newParents.get(value).id;
+ const same=[...newParents.values()].filter(t=>[t.annex,activityFocus.shortAnnex(t)].some(code=>String(code).toLowerCase()===value.toLowerCase()));
  return same.length===1?same[0].id:null;
 }
 function newStartLimit(){
  const parent=selectedNewParent();
  return parent?fsStartLimit({id:-1,after:parent}):{min:'',missing:''};
 }
-$('new-predecessor').oninput=()=>{$('new-activity-start').min=newStartLimit().min};
+function updateNewParent(){
+ const limit=newStartLimit(),shortcut=$('new-use-parent');
+ $('new-activity-start').min=limit.min;
+ $('new-activity-limit').textContent=fsStartHint(limit)||'Las fechas y la predecesora son opcionales.';
+ shortcut.hidden=!shortcut.value||!!$('new-predecessor').value.trim();
+}
+$('new-use-parent').onclick=()=>{
+ $('new-predecessor').value=$('new-use-parent').value;
+ updateNewParent();
+ $('new-activity-start').focus();
+};
+$('new-predecessor').oninput=updateNewParent;
 $('new-activity-start').oninput=()=>{$('new-activity-end').min=$('new-activity-start').value};
 $('new-activity-cancel').onclick=()=>newActivityDialog.close();
 newActivityDialog.addEventListener('cancel',event=>{if($('new-activity-submit').disabled)event.preventDefault()});
@@ -2460,10 +2487,11 @@ $('new-activity-form').onsubmit=async event=>{
  const buttons=['new-activity-submit','new-activity-another','new-activity-cancel'].map($);
  const title=$('new-activity-title').value.trim(),category=$('new-activity-category').value;
  const again=event.submitter===$('new-activity-another'),account=currentAccount;
- if(!title||!canAddActivity()||buttons[0].disabled)return;
+ if(!canAddActivity()||buttons[0].disabled||!newActivityDialog.open)return;
  const start=$('new-activity-start').value,end=$('new-activity-end').value;
  const query=$('new-predecessor').value.trim(),parent=selectedNewParent(),limit=newStartLimit();
  const error=$('new-activity-error');
+ if(!title){error.textContent='Escribe la descripción de la actividad.';$('new-activity-title').focus();return}
  if(query&&!parent){error.textContent='Selecciona una actividad de la lista de predecesoras.';return}
  if(Boolean(start)!==Boolean(end)||start&&start>end){error.textContent='Completa ambas fechas o deja ambas vacías.';return}
  if(start&&(limit.missing||limit.min>start)){error.textContent=fsStartHint(limit);return}
@@ -2475,9 +2503,13 @@ $('new-activity-form').onsubmit=async event=>{
   if(configuredLinks&&parent)configuredLinks[data.id]={ids:[parent],included:true};
   if(!isDirty()){displayCategoryRows([...cachedRows.values()]);render()}
   const label='Actividad '+activityFocus.shortAnnex(data.data)+' guardada.';
-  if(again){resetCreation(category);$('new-activity-saved').textContent=label;$('new-activity-title').focus()}
-  else{newActivityDialog.close();syncState(label)}
   scheduleCloudRefresh();
+  if(!again){newActivityDialog.close();syncState(label)}
+  if(criticalMode){
+   try{showCreatedActivity(data,parent)}
+   catch{syncState(label+' Actualiza el Gantt para verla.',true)}
+  }
+  if(again){resetCreation(category);$('new-activity-saved').textContent=label;$('new-activity-title').focus()}
  }catch(err){error.textContent=messageError(err)}
  finally{buttons.forEach(b=>b.disabled=false)}
 };

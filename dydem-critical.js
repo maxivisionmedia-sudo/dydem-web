@@ -219,7 +219,28 @@ $('critical-free-dates').onclick=()=>{
  setGanttFreeDates(!ganttFreeDates);
  renderCriticalGantt();
 };
-function renderCriticalGantt(zoomOnly=false){
+function showCreatedActivity(row,parent){
+ const id=Number(row.id);
+ // Realtime may have delivered the same activity while the save was in flight.
+ if(!criticalActivities.some(r=>r.id===id)){
+  criticalActivities.push({...row,id});
+  if(parent)criticalConfiguration.set(id,{included:true,predecessors:[parent]});
+ }
+ renderCriticalGantt(false,id);
+ const host=$('critical-gantt'),target=host.querySelector('[data-critical-row="'+id+'"]');
+ if(target){
+  revealGantt(target,host);
+  if(!newActivityDialog.open)target.querySelector('.critical-row-label').focus({preventScroll:true});
+ }else{
+  const notice=$('cg-creation-notice');
+  notice.dataset.activity=String(id);
+  notice.textContent='Actividad '+activityFocus.shortAnnex(row.data)+' guardada fuera de la vista actual. ';
+  const open=document.createElement('button');
+  open.type='button';open.className='planning-link';open.textContent='Abrir ficha';
+  open.dataset.openUnified=String(id);open.dataset.quickTab='card';notice.append(open);
+ }
+}
+function renderCriticalGantt(zoomOnly=false,createdId=null){
  if(!criticalMode||!isAdmin())return;
  if(activeDateResize?.host.id==='critical-gantt')finishDateResize(false);
  criticalDisplayDate=activityFocus.todayISO();
@@ -231,6 +252,13 @@ function renderCriticalGantt(zoomOnly=false){
  const container=$('critical-gantt'),oldLeft=container.scrollLeft,oldTop=container.scrollTop;
  const focusedRow=container.classList.contains('cg-picking')&&document.activeElement?.closest('.critical-row-label')?.dataset.criticalPick;
  const visible=cgVisibleActivities(result);
+ const notice=$('cg-creation-notice'),outside=Number(notice.dataset.activity);
+ if(outside&&(createdId||!result.byId.has(outside)||visible.some(n=>n.id===outside))){
+  notice.replaceChildren();delete notice.dataset.activity;
+ }
+ if(createdId&&visible.some(n=>n.id===createdId)&&!hasUnsavedCriticalDraft()&&!container.classList.contains('cg-picking')&&!ganttNodes.busy){
+  criticalSelectedId=createdId;
+ }
  const dateNode=visible.find(n=>n.id===criticalSelectedId);
  if(!zoomOnly){
   cgChainControls(result,visible,dateNode);
@@ -271,7 +299,7 @@ function renderCriticalGantt(zoomOnly=false){
    const category=cgCategory(n);
    if(ganttOrder.grouped()&&category!==previousGroup){
     const count=groupSizes.get(category);
-    rows.push(`<div class="critical-category-row"><div class="critical-category-name">${esc(category)} · ${count} actividad${count===1?'':'es'}</div><div class="critical-category-rail"></div></div>`);
+    rows.push(`<div class="critical-category-row" data-gantt-category="${esc(n.t.workCategory||'')}"><div class="critical-category-name">${esc(category)} · ${count} actividad${count===1?'':'es'}</div><div class="critical-category-rail"></div></div>`);
     previousGroup=category;
    }
    const role=n===focus?'Seleccionada':previous.has(n.id)?'Predecesora':focus&&n.predecessors.includes(focus.id)?'Sucesora':'';

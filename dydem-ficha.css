@@ -38,3 +38,21 @@
 #activity-sheet footer{justify-content:space-between;padding-block:.65rem}
 #activity-sheet [hidden]{display:none!important}
 @media(max-width:520px){.sheet-editor .sheet-heading{padding-block:.65rem}.sheet-editor #sheet-list{font-size:.84rem}.sheet-editor #sheet-card .row{flex-wrap:wrap}}
+#cg-activity-menu button[hidden],#new-activity-dialog [hidden]{display:none!important}
+#cg-activity-menu button[data-cg-action="add"]{color:#155782;font-weight:600}
+#cg-creation-notice:not(:empty){margin:.5rem 0;color:#36516b}
+#new-activity-dialog{width:min(31rem,94vw);max-height:94dvh;padding:0;border:1px solid #c8d3de;border-radius:14px;color:#21344e;box-shadow:0 18px 70px #10253d38}
+#new-activity-dialog::backdrop{background:rgb(19 37 59 / .44)}
+#new-activity-form,#new-activity-plan{display:grid;gap:.9rem;grid-template-columns:minmax(0,1fr)}
+#new-activity-form{padding:1.25rem}
+#new-activity-heading{margin:0 0 .2rem;font-size:1.3rem}
+#new-activity-form label{display:grid;gap:.35rem;min-width:0;color:#29415a;font-size:.92rem;font-weight:600}
+#new-activity-form :is(input,select){min-width:0;width:100%;padding:.58rem;background:white;border:1px solid #b6c6d3;border-radius:7px;font:400 1rem system-ui;color:#1f3549}
+#new-use-parent{justify-self:start;margin-top:-.4rem}
+#new-activity-limit{color:#526778}
+#new-activity-form p{margin:0;font-size:.9rem}
+#new-activity-form p:empty{display:none}
+#new-activity-error{color:#983c38}
+#new-activity-saved{color:#21664f}
+.new-activity-actions{display:flex;flex-wrap:wrap;gap:.5rem;padding-top:.85rem;border-top:1px solid #dde5ec}
+@media(max-width:460px){#new-activity-form{padding:1rem}#new-activity-plan .sheet-pair{grid-template-columns:1fr}.new-activity-actions .btn{width:100%}}

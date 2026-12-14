@@ -1,6 +1,5 @@
-// The finder only decorates rendered rows. Filters, selected activities and exports keep their own state.
-(()=>{
- function revealGantt(row,host){
+// Search and activity creation share the same scroll offsets for the frozen header and column.
+function revealGantt(row,host){
   host.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
   const frame=host.getBoundingClientRect(),r=row.getBoundingClientRect();
   const top=frame.top+(host.querySelector('.critical-header')?.offsetHeight||0);
@@ -10,7 +9,8 @@
   if(!bar)return;
   const rect=bar.getBoundingClientRect(),left=frame.left+row.querySelector('.critical-row-info').offsetWidth,right=frame.left+host.clientWidth;
   if(right>left&&(rect.right<=left||rect.left>=right))host.scrollLeft+=rect.left-left-Math.max(0,(right-left-rect.width)/2);
- }
+}
+(()=>{
  for(const toolbar of document.querySelectorAll('[data-find-host]')){
   const host=document.getElementById(toolbar.dataset.findHost),gantt=host.id==='critical-gantt';
   const input=toolbar.querySelector('input'),output=toolbar.querySelector('[role="status"]'),buttons=[...toolbar.querySelectorAll('[data-find-step]')];
