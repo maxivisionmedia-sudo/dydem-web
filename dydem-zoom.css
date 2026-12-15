@@ -13,6 +13,20 @@
 .zoom-band{display:block;box-sizing:border-box;flex:none;padding:6px 0;text-align:center;overflow:hidden;white-space:nowrap;border-right:1px solid #c6d4df}
 .zoom-band:nth-child(even){background:#e3edf6}.zoom-band-row+.zoom-band-row .zoom-band:nth-child(even){background:#f4f7fb}
 .zoom-band-row .zoom-band.closed{background:#e9eaed}.zoom-band-row .zoom-band.today{background:#ddf0e8;color:#17553f;box-shadow:inset 0 -2px #257e5b}
+.zoom-header{position:relative}
+.zoom-band.zoom-stacked{padding:3px 0 5px}
+.zoom-date{display:flex;flex-direction:column;align-items:center;gap:1px;font:600 12px/14px system-ui;font-variant-numeric:tabular-nums}
+.zoom-date b{font-size:11px;line-height:12px;font-weight:600;color:#47657f}
+.zoom-band.today .zoom-date b{color:inherit}
+.zoom-small .zoom-date,.zoom-slim .zoom-date{font:600 10px/12px Arial,sans-serif}
+.zoom-small .zoom-date b,.zoom-slim .zoom-date b{font-size:10px}
+.zoom-slim .zoom-date{transform:scaleX(.72)}
+#timeline .zoom-stacked{padding-bottom:8px}
+.zoom-week-preview{position:absolute;top:0;z-index:10;pointer-events:none;display:grid;grid-template-columns:repeat(7,1fr);box-sizing:border-box;padding:2px 3px 3px;background:#fff;color:#233e58;border:1px solid #9fb9d0;border-radius:6px;box-shadow:0 2px 8px #21344e26;text-align:center}
+.zoom-week-preview strong{grid-column:1/-1;font:600 11px/15px system-ui;white-space:nowrap}
+.zoom-week-preview .zoom-date{padding:1px 0}
+.zoom-week-preview .zoom-pointed{background:#285f86;border-radius:4px}
+.zoom-week-preview .zoom-pointed,.zoom-week-preview .zoom-pointed b{color:white}
 #timeline .tl-today-tag{top:auto;bottom:0;transform:translate(-50%,50%);font:700 9px/1 system-ui;padding:2px 4px;pointer-events:none}
 #timeline .tl-row-ref{--card-top:5px;--card-height:calc(var(--zoom-row) - 19px);height:var(--zoom-row);box-sizing:border-box;border-bottom:1px solid #d7e0e7}
 #timeline .tl-row-cells{display:block;background:repeating-linear-gradient(to right,transparent 0,transparent calc(var(--zoom-day) - 1px),#cfdae3 calc(var(--zoom-day) - 1px),#cfdae3 var(--zoom-day)),repeating-linear-gradient(to right,#e9f3fa 0,#e9f3fa calc(7 * var(--zoom-day)),#fbfdff calc(7 * var(--zoom-day)),#fbfdff calc(14 * var(--zoom-day)))}

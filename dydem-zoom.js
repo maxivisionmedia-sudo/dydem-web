@@ -2,6 +2,8 @@
 const diagramZoom=(()=>{
  const dayMs=86400000,months=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
  const weekdays=['lun','mar','mié','jue','vie','sáb','dom'];
+ const initials='LMXJVSD',dayNames=['lunes','martes','miércoles','jueves','viernes','sábado','domingo'];
+ const minDayWidth=7,minNumberWidth=10;
  const charts=new Map();
  const minPin=60;
  function maxPin(width){return Math.max(minPin,Math.min(820,Math.round(width*.78),width-110))}
@@ -37,6 +39,12 @@ const diagramZoom=(()=>{
   chart.minus.disabled=level===0;chart.plus.disabled=level===100;
   return scale;
  }
+ function compactDay(date,showNumber=true){
+  const i=(date.getUTCDay()+6)%7,number=String(date.getUTCDate()).padStart(2,'0');
+  const name=dayNames[i]+' '+number+' '+months[date.getUTCMonth()]+' '+date.getUTCFullYear();
+  const top=showNumber?'<span>'+number+'</span>':'';
+  return '<time class="zoom-date" datetime="'+date.toISOString().slice(0,10)+'" aria-label="'+name+'" title="'+name+'">'+top+'<b>'+initials[i]+'</b></time>';
+ }
  function header(scale,today){
   const {first,total,unit}=scale,end=first+total;
   function bands(kind){
@@ -45,12 +53,22 @@ const diagramZoom=(()=>{
     const date=new Date(day*dayMs),y=date.getUTCFullYear(),m=date.getUTCMonth(),n=date.getUTCDate();
     let next=day+1,label='',description='',style='';
     if(kind==='day'){
-     label=(unit>=36?weekdays[(date.getUTCDay()+6)%7]+' ':'')+String(n).padStart(2,'0')+(unit>=72?' '+months[m]:'');
-     description=date.toISOString().slice(0,10);
-     style=day===today?' today':!planIsWorkDay(day)?' closed':'';
+     if(unit<44){
+      label=compactDay(date,unit>=minNumberWidth);
+      style=' zoom-stacked'+(unit<12?' zoom-slim':unit<16?' zoom-small':'');
+     }else{
+      label=weekdays[(date.getUTCDay()+6)%7]+' '+String(n).padStart(2,'0')+(unit>=80?' '+months[m]:'');
+      description=date.toISOString().slice(0,10);
+     }
+     style+=day===today?' today':!planIsWorkDay(day)?' closed':'';
     }else if(kind==='week'){
      const w=weekInfo(new Date(y,m,n));next=day+7;
-     label=unit>=17?'Semana '+w.week+' · '+weekMonthLabel(day):'S'+w.week;
+     label='S'+w.week;
+     if(unit>=17){
+      const crossesYear=new Date((day+6)*dayMs).getUTCFullYear()!==y;
+      if(unit>=(crossesYear?32:26))label='Semana '+w.week;
+      label+=' · '+(crossesYear&&unit<24?'dic–ene':weekMonthLabel(day));
+     }
      description='Semana '+w.week+' de '+w.year;
     }else if(kind==='month'){
      next=Date.UTC(y,m+1,1)/dayMs;label=months[m]+(unit>=4?' '+y:'');
@@ -65,16 +83,54 @@ const diagramZoom=(()=>{
      label=String(y);description=label;
     }
     const pixels=(Math.min(end,next)-day)*unit;
-    const caption=pixels>=((kind==='day')?13:kind==='week'?20:24)?label:'';
-    pieces.push('<span class="zoom-band'+style+'" style="width:'+pixels+'px" title="'+description+'">'+caption+'</span>');
+    const caption=pixels>=(kind==='day'?minDayWidth:kind==='week'?20:24)?label:'';
+    const title=description?' title="'+description+'"':'';
+    pieces.push('<span class="zoom-band'+style+'" style="width:'+pixels+'px"'+title+'>'+caption+'</span>');
     day=next;
    }
    return '<div class="zoom-band-row">'+pieces.join('')+'</div>';
   }
   if(unit>=17)return bands('week')+bands('day');
+  if(unit>=minDayWidth)return bands('month')+bands('week')+bands('day');
   if(unit>=4)return bands('month')+bands('week');
   if(unit>=1)return bands('year')+bands('month');
   return unit>=.32?bands('year')+bands('quarter'):bands('years');
+ }
+ // When individual dates no longer fit, magnify the week without rescaling the chart.
+ function weekPreview(chart){
+  const host=chart.host;
+  let preview,timer;
+  function hide(){
+   if(preview){preview.remove();preview=null}
+   clearTimeout(timer);
+  }
+  function inspect(event){
+   const s=chart.scale;
+   if(!s||s.unit>=minNumberWidth)return;
+   const header=event.target.closest('.zoom-header,.tl-head-ref');
+   if(!header){if(preview)hide();return}
+   const frame=header.getBoundingClientRect(),viewport=host.getBoundingClientRect();
+   const x=event.clientX-frame.left;
+   const day=s.first+Math.max(0,Math.min(s.total-1,Math.floor(x/s.unit)));
+   if(preview?.isConnected&&preview.dataset.day===String(day)&&event.pointerType!=='touch')return;
+   hide();
+   const monday=day-(new Date(day*dayMs).getUTCDay()+6)%7;
+   preview=document.createElement('div');
+   preview.className='zoom-week-preview';preview.dataset.day=day;
+   const dates=Array.from({length:7},(_,i)=>new Date((monday+i)*dayMs));
+   preview.innerHTML='<strong>'+weekMonthLabel(monday)+'</strong>'+dates.map(date=>compactDay(date)).join('');
+   preview.children[1+day-monday].classList.add('zoom-pointed');
+   header.append(preview);
+   const left=Math.max(0,viewport.left+host.clientLeft+s.pin-frame.left);
+   const right=Math.min(frame.width,viewport.left+host.clientLeft+host.clientWidth-frame.left);
+   preview.style.width=Math.min(168,right-left)+'px';
+   preview.style.left=Math.max(left,Math.min(x-preview.offsetWidth/2,right-preview.offsetWidth))+'px';
+   if(event.pointerType==='touch')timer=setTimeout(hide,3000);
+  }
+  host.addEventListener('pointermove',event=>{if(event.pointerType!=='touch'&&!event.buttons)inspect(event)});
+  host.addEventListener('pointerdown',event=>{if(event.pointerType==='touch')inspect(event);else hide()});
+  host.addEventListener('pointerleave',event=>{if(event.pointerType!=='touch')hide()});
+  host.addEventListener('scroll',hide,{passive:true});
  }
  function attrs(s){
   return (s.manualPin?'data-column="'+(s.pin<=100?'narrow':s.pin>=158?'wide':'middle')+'" ':'')+'data-zoom-density="'+(s.overview?'overview':s.level>=72?'detail':'normal')+'" style="--zoom-pin:'+s.pin+'px;--zoom-day:'+s.unit+'px;--zoom-row:'+s.row+'px;--zoom-rail:'+s.total*s.unit+'px"';
@@ -118,6 +174,7 @@ const diagramZoom=(()=>{
   const [minus,plus,fit]=controls.querySelectorAll('button'),slider=controls.querySelector('input');
   const chart={host,slider,minus,plus,output:controls.querySelector('output'),level:50,width:0};
   charts.set(id,chart);
+  weekPreview(chart);
   function change(value){
    chart.level=Math.min(100,Math.max(0,value));slider.value=chart.level;
    if(chart.key)storeSet(chart.key,String(chart.level));schedule(chart);

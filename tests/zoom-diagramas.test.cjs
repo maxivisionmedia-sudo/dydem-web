@@ -77,3 +77,34 @@ test('Una semana en un monitor ancho admite más zoom sin inventar fechas',()=>{
  assert(scales.every(s=>s.total===7));
  for(let i=1;i<scales.length;i++)assert(scales[i].unit>scales[i-1].unit);
 });
+
+test('Los dos diagramas apilan la fecha y el día al alejar, incluso al cruzar el año',()=>{
+ const first=day('2026-12-28');
+ for(const id of ['critical-gantt','timeline']){
+  const {zoom}=chart(870,50,id,first);
+  for(const unit of [10,12,16.9,17,30,43.9]){
+   const html=zoom.header({first,total:7,unit},first+2);
+   const dates=[...html.matchAll(/datetime="([^"]+)"[^>]*><span>(\d+)<\/span><b>(.)<\/b>/g)];
+   assert.deepEqual(dates.map(m=>m[2]+m[3]),['28L','29M','30X','31J','01V','02S','03D']);
+   assert.equal(dates[4][1],'2027-01-01');
+   assert.match(html,/aria-label="miércoles 30 dic 2026"/);
+   assert.match(html,/zoom-stacked[^"]* today"/);
+   for(const band of html.split('<div class="zoom-band-row">').slice(1)){
+    const pixels=[...band.matchAll(/style="width:([\d.]+)px"/g)].reduce((sum,m)=>sum+Number(m[1]),0);
+    assert(Math.abs(pixels-7*unit)<.001);
+   }
+  }
+ }
+});
+
+test('Con muy poco espacio se conservan las iniciales antes de agrupar por semana',()=>{
+ const {zoom}=chart(375,0,'critical-gantt');
+ const first=day('2026-12-14');
+ const header=unit=>zoom.header({first,total:7,unit},first);
+ for(const unit of [7,8.5,9.99]){
+  assert.equal([...header(unit).matchAll(/<b>(.)<\/b>/g)].map(m=>m[1]).join(''),'LMXJVSD');
+  assert.doesNotMatch(header(unit),/<span>14<\/span>/);
+ }
+ assert.doesNotMatch(header(6),/zoom-stacked/);
+ assert.match(header(45),/lun 14/);
+});
