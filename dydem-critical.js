@@ -617,7 +617,7 @@ function cgPrintRelations(pages,activities,printRefs){
  const plans=pages.map((page,sheet)=>{
   const rows=page.nodes.map((node,row)=>{
    const endpoint={sheet,row,node};
-   const a=node.earlyStart??node.start,b=node.earlyEnd??node.end;
+   const a=node.earlyStart??node.reference?.from??node.start,b=node.earlyEnd??node.reference?.to??node.end;
    const dated=a!==null&&b!==null&&a<=b;
    if(dated||!starts.has(node.id)){
     if(!dated||a>=page.first&&a<=page.last)starts.set(node.id,endpoint);
@@ -816,19 +816,108 @@ function cgPrintBarDot(n,left,right,y,height){
 const cgPrintWorkKey=Object.values(cgWorkStates).map(state=>`<span style="white-space:nowrap"><b style="color:${state.color}">●</b> ${state.label}</span>`).join('　');
 function cgPrintActivityName(n){return (n.bottleneck?'[!] ':'')+(n.t.title||'Actividad')+(n.due?.waiting?' · En espera':'')}
 const cgPrintWidthMm=283,cgOverviewHeightMm=164;
+const cgPlainLayout={width:1400,firstX:748,lastX:1400,header:45};
+const cgPrintMonths=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+function cgPrintDay(day){
+ const date=new Date(day*CG_DAY_MS);
+ return {number:String(date.getUTCDate()).padStart(2,'0'),letter:'LMXJVSD'[(date.getUTCDay()+6)%7]};
+}
+function cgPrintDateCells(day){
+ const {number,letter}=cgPrintDay(day);
+ return '<span>'+number+'</span><b>'+letter+'</b>';
+}
+// Subtract the fixed label and dependency columns before sizing the calendar.
+// Two digits at the printed type size need 3.4 mm. Keep 3.6 mm per activity
+// when trading vertical space for more calendar columns.
+function cgCalendarFit(intervals,first,days,links,grouped){
+ const L=links?cgLinkedLayout:cgPlainLayout;
+ const maxDays=Math.floor(cgPrintWidthMm*(L.lastX-L.firstX)/L.width/3.4);
+ const periods=Math.ceil(days/maxDays);
+ if(periods===1)return {periods,minSheets:1,blocks:null};
+ const blocks=Array.from({length:periods},()=>({nodes:[]}));
+ // A bar can span several blocks. Include each activity only once per block,
+ // even if its original proposal, delay and forecast overlap there.
+ const index=day=>Math.ceil((day-first+1)*periods/days)-1;
+ for(const {n,spans,undated} of intervals){
+  const used=new Set();
+  for(const [a,b] of spans){
+   for(let i=Math.max(0,index(a));i<=Math.min(periods-1,index(b));i++)used.add(i);
+  }
+  if(undated||!used.size)used.add(0);
+  for(const i of used)blocks[i].nodes.push(n);
+ }
+ const slots=Math.floor((cgOverviewHeightMm-10)/3.6);
+ let minSheets=0;
+ for(const block of blocks){
+  const {nodes}=block;
+  block.slots=cgPrintSlots(nodes,grouped);
+  block.pages=Math.max(1,Math.ceil(block.slots/slots));
+  if(grouped){
+   // Splitting a category repeats its heading on the next sheet.
+   const fits=pages=>{
+    for(let i=0;i<pages;i++){
+     const rows=nodes.slice(Math.floor(i*nodes.length/pages),Math.floor((i+1)*nodes.length/pages));
+     if(cgPrintSlots(rows,true)>slots)return false;
+    }
+    return true;
+   };
+   while(!fits(block.pages))block.pages++;
+  }
+  minSheets+=block.pages;
+ }
+ return {periods,minSheets,blocks};
+}
+function cgDistributeSheets(blocks,extra){
+ if(extra>blocks.reduce((sum,b)=>sum+Math.max(0,b.nodes.length-b.pages),0))return false;
+ for(let i=0;i<extra;i++){
+  let best;
+  for(const b of blocks){
+   if(b.pages<b.nodes.length&&(!best||b.slots/b.pages>best.slots/best.pages))best=b;
+  }
+  best.pages++;
+ }
+ return true;
+}
+function cgPrintSlots(nodes,grouped){
+ const groups=grouped?nodes.filter((n,i)=>i===0||cgCategory(nodes[i-1])!==cgCategory(n)).length:0;
+ return nodes.length+groups/2;
+}
+function cgDailyCalendar(first,last,x,height){
+ const today=cgDateDay(activityFocus.todayISO()),parts=[];
+ for(const w of cgWeekBands(first,last)){
+  const left=x(w.start),width=x(w.end+1)-left;
+  const a=cgPrintMonths[new Date(w.start*CG_DAY_MS).getUTCMonth()];
+  const b=cgPrintMonths[new Date(w.end*CG_DAY_MS).getUTCMonth()];
+  const month=a===b?a:a+'–'+b;
+  const caption=(width>=24?'S':'')+w.week+(width>=(a===b?64:84)?' · '+month:'');
+  parts.push(`<rect x="${left}" width="${width}" height="16" fill="${w.week%2?'#eff3f7':'#dee9f3'}"/>`);
+  parts.push(`<text x="${left+width/2}" y="12.5" font-size="12" font-weight="bold" fill="#203b55" text-anchor="middle">${caption}</text>`);
+ }
+ for(let day=first;day<=last;day++){
+  const {number,letter}=cgPrintDay(day),left=x(day),width=x(day+1)-left;
+  const closed=typeof planIsWorkDay==='function'&&!planIsWorkDay(day);
+  const fill=day===today?'#a8e2c9':closed?'#e5e6e9':'#f7fafc';
+  const boundary=letter==='L'||day===first;
+  parts.push(`<g data-calendar-day="${cgISO(day)}" text-anchor="middle" font-family="Arial,sans-serif">
+   <rect x="${left}" y="16" width="${width}" height="29" fill="${fill}"/>
+   <line x1="${left}" x2="${left}" y1="${boundary?0:16}" y2="${height}" stroke="${boundary?'#b2c4d4':'#e1e7ed'}"/>
+   <text x="${left+width/2}" y="28" font-size="12.5" font-weight="bold" fill="#1f3851">${number}</text>
+   <text x="${left+width/2}" y="41" font-size="12" fill="#36536d">${letter}</text></g>`);
+ }
+ return parts.join('');
+}
 function cgPrintDimensions(sheets,items,detail,grouped=true){
  let rowMm=8;
  if(!detail){
   // Both panorama variants use the same density. Each rubro heading takes half a row.
   for(const {nodes} of sheets){
-   const groups=grouped?nodes.filter((n,i)=>i===0||cgCategory(nodes[i-1])!==cgCategory(n)).length:0;
-   const slots=nodes.length+groups/2;
+   const slots=cgPrintSlots(nodes,grouped);
    if(slots)rowMm=Math.min(rowMm,(cgOverviewHeightMm-10)/slots);
   }
  }
  return {rowMm,barMm:cgPrintBarHeight(items,rowMm,Math.min(3,rowMm/2))};
 }
-function cgLinkedChart(page,plan,dimensions,detail,printRefs,grouped=true){
+function cgLinkedChart(page,plan,dimensions,detail,printRefs,grouped=true,daily=detail){
  const L=cgLinkedLayout,rows=page.nodes,days=page.last-page.first+1;
  const unitsPerMm=L.width/cgPrintWidthMm;
  const h=dimensions.rowMm*unitsPerMm,barHeight=dimensions.barMm*unitsPerMm;
@@ -840,7 +929,7 @@ function cgLinkedChart(page,plan,dimensions,detail,printRefs,grouped=true){
  const headingHeight=h/2;
  const height=top+Math.max(rows.length,1)*h+groupStarts.filter(Boolean).length*headingHeight+4;
  const viewHeight=detail?height:cgOverviewHeightMm*unitsPerMm;
- const font=Math.min(14,h*.72),band=detail?19:17;
+ const font=Math.min(14,h*.72),band=17;
  let cursor=top;
  const bars=rows.map((n,i)=>{
   if(groupStarts[i])cursor+=headingHeight;
@@ -860,23 +949,19 @@ function cgLinkedChart(page,plan,dimensions,detail,printRefs,grouped=true){
    carryIn:dated&&a<page.first,carryOut:dated&&b>page.last};
  });
  const title={bold:true};
- const calendar=cgWeekBands(page.first,page.last).map((w,i)=>{
+ const calendar=daily?cgDailyCalendar(page.first,page.last,x,height-2):cgWeekBands(page.first,page.last).map((w,i)=>{
   const a=x(w.start),width=x(w.end+1)-a;
   return `<rect x="${a}" y="0" width="${width}" height="${band}" fill="${i%2?'#eff3f7':'#dee9f3'}"/><line x1="${a}" x2="${a}" y1="${band}" y2="${height-2}" stroke="#dae1e7"/>`+
    label(a+width/2,13,width>55?'Sem. '+w.week:'S'+w.week,12,width-1,{bold:true,center:true});
  }).join('');
  const ticks=[];
- const jump=detail?1:Math.max(7,Math.ceil(days/12/7)*7);
- const firstTick=detail?page.first:page.first+(8-new Date(page.first*CG_DAY_MS).getUTCDay())%7;
- const today=cgDateDay(activityFocus.todayISO());
- for(let d=firstTick;d<=page.last;d+=jump){
-  const px=x(d),w=x(d+1)-px;
-  if(detail){
-   if(typeof planIsWorkDay==='function'&&!planIsWorkDay(d))ticks.push(`<rect x="${px}" y="${band}" width="${w}" height="${top-band}" fill="#e5e6e9"/>`);
-   if(d===today)ticks.push(`<rect x="${px}" y="${band}" width="${w}" height="${top-band}" fill="#a8e2c9"/>`);
-   ticks.push(`<line x1="${px}" x2="${px}" y1="${band}" y2="${height-2}" stroke="#e4e9ef"/>`);
+ if(!daily){
+  const jump=Math.max(7,Math.ceil(days/12/7)*7);
+  const firstTick=page.first+(8-new Date(page.first*CG_DAY_MS).getUTCDay())%7;
+  for(let d=firstTick;d<=page.last;d+=jump){
+   const px=x(d);
+   if(L.lastX-px>=30)ticks.push(label(px+1,34,cgDateText(d),11,Math.min(40,L.lastX-px-1)));
   }
-  ticks.push(label(detail?px+w/2:px+1,34,detail?cgISO(d).slice(-2):cgDateText(d),detail?12:11,detail?w-1:Math.min(40,L.lastX-px),{center:detail}));
  }
  const fields=detail?label(5,24,'Anexo · Rubro · Actividad',15,L.labelsEnd-12,title):
   label(43,24,grouped?'Actividad por rubro':'Anexo · Rubro · Actividad',14,L.labelsEnd-50,title);
@@ -1008,23 +1093,26 @@ function cgPrintPlan(result,visible=cgVisibleActivities(result),summaryOnly=fals
   last=Math.max(first,last);
  }
  if(custom&&items.length)last=Math.max(last,first+cgPrintDays-1);
- const maxPages=items.length*(last-first+1);
+ const days=last-first+1,maxPages=items.length*days;
+ const fit=custom?cgCalendarFit(intervals,first,days,showLinks,grouped):{periods:1,minSheets:1};
+ const daily=!custom||format>=fit.minSheets;
  let pageError='',periodCount=1;
  if(custom&&items.length){
   if(!Number.isSafeInteger(format)||format<1)pageError='Escribe un número entero de hojas mayor que cero.';
   else if(format>maxPages)pageError='Para estas actividades y fechas, el máximo es '+cgPrintCount(maxPages,'hoja','hojas')+'.';
-  else periodCount=Math.ceil(format/items.length);
+  else periodCount=Math.max(Math.ceil(format/items.length),daily?fit.periods:1);
   if(!pageError&&!summaryOnly){
-   // Keep the complete calendar on each sheet while there are enough rows.
-   // Additional sheets enlarge the time axis by splitting it into consecutive periods.
    const periods=periodCount;
-   const days=last-first+1;
-   for(let period=0;period<periods;period++){
-    const from=first+Math.floor(period*days/periods),to=first+Math.floor((period+1)*days/periods)-1;
-    const pages=Math.floor((period+1)*format/periods)-Math.floor(period*format/periods);
+   // For unusually large requests there can be more sheets than visible
+   // activity/period pairs. Use the full ordered matrix in that case.
+   const blocks=daily&&fit.blocks&&periods===fit.periods&&cgDistributeSheets(fit.blocks,format-fit.minSheets)?fit.blocks:null;
+   for(let i=0;i<periods;i++){
+    const from=first+Math.floor(i*days/periods),to=first+Math.floor((i+1)*days/periods)-1;
+    const pages=blocks?blocks[i].pages:Math.floor((i+1)*format/periods)-Math.floor(i*format/periods);
+    const rows=blocks?blocks[i].nodes:items;
     for(let page=0;page<pages;page++){
-     const begin=Math.floor(page*items.length/pages),end=Math.floor((page+1)*items.length/pages);
-     sheets.push({begin,end,first:from,last:to,nodes:items.slice(begin,end)});
+     const begin=Math.floor(page*rows.length/pages),end=Math.floor((page+1)*rows.length/pages);
+     sheets.push({begin,end,first:from,last:to,nodes:rows.slice(begin,end),period:i+1,periodCount:rows.length});
     }
    }
   }
@@ -1044,7 +1132,7 @@ function cgPrintPlan(result,visible=cgVisibleActivities(result),summaryOnly=fals
   }
  }
  const sheetCount=custom&&items.length&&!pageError?format:sheets.length;
- return {result,items,printRefs,scopeLabel,format,custom,pageError,maxPages,sheetCount,periodCount,grouped,showLinks,first,last,sheets};
+ return {result,items,printRefs,scopeLabel,format,custom,pageError,maxPages,sheetCount,periodCount,grouped,showLinks,first,last,sheets,daily,dailySheets:fit.minSheets};
 }
 function cgPrintCount(count,singular,plural){return count+' '+(count===1?singular:plural)}
 function cgUpdatePrintSummary(plan){
@@ -1052,12 +1140,13 @@ function cgUpdatePrintSummary(plan){
  const count=cgPrintCount(items.length,'actividad','actividades');
  const categories=cgPrintCount(new Set(items.map(cgCategory)).size,'rubro','rubros');
  const pages=cgPrintCount(sheetCount,'hoja','hojas')+(plan.periodCount>1?' en '+plan.periodCount+' tramos de calendario':'');
+ const calendar=plan.daily?'Día y fecha':'Por semana · Día y fecha a partir de '+cgPrintCount(plan.dailySheets,'hoja','hojas');
  const help=!items.length&&plan.result.all.length?' · Cambia los filtros o elige todas las actividades.':'';
  const input=$('critical-print-pages');
  $('critical-pages-label').hidden=!plan.custom;input.disabled=!plan.custom;
  input.max=String(Math.max(1,plan.maxPages));input.setAttribute('aria-invalid',String(!!plan.pageError));
  $('critical-print').disabled=!sheetCount;
- $('critical-print-summary').textContent=plan.pageError||[scopeLabel,count,categories,pages,showLinks?'Con flechas':'Sin flechas'].join(' · ')+help;
+ $('critical-print-summary').textContent=plan.pageError||[scopeLabel,count,categories,pages,calendar,showLinks?'Con flechas':'Sin flechas'].join(' · ')+help;
 }
 function printCriticalGanttPdf({result:cpm,items,printRefs,scopeLabel,showLinks,sheets}){
  const dimensions=cgPrintDimensions(sheets,items,true);
@@ -1084,7 +1173,7 @@ function printCriticalGanttPdf({result:cpm,items,printRefs,scopeLabel,showLinks,
    const plainChart=()=>{
     const weeks=Array.from({length:4},(_,i)=>`<div class="cp-week ${i%2?'cp-light':'cp-shade'}">Sem-${esc(weekNumber(start+i*7))} <span>${dateLabel(start+i*7)} – ${dateLabel(start+i*7+6)}</span></div>`).join('');
     const dates=Array.from({length:DAY},(_,i)=>{const day=start+i,todayFlag=day===today;
-     return `<div style="${typeof planIsWorkDay==='function'&&!planIsWorkDay(day)&&!todayFlag?'background:#e5e6e9':''}" class="cp-date ${Math.floor(i/7)%2?'cp-light':'cp-shade'} ${todayFlag?'cp-date-today':''}">${dateLabel(day).slice(0,2)}</div>`;
+     return `<div style="${typeof planIsWorkDay==='function'&&!planIsWorkDay(day)&&!todayFlag?'background:#e5e6e9':''}" class="cp-date ${Math.floor(i/7)%2?'cp-light':'cp-shade'} ${todayFlag?'cp-date-today':''}">${cgPrintDateCells(day)}</div>`;
     }).join('');
     const bg=Array.from({length:DAY},(_,i)=>`<span class="cp-cell ${Math.floor(i/7)%2?'cp-light':'cp-shade'} ${i%7===0?'cp-boundary':''}"></span>`).join('');
     const rows=nodes.map(n=>{
@@ -1146,7 +1235,8 @@ function printCriticalGanttPdf({result:cpm,items,printRefs,scopeLabel,showLinks,
  .cp-week{font-weight:700;font-size:8pt;padding:2mm 1mm;border-right:1px solid #859bb6;white-space:nowrap}
  .cp-week span{float:right;color:#586b81;font-size:6pt}
  .cp-dates{display:grid;grid-template-columns:repeat(28,minmax(0,1fr));height:9mm}
- .cp-date{text-align:center;padding:2.2mm 0;font-size:6.7pt;border-right:.5px solid #bac8d6}
+ .cp-date{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:.4mm;font-size:8pt;line-height:1.1;font-weight:700;border-right:.5px solid #bac8d6}
+ .cp-date b{font-size:7.5pt;color:#36536d}
  .cp-date-today{background:#70dbad!important}
  .cp-rows{width:100%;position:relative}
  .cp-with-links .cg-linked-chart{display:block;width:100%;height:auto;margin:4mm 0 0}
@@ -1183,10 +1273,10 @@ function printCriticalGanttPdf({result:cpm,items,printRefs,scopeLabel,showLinks,
  printWindow('DYDEM · Ruta crítica general · Gantt',html,css,true);
 }
 
-function printCriticalOverview({result,items,printRefs,scopeLabel,showLinks,grouped,sheets:pageRows}){
+function printCriticalOverview({result,items,printRefs,scopeLabel,showLinks,grouped,sheets:pageRows,daily,periodCount}){
  const startOf=n=>n.earlyStart??n.reference?.from??n.start;
  const endOf=n=>n.earlyEnd??n.reference?.to??n.end;
- const pages=pageRows.length,left=748,width=652;
+ const pages=pageRows.length,left=cgPlainLayout.firstX,width=cgPlainLayout.lastX-left;
  const measure=document.createElement('canvas').getContext('2d');
  function label(x,y,value,size,space,bold=false){
   const str=String(value);
@@ -1195,7 +1285,7 @@ function printCriticalOverview({result,items,printRefs,scopeLabel,showLinks,grou
   return `<text x="${x}" y="${y}" font-size="${size}" font-weight="${bold?'bold':'normal'}"${fit}>${esc(str)}</text>`;
  }
  const titleX=224;
- const dimensions=cgPrintDimensions(pageRows,items,false,grouped),unitsPerMm=1400/cgPrintWidthMm;
+ const dimensions=cgPrintDimensions(pageRows,items,false,grouped),unitsPerMm=cgPlainLayout.width/cgPrintWidthMm;
  const rowHeight=dimensions.rowMm*unitsPerMm,barHeight=dimensions.barMm*unitsPerMm;
  const font=Math.min(14,rowHeight*.72);
  const plans=showLinks?cgPrintRelations(pageRows,result.all,printRefs):null;
@@ -1203,22 +1293,23 @@ function printCriticalOverview({result,items,printRefs,scopeLabel,showLinks,grou
   const {begin,end,first,last,nodes:rows}=page,plan=plans?.[i];
   const plainChart=()=>{
    const days=last-first+1,chartX=day=>left+(day-first)*width/days;
-   const weekBands=cgWeekBands(first,last);
+   const top=daily?cgPlainLayout.header:36;
+   const weekBands=daily?[]:cgWeekBands(first,last);
    const ticks=[];
    const stride=Math.max(7,Math.ceil(days/12/7)*7);
    const monday=first+(8-new Date(first*CG_DAY_MS).getUTCDay())%7;
-   for(let day=monday;day<=last;day+=stride)ticks.push(day);
-   const height=42+rows.length*rowHeight;
+   if(!daily)for(let day=monday;day<=last;day+=stride)ticks.push(day);
+   const height=top+rows.length*rowHeight;
    const weekHeader=weekBands.map((w,index)=>{
     const x=chartX(w.start),span=chartX(w.end+1)-x;
     const caption=span>=48?'Sem. '+w.week:'S'+w.week;
     return `<rect x="${x}" y="0" width="${span}" height="15" fill="${index%2?'#f1f5f9':'#deebf7'}"/>`+
      label(x+Math.min(2,span*.08),12,caption,11,span*.88,true);
    }).join('');
-   const grid=ticks.map(d=>`<line x1="${chartX(d)}" x2="${chartX(d)}" y1="25" y2="${height}" stroke="#cad5e1"/>`+
+   const grid=daily?cgDailyCalendar(first,last,chartX,height):ticks.map(d=>`<line x1="${chartX(d)}" x2="${chartX(d)}" y1="25" y2="${height}" stroke="#cad5e1"/>`+
     (chartX(d)<1364?label(chartX(d)+2,30,cgDateText(d),12,40):'')).join('');
    const body=rows.map((n,j)=>{
-    const y=36+j*rowHeight,baseline=y+rowHeight*.72;
+    const y=top+j*rowHeight,baseline=y+rowHeight*.72;
     const a=startOf(n),b=endOf(n),valid=a!==null&&b!==null&&b>=a;
     const color=!n.included?'#718096':n.critical?'#ab2639':'#357cb4';
     const tracks=cgRowTracks(n,y+rowHeight*.5,rowHeight,barHeight);
@@ -1234,12 +1325,14 @@ function printCriticalOverview({result,items,printRefs,scopeLabel,showLinks,grou
      cgPrintWorkDot(n,titleX+4,y+rowHeight*.5,Math.min(6.5,rowHeight*.36))+
      label(titleX+12,baseline,printRefs.get(n.id)+' · '+activityFocus.progress(n.t)+'% · '+(n.milestone?'◆ ':'')+cgPrintActivityName(n)+(cgPlanningSummary(n)?' · '+cgPlanningSummary(n):''),font,579-titleX)+label(598,baseline,n.predecessors.map(id=>printRefs.get(id)||'Sin referencia').join(', ')||'—',font,144)+bar+cgDeadlineSVG(n,first,last,chartX,tracks)+cgPlanningSVG(n,first,last,chartX,y+rowHeight*.5,rowHeight)+(visible&&b<=last?cgPrintBarDot(n,x1,x2,tracks.scheduleY,tracks.scheduleH):'')+'</g>';
    }).join('');
-   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 ${cgOverviewHeightMm*unitsPerMm}" preserveAspectRatio="xMinYMin meet">
+   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${cgPlainLayout.width} ${cgOverviewHeightMm*unitsPerMm}" preserveAspectRatio="xMinYMin meet">
     ${label(3,17,'Rubro',13,213,true)}${label(titleX,17,'Actividad',13,591-titleX,true)}${label(598,17,'Predecesoras',13,145,true)}${weekHeader}${grid}${body}</svg>`;
   };
-  const chart=plan?cgLinkedChart(page,plan,dimensions,false,printRefs,grouped):plainChart();
+  const chart=plan?cgLinkedChart(page,plan,dimensions,false,printRefs,grouped,daily):plainChart();
+  const range=rows.length?'Actividades '+(begin+1)+' a '+end+' de '+page.periodCount:'Sin actividades en este tramo';
+  const position=periodCount>1?'Tramo '+page.period+' de '+periodCount+' · '+range:range;
   return `<section><header><h1>DYDEM · Ruta crítica general</h1><b>Hoja ${i+1} de ${pages}</b></header>
-   <p>${scopeLabel} · ${cgISO(first)} – ${cgISO(last)} · Actividades ${begin+1} a ${end} de ${items.length} · ${result.cyclic?'Dependencias circulares':result.provisional?'Cálculo provisional':'Fechas calculadas por CPM'}</p>
+   <p>${scopeLabel} · ${cgISO(first)} – ${cgISO(last)} · ${position} · ${result.cyclic?'Dependencias circulares':result.provisional?'Cálculo provisional':'Fechas calculadas por CPM'}</p>
    ${chart}
    <footer>${cgPrintWorkKey}<br><b style="color:#ab2639">■ Crítica</b>　<b style="color:#357cb4">■ Incluida</b>　<b style="color:#718096">■ Excluida</b> · ${cgDeadlineLegend} · ${cgPlanLegend} · ${plan?cgPrintArrowKey:'Las predecesoras se identifican por su anexo en cualquier hoja.'}</footer></section>`;
  }).join('');

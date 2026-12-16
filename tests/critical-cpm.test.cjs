@@ -198,6 +198,9 @@ test('La pantalla y el PDF comienzan en la primera semana de alta y recortan los
   assert(plan.sheets.every(p=>p.first>=plan.first));
   if(format)ctx.printCriticalOverview(plan);else ctx.printCriticalGanttPdf(plan);
   assert.doesNotMatch(ctx.printed,/data-bar="1"|NaN/);
+  assert.equal(plan.daily,true);
+  const cells=ctx.printed.match(/data-calendar-day="|class="cp-date /g);
+  assert.equal(cells.length,plan.sheets.reduce((sum,p)=>sum+p.last-p.first+1,0));
   if(format)assert.match(ctx.printed,new RegExp('data-bar="2" x="'+(links?675:748)+'"'));
  }
  const selected=[result.byId.get(2)];
@@ -238,4 +241,40 @@ test('El orden global mezcla rubros y respeta el número de anexo, las fechas y 
  mode.value='group-annex';assert.deepEqual(ids(),[2,3,5,1,4]);
  mode.value='manual';assert.deepEqual(ids(),[3,2,1,5,4]);
  assert.deepEqual(nodes.map(n=>n.id),[1,2,3,4,5]);
+});
+
+test('La escala diaria usa el ancho imprimible y conserva el día correcto al cambiar de año',()=>{
+ const ctx=vm.createContext({activityFocus:env.activityFocus});
+ vm.runInContext(source.slice(source.indexOf('const CG_DAY_MS='),source.indexOf('const cgWorkStates=')),ctx);
+ vm.runInContext(source.slice(source.indexOf('const cgLinkedLayout='),source.indexOf('function cgPrintTip(')),ctx);
+ vm.runInContext(source.slice(source.indexOf('const cgPrintWidthMm='),source.indexOf('function cgLinkedChart(')),ctx);
+ const first=day('2026-12-28');
+ const intervals=[{n:{id:1},spans:[[first,first+37]]}];
+ const result=links=>ctx.cgCalendarFit(intervals,first,38,links,false);
+ assert.equal(result(true).minSheets,2);
+ assert.equal(result(false).minSheets,1);
+ const cells=Array.from({length:7},(_,i)=>ctx.cgPrintDateCells(first+i));
+ assert.deepEqual(cells.map(s=>s.replace(/<[^>]+>/g,'')),['28L','29M','30X','31J','01V','02S','03D']);
+});
+
+test('La impresión diaria reparte los tramos, respeta el orden y enlaza las hojas sin duplicar una fila',()=>{
+ const ctx=vm.createContext({activityFocus:env.activityFocus,cgCategory:n=>n.category,cgRule:()=>({type:'FS',lag:0})});
+ vm.runInContext(source.slice(source.indexOf('function cgPrintRelations('),source.indexOf('function cgPrintTip(')),ctx);
+ vm.runInContext(source.slice(source.indexOf('const cgPrintWidthMm='),source.indexOf('function cgLinkedChart(')),ctx);
+ const first=day('2026-11-01'),days=100;
+ const interval=(id,start,end)=>({n:{id,start:first+start,end:first+end,category:'HVAC',predecessors:[],effectiveDependencies:[]},spans:[[first+start,first+end]]});
+ const a=interval(1,0,32),b=interval(2,33,66),c=interval(3,26,99);
+ b.n.predecessors=b.n.effectiveDependencies=[1];
+ c.spans.push([first+32,first+65]);
+ const missing={n:{id:4,start:null,end:null,predecessors:[],effectiveDependencies:[]},undated:true,spans:[]};
+ const {blocks,minSheets}=ctx.cgCalendarFit([a,b,c,missing],first,days,true,true);
+ assert.equal(minSheets,3);
+ assert.deepEqual(Array.from(blocks,b=>Array.from(b.nodes,n=>n.id)),[[1,3,4],[2,3],[2,3]]);
+ const pages=blocks.map((block,i)=>({...block,first:first+Math.floor(i*days/3),last:first+Math.floor((i+1)*days/3)-1}));
+ const refs=new Map([[1,'S44-01'],[2,'S48-01']]);
+ const links=ctx.cgPrintRelations(pages,[a.n,b.n,c.n,missing.n],refs);
+ assert.equal(links[0].rows[0].outgoing[0].text,'S48-01/H2');
+ assert.equal(links[1].rows[0].incoming[0].text,'S44-01/H1');
+ assert(ctx.cgDistributeSheets(blocks,1));
+ assert.deepEqual(Array.from(blocks,b=>b.pages),[2,1,1]);
 });

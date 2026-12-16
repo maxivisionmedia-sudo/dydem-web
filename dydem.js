@@ -2629,7 +2629,6 @@ function pdfTimeline(){
  const filtered=rubroView==='timeline'&&timelineFiltered,items=filtered?calendarItems():tasks;
  const backlog=items.filter(scheduleIssue),scheduled=items.filter(t=>!scheduleIssue(t));
  const d=timelineData(scheduled),DAYS=28,WEEKS=4,MAX_ROWS=22,dayMS=86400000;
- const weekdays=['Lu','Ma','Mi','Ju','Vi','Sa','Do'];
  const today=new Date(),todayISO=activityFocus.todayISO(today),todayDay=d.day(todayISO);
  const generated=today.toLocaleString('es-MX',{dateStyle:'medium',timeStyle:'short'});
  const fDate=n=>{const a=new Date(n*dayMS);return String(a.getUTCDate()).padStart(2,'0')+'/'+String(a.getUTCMonth()+1).padStart(2,'0')};
@@ -2664,8 +2663,8 @@ function pdfTimeline(){
     return `<div class="rp-week rp-${n%2?'white':'blue'}">Sem-${wk.week}</div>`;
    }).join('');
    const days=Array.from({length:DAYS},(_,i)=>{
-    const day=from+i,dt=new Date(day*dayMS);
-    return `<div class="rp-day rp-${Math.floor(i/7)%2?'white':'blue'} ${day===todayDay?'rp-today-date':''}"><span>${weekdays[i%7]} ${String(dt.getUTCDate()).padStart(2,'0')}</span></div>`;
+    const day=from+i;
+    return `<div class="rp-day rp-${Math.floor(i/7)%2?'white':'blue'} ${day===todayDay?'rp-today-date':''}">${cgPrintDateCells(day)}</div>`;
    }).join('');
    const bg=Array.from({length:DAYS},(_,i)=>`<span class="rp-cell rp-${Math.floor(i/7)%2?'white':'blue'} ${i%7===0?'rp-week-edge':''}"></span>`).join('');
    const rows=chosen.map(r=>{
@@ -2743,8 +2742,8 @@ function pdfTimeline(){
  .rp-weeks{height:8mm}
  .rp-week{grid-column:span 7;border-right:.6px solid #8895a7;border-left:.5px solid #a6b3c2;padding:.8mm 1.1mm;display:flex;align-items:flex-start;font-size:10pt;color:#24354c}
  .rp-days{height:10mm}
- .rp-day{border-right:.4px solid #a6b4c0;display:flex;justify-content:flex-start;align-items:flex-end;min-width:0;white-space:nowrap;padding:0 .75mm 2.5mm;line-height:1.1;color:#526278}
- .rp-day span{font-size:6.8pt;overflow:hidden;text-overflow:clip;white-space:nowrap}
+ .rp-day{border-right:.4px solid #a6b4c0;display:flex;flex-direction:column;justify-content:center;align-items:center;min-width:0;padding-bottom:3mm;line-height:1.12;color:#22344e;font-size:8pt;font-weight:700}
+ .rp-day b{font-size:7.5pt;color:#36536d}
  .rp-day:nth-child(7n+1){border-left:1px solid #8a9caf}
  .rp-today-date{background:#abf1d2!important}
  .rp-blue{background:#dbeeff}.rp-white{background:white}
