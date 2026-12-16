@@ -139,6 +139,22 @@ test('El punto del Gantt distingue obra al 100% del cierre final y usa el avance
  assert.equal(states({steps:[true,true,true,true,true,true,true]}),finished);
 });
 
+test('Las continuaciones del PDF enlazan solo las hojas donde vuelve a aparecer la misma actividad',()=>{
+ const ctx=vm.createContext({});
+ vm.runInContext(source.slice(source.indexOf('function cgPrintContinuations('),source.indexOf('function cgPrintRelations(')),ctx);
+ const sheets=[[1,2,3],[4],[1,2,1],[],[1]].map(ids=>({ids}));
+ ctx.cgPrintContinuations(sheets,s=>s.ids);
+ const mark=(page,id)=>sheets[page-1].continuations.get(id);
+ assert.equal(ctx.cgCarryText(mark(1,1)),'Sigue en H3');
+ assert.equal(ctx.cgCarryText(mark(3,1)),'De H1 · Sigue en H5');
+ assert.equal(ctx.cgCarryText(mark(3,1),true),'De H1 · A H5');
+ assert.equal(ctx.cgCarryText(mark(5,1)),'Viene de H3');
+ assert.equal(ctx.cgCarryText(mark(3,2)),'Viene de H1');
+ assert.equal(ctx.cgCarryHTML(mark(1,3)),'');
+ assert.equal(ctx.cgCarryKey(sheets[1]),'');
+ assert.equal(ctx.cgCarryKey(sheets[3]),'');
+});
+
 test('El PDF reserva sitio para los rubros de la hoja más llena y fija una escala para todas',()=>{
  const ctx=vm.createContext({cgCategory:n=>n.category,activityFocus:env.activityFocus});
  vm.runInContext(source.slice(source.indexOf('function cgLatestPeriod('),source.indexOf('function cgRowTracks(')),ctx);
@@ -218,6 +234,22 @@ test('La pantalla y el PDF comienzan en la primera semana de alta y recortan los
  }
  const filtered=ctx.cgPrintPlan(result,selected);
  assert.equal(filtered.first,result.firstEntryMonday);
+ // Empty repeated rows in the full matrix must not produce a continuation.
+ assert(split.sheets.every(s=>s.continuations.size===0));
+ const long=ctx.computeCriticalCPM([{id:3,data:{...rows[0].data,start:'2026-10-19',
+  end:'2026-12-30',workCompletedDate:'2026-12-30'}}],ctx.criticalConfiguration);
+ for(const format of [0,3])for(const links of [false,true]){
+  $('critical-print-format').value=format?'custom':'detail';
+  $('critical-print-pages').value=String(format);
+  $('critical-print-links').checked=links;
+  const plan=ctx.cgPrintPlan(long,long.all);
+  assert.equal(plan.sheets.length,3);
+  if(format)ctx.printCriticalOverview(plan);else ctx.printCriticalGanttPdf(plan);
+  assert.equal((ctx.printed.match(/class="print-carry"/g)||[]).length,3);
+  assert.match(ctx.printed,/>Sigue en H2</);
+  assert.match(ctx.printed,/>De H1 · Sigue en H3</);
+  assert.match(ctx.printed,/>Viene de H2</);
+ }
 });
 
 test('El orden global mezcla rubros y respeta el número de anexo, las fechas y el modo manual',async()=>{

@@ -610,6 +610,48 @@ $('critical-config-panel').addEventListener('submit',async e=>{
 });
 
 
+// Continuity follows the actual printed occurrences, not the adjacent sheet:
+// one period may occupy several sheets and some activities skip a period.
+function cgPrintContinuations(pages,visibleIds){
+ const last=new Map();
+ pages.forEach((page,index)=>{
+  page.continuations=new Map();
+  for(const id of visibleIds(page)){
+   const previous=last.get(id);
+   if(previous===index)continue;
+   if(previous!==undefined){
+    const marks=pages[previous].continuations;
+    marks.set(id,{...marks.get(id),next:index+1});
+    page.continuations.set(id,{previous:previous+1});
+   }
+   last.set(id,index);
+  }
+ });
+}
+function cgCarryText(mark,compact=false){
+ if(!mark)return '';
+ if(!mark.next)return 'Viene de H'+mark.previous;
+ if(!mark.previous)return 'Sigue en H'+mark.next;
+ return 'De H'+mark.previous+(compact?' · A H':' · Sigue en H')+mark.next;
+}
+function cgCarryHTML(mark,compact=false){
+ return mark?'<span class="print-carry">'+cgCarryText(mark,compact)+'</span>':'';
+}
+function cgCarrySVG(mark,measure,right,center,rowHeight){
+ if(!mark)return {width:0,svg:''};
+ const text=cgCarryText(mark);
+ const size=Math.min(12.5,rowHeight*.66),height=size*1.35;
+ measure.font='bold '+size+'px Arial';
+ const width=Math.ceil(measure.measureText(text).width+size*.9);
+ const svg=`<g class="print-carry" font-family="Arial,sans-serif">
+  <rect x="${right-width}" y="${center-height/2}" width="${width}" height="${height}" rx="3" fill="#d7efed"/>
+  <text x="${right-width/2}" y="${center+size*.34}" text-anchor="middle" fill="#105956" font-weight="bold" font-size="${size}">${text}</text></g>`;
+ return {width:width+5,svg};
+}
+function cgCarryKey(page){
+ return page.continuations?.size?'　<b style="color:#105956">H = hoja · Continuación de la misma actividad</b>':'';
+}
+
 // A relationship leaves the sheet containing the finish and enters the one
 // containing the start. Keep both references, even when both bars share a sheet.
 function cgPrintRelations(pages,activities,printRefs){
@@ -988,9 +1030,11 @@ function cgLinkedChart(page,plan,dimensions,detail,printRefs,grouped=true,daily=
   const b=bars[i],{incoming,outgoing}=plan.rows[i],y=b.rowY,baseline=y+font*.35;
   const separator=i===0||cgCategory(rows[i-1])!==cgCategory(n)?'#a1b2c2':'#e2e8ed';
   let markup=`<line x1="0" x2="${L.width}" y1="${y-h/2}" y2="${y-h/2}" stroke="${separator}"/>`;
+  const carry=cgCarrySVG(page.continuations?.get(n.id),measure,L.labelsEnd-5,detail?y-h*.20-4:y,detail?18:h);
+  markup+=carry.svg;
   if(detail){
    markup+=cgPrintWorkDot(n,9,y-h*.20-4,6.5)+
-    label(19,y-h*.20,printRefs.get(n.id)+' · '+cgCategory(n),12,L.labelsEnd-26,title)+
+    label(19,y-h*.20,printRefs.get(n.id)+' · '+cgCategory(n),12,L.labelsEnd-26-carry.width,title)+
     label(5,y+h*.13,cgPrintActivityName(n),14,L.labelsEnd-12)+
     label(5,y+h*.43,(n.milestone?'Hito · ':'')+(n.critical?'Crítica':!n.included?'Excluida':n.slack===null?'Sin cálculo':'Holgura '+cgDigits(n.slack))+' · Avance '+activityFocus.progress(n.t)+'%'+(cgPlanningSummary(n)?' · '+cgPlanningSummary(n):''),11,L.labelsEnd-12);
   }else{
@@ -999,7 +1043,7 @@ function cgLinkedChart(page,plan,dimensions,detail,printRefs,grouped=true,daily=
     markup+=`<rect x="0" y="${gy}" width="${L.labelsEnd}" height="${headingHeight}" fill="#e3ebf2"/>`+
      label(5,gy+headingHeight*.5+groupFont*.34,cgCategory(n),groupFont,L.labelsEnd-12,title);
    }
-   const activityTitle=printRefs.get(n.id)+(grouped?'':' · '+cgCategory(n))+' · '+activityFocus.progress(n.t)+'% · '+(n.milestone?'◆ ':'')+cgPrintActivityName(n)+(cgPlanningSummary(n)?' · '+cgPlanningSummary(n):''),available=L.labelsEnd-66;
+   const activityTitle=printRefs.get(n.id)+(grouped?'':' · '+cgCategory(n))+' · '+activityFocus.progress(n.t)+'% · '+(n.milestone?'◆ ':'')+cgPrintActivityName(n)+(cgPlanningSummary(n)?' · '+cgPlanningSummary(n):''),available=L.labelsEnd-66-carry.width;
    markup+=cgPrintWorkDot(n,47,y,Math.min(6.5,h*.36));
    measure.font=font+'px Arial';
    if(h>=18&&measure.measureText(activityTitle).width>available*1.15){
@@ -1131,6 +1175,12 @@ function cgPrintPlan(result,visible=cgVisibleActivities(result),summaryOnly=fals
    }
   }
  }
+ if(!summaryOnly&&sheets.length>1){
+  const byId=new Map(intervals.map(({n,spans})=>[n.id,spans]));
+  // The full matrix can also contain empty rows. Only refer to sheets with dates.
+  cgPrintContinuations(sheets,page=>page.nodes.filter(n=>
+   byId.get(n.id).some(([a,b])=>a<=page.last&&b>=page.first)).map(n=>n.id));
+ }
  const sheetCount=custom&&items.length&&!pageError?format:sheets.length;
  return {result,items,printRefs,scopeLabel,format,custom,pageError,maxPages,sheetCount,periodCount,grouped,showLinks,first,last,sheets,daily,dailySheets:fit.minSheets};
 }
@@ -1191,7 +1241,7 @@ function printCriticalGanttPdf({result:cpm,items,printRefs,scopeLabel,showLinks,
       +(rect&&!rect.continuedRight?cgPrintBarDot(n,at(Math.max(a,start)),at(Math.min(b,end)+1),tracks.scheduleY,tracks.scheduleH):'');
      const delayTrack=overlays?`<svg viewBox="0 0 784 28" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;z-index:3">${overlays}</svg>`:'';
      return `<div class="cp-row">
-      <div class="cp-label"><b>${cgWorkDot(cgWorkState(n.t))} ${esc(printRefs.get(n.id))} · ${esc(cgCategory(n))}</b>
+      <div class="cp-label"><b>${cgCarryHTML(sheet.continuations?.get(n.id))}${cgWorkDot(cgWorkState(n.t))} ${esc(printRefs.get(n.id))} · ${esc(cgCategory(n))}</b>
         <span class="cp-name">${esc(cgPrintActivityName(n))}</span><small>${esc(summarize(n))}</small></div>
       <div class="cp-track"><div class="cp-grid">${bg}</div>${rectHTML}${note}${delayTrack}</div></div>`;
     }).join('')||'<div class="cp-empty">No hay actividades en este periodo con los filtros actuales.</div>';
@@ -1212,7 +1262,7 @@ function printCriticalGanttPdf({result:cpm,items,printRefs,scopeLabel,showLinks,
        <span><i class="cp-key-block"></i> Excluida</span>
        <span><i class="cp-key-unknown"></i> Sin fechas</span><span>${cgDeadlineLegend}</span></div>
        <span>${nodes.length} actividades de ${periodCount} en este periodo · Página __PAGE__ de __TOTAL__</span></div>
-       <p class="cp-reading-key">${cgPrintWorkKey}</p><p class="cp-reading-key"><b>Duración:</b> jornadas del calendario de la actividad. <b>Holgura:</b> margen sin retrasar el fin global calculado. <b>Crítica:</b> holgura 0; <b>no crítica:</b> holgura mayor que 0.</p>
+       <p class="cp-reading-key">${cgPrintWorkKey}${cgCarryKey(sheet)}</p><p class="cp-reading-key"><b>Duración:</b> jornadas del calendario de la actividad. <b>Holgura:</b> margen sin retrasar el fin global calculado. <b>Crítica:</b> holgura 0; <b>no crítica:</b> holgura mayor que 0.</p>
        <p class="cp-reading-key">${cgPlanLegend}. ${plan?cgPrintArrowKey:'Excluida = fuera del cálculo CPM. Dep. = predecesoras. Avance = porcentaje de obra.'}</p></footer>
     </section>`;
  });
@@ -1245,6 +1295,7 @@ function printCriticalGanttPdf({result:cpm,items,printRefs,scopeLabel,showLinks,
  .cp-row::after{content:"";position:absolute;inset:auto 0 0;border-bottom:.4px solid #cbd7e3}
  .cp-label{overflow:hidden;background:#fafcff;display:flex;flex-direction:column;justify-content:center;padding:0 1.2mm;border-right:1px solid #acbbcd}
  .cp-label b{font-size:7.3pt;line-height:1.12;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+ .cp-label .print-carry{float:right;margin-left:1mm;background:#d7efed;color:#105956;padding:0 1mm;border-radius:.6mm;font-size:7pt;line-height:1.2}
  .cp-label .cp-name{font-size:7.1pt;line-height:1.15;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
  .cp-label .cg-work-dot{display:inline-block;width:calc(1.8mm + 5px);height:calc(1.8mm + 5px);border-radius:50%;background:var(--work-color);vertical-align:middle}
  .cp-label small{font-size:5.8pt;color:#6d7889;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1320,10 +1371,11 @@ function printCriticalOverview({result,items,printRefs,scopeLabel,showLinks,grou
     else if(visible)bar=n.milestone?cgDiamondSVG(n,a,first,last,chartX,tracks.scheduleY,tracks.scheduleH,color):
      `<rect data-bar="${n.id}" x="${x1}" y="${tracks.scheduleY-tracks.scheduleH/2}" width="${x2-x1}" height="${tracks.scheduleH}" fill="${color}"/>`;
     const boundary=j===0||grouped&&cgCategory(rows[j-1])!==cgCategory(n);
+    const carry=cgCarrySVG(page.continuations?.get(n.id),measure,590,y+rowHeight*.5,rowHeight);
     return `<g data-activity="${n.id}">${boundary?`<line x1="0" x2="1400" y1="${y}" y2="${y}" stroke="#587593" stroke-width="1.5"/>`:'' }<line x1="0" x2="1400" y1="${y+rowHeight}" y2="${y+rowHeight}" stroke="#dce3e9"/>`+
      label(3,baseline,cgCategory(n),font,213)+
      cgPrintWorkDot(n,titleX+4,y+rowHeight*.5,Math.min(6.5,rowHeight*.36))+
-     label(titleX+12,baseline,printRefs.get(n.id)+' · '+activityFocus.progress(n.t)+'% · '+(n.milestone?'◆ ':'')+cgPrintActivityName(n)+(cgPlanningSummary(n)?' · '+cgPlanningSummary(n):''),font,579-titleX)+label(598,baseline,n.predecessors.map(id=>printRefs.get(id)||'Sin referencia').join(', ')||'—',font,144)+bar+cgDeadlineSVG(n,first,last,chartX,tracks)+cgPlanningSVG(n,first,last,chartX,y+rowHeight*.5,rowHeight)+(visible&&b<=last?cgPrintBarDot(n,x1,x2,tracks.scheduleY,tracks.scheduleH):'')+'</g>';
+     label(titleX+12,baseline,printRefs.get(n.id)+' · '+activityFocus.progress(n.t)+'% · '+(n.milestone?'◆ ':'')+cgPrintActivityName(n)+(cgPlanningSummary(n)?' · '+cgPlanningSummary(n):''),font,579-titleX-carry.width)+carry.svg+label(598,baseline,n.predecessors.map(id=>printRefs.get(id)||'Sin referencia').join(', ')||'—',font,144)+bar+cgDeadlineSVG(n,first,last,chartX,tracks)+cgPlanningSVG(n,first,last,chartX,y+rowHeight*.5,rowHeight)+(visible&&b<=last?cgPrintBarDot(n,x1,x2,tracks.scheduleY,tracks.scheduleH):'')+'</g>';
    }).join('');
    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${cgPlainLayout.width} ${cgOverviewHeightMm*unitsPerMm}" preserveAspectRatio="xMinYMin meet">
     ${label(3,17,'Rubro',13,213,true)}${label(titleX,17,'Actividad',13,591-titleX,true)}${label(598,17,'Predecesoras',13,145,true)}${weekHeader}${grid}${body}</svg>`;
@@ -1334,7 +1386,7 @@ function printCriticalOverview({result,items,printRefs,scopeLabel,showLinks,grou
   return `<section><header><h1>DYDEM · Ruta crítica general</h1><b>Hoja ${i+1} de ${pages}</b></header>
    <p>${scopeLabel} · ${cgISO(first)} – ${cgISO(last)} · ${position} · ${result.cyclic?'Dependencias circulares':result.provisional?'Cálculo provisional':'Fechas calculadas por CPM'}</p>
    ${chart}
-   <footer>${cgPrintWorkKey}<br><b style="color:#ab2639">■ Crítica</b>　<b style="color:#357cb4">■ Incluida</b>　<b style="color:#718096">■ Excluida</b> · ${cgDeadlineLegend} · ${cgPlanLegend} · ${plan?cgPrintArrowKey:'Las predecesoras se identifican por su anexo en cualquier hoja.'}</footer></section>`;
+   <footer>${cgPrintWorkKey}${cgCarryKey(page)}<br><b style="color:#ab2639">■ Crítica</b>　<b style="color:#357cb4">■ Incluida</b>　<b style="color:#718096">■ Excluida</b> · ${cgDeadlineLegend} · ${cgPlanLegend} · ${plan?cgPrintArrowKey:'Las predecesoras se identifican por su anexo en cualquier hoja.'}</footer></section>`;
  }).join('');
  printWindow('DYDEM · Gantt panorámico',sheets,`@page{size:A4 landscape;margin:7mm}
  *{box-sizing:border-box;print-color-adjust:exact;-webkit-print-color-adjust:exact}

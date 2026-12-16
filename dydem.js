@@ -2649,13 +2649,19 @@ function pdfTimeline(){
    segments:activityFocus.proposalSegments(proposals,until),
    delayStart:!latest&&due.days?b+1:null,delayEnd:until};
  });
- const weeksCount=Math.max(1,Math.ceil(d.total/DAYS)),pages=[];
+ const weeksCount=Math.max(1,Math.ceil(d.total/DAYS)),pages=[],sections=[];
  for(let block=0;block<weeksCount&&(scheduled.length||!backlog.length);block++){
   const from=d.lo+block*DAYS,to=from+DAYS-1;
   const visible=records.filter(r=>clip(r.from,r.to,from)||r.segments.some(p=>clip(p.start,p.end,from))||clip(r.delayStart,r.delayEnd,from)||r.real!==null&&r.real>=from&&r.real<=to||r.proposals.some(p=>p.number>1&&p.day>=from&&p.day<=to));
   const parts=Math.max(1,Math.ceil(visible.length/MAX_ROWS));
   for(let part=0;part<parts;part++){
    const chosen=visible.slice(part*MAX_ROWS,(part+1)*MAX_ROWS);
+   sections.push({block,part,parts,from,to,visible,chosen});
+  }
+ }
+ cgPrintContinuations(sections,page=>page.chosen.map(r=>r.t.id));
+ for(const section of sections){
+   const {block,part,parts,from,to,visible,chosen}=section;
    const rowHeight=chosen.length<=15?8.7:chosen.length<=18?7.5:chosen.length<=20?6.7:6.15;
    const weekHeader=Array.from({length:WEEKS},(_,n)=>{
     const first=from+n*7,monday=new Date(first*dayMS);
@@ -2701,7 +2707,7 @@ function pdfTimeline(){
     <header class="rp-heading"><div><h1>DYDEM · ${esc(categoryName())}</h1><p>Periodo: ${fDate(from)} – ${fDate(to)} · 4 semanas por hoja${filtered?' · Resultados filtrados':''}</p></div>
     <div class="rp-info">Bloque semanal ${block+1} de ${weeksCount}${more}<br>Generado ${esc(generated)}</div></header>
     <div class="rp-board">
-     <div class="rp-code-column"><strong>Anexo</strong>${chosen.map(({t})=>`<div>${esc(activityFocus.shortAnnex(t))}</div>`).join('')}</div>
+     <div class="rp-code-column"><strong>Anexo</strong>${chosen.map(({t})=>`<div>${esc(activityFocus.shortAnnex(t))}${cgCarryHTML(section.continuations.get(t.id),true)}</div>`).join('')}</div>
      <div class="rp-calendar"><div class="rp-weeks">${weekHeader}</div><div class="rp-days">${days}</div>
       <div class="rp-rows">${rows||'<div class="rp-no-activities">No hay actividades programadas en estas cuatro semanas.</div>'}</div>
       ${todayLine}
@@ -2713,9 +2719,9 @@ function pdfTimeline(){
      <span><i class="rp-done-dot"></i>Obra terminada</span>
      <span><i class="rp-finished-key"></i>Finalizado</span>
      <span><i class="rp-delay-key"></i>Retraso desde el fin original</span><span style="color:#63369a">② ③ … Reprogramaciones</span>
+     ${section.continuations.size?'<span style="color:#105956">H = hoja</span>':''}
     </div><span>${footerCount} · Página ${number} de __TOTAL__</span></footer>
    </section>`);
-  }
  }
  for(let i=0;i<backlog.length;i+=12){
   const lines=backlog.slice(i,i+12).map(t=>'<tr><td>'+esc(activityFocus.shortAnnex(t))+'</td><td>'+esc(t.title)+'</td><td>'+esc(scheduleIssue(t))+'</td><td>'+esc(shortDate(t.workCompletedDate))+'</td></tr>').join('');
@@ -2737,7 +2743,8 @@ function pdfTimeline(){
  .rp-code-column{border-right:1px solid #97a8b9;font-size:8pt;font-variant-numeric:tabular-nums}
  .rp-code-column>strong,.rp-code-column>div{display:flex;align-items:center;padding-left:1mm}
  .rp-code-column>strong{height:18mm;background:#eaf2f7}
- .rp-code-column>div{height:var(--rp-row-height);border-bottom:.4px solid #c8d4dc;white-space:nowrap}
+ .rp-code-column>div{height:var(--rp-row-height);border-bottom:.4px solid #c8d4dc;white-space:nowrap;flex-direction:column;align-items:flex-start;justify-content:center;line-height:1.05}
+ .rp-code-column .print-carry{font-weight:700;font-size:6.3pt;color:#105956;background:#d7efed;border-radius:.5mm;padding:.12mm .45mm}
  .rp-weeks,.rp-days{display:grid;grid-template-columns:repeat(28,minmax(0,1fr));width:100%}
  .rp-weeks{height:8mm}
  .rp-week{grid-column:span 7;border-right:.6px solid #8895a7;border-left:.5px solid #a6b3c2;padding:.8mm 1.1mm;display:flex;align-items:flex-start;font-size:10pt;color:#24354c}
